@@ -61,6 +61,26 @@ describe("an existing user upgrading", () => {
             .toEqual([["HOME-2", "Home"]]);
         expect(settings.get("machineDeviceId")).toBe("HOME-2");
     });
+
+    it("keeps the same machine's place when the serial matches, or one side has none", () => {
+        const {settings} = upgradedPhone();
+        saveSavedMachines(settings, updateSavedMachine(loadSavedMachines(settings), "HOME", {serial: "J15HOME00001"}));
+        rememberMachine(settings, "HOME-2", "J15HOME00001");
+        expect(loadSavedMachines(settings).map((machine) => machine.id)).toEqual(["HOME-2"]);
+
+        rememberMachine(settings, "HOME-3", "");
+        expect(loadSavedMachines(settings).map((machine) => machine.id)).toEqual(["HOME-3"]);
+    });
+
+    it("does not hand a saved machine to a different machine with a different serial", () => {
+        // Work's profile, then the app wakes up at home and the rescan hears Home's xBloom.
+        const {settings} = upgradedPhone();
+        saveSavedMachines(settings, updateSavedMachine(loadSavedMachines(settings), "HOME", {label: "Work", serial: "J15WORK00001"}));
+        rememberMachine(settings, "AT-HOME", "J15HOME00002");
+        expect(loadSavedMachines(settings).map((machine) => [machine.id, machine.label, machine.serial]))
+            .toEqual([["HOME", "Work", "J15WORK00001"]]);
+        expect(settings.get("machineDeviceId")).toBe("HOME");
+    });
 });
 
 describe("pairing the first machine", () => {
