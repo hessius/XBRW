@@ -1,13 +1,23 @@
 import React from "react";
 import {fireEvent, screen} from "@testing-library/react-native";
 
-import StageProfile, {bandFor, curveHeight, profileScale, targetY} from "@/components/StageProfile";
+import StageProfile, {
+    bandFor,
+    buildStageProfilePath,
+    curveHeight,
+    profileScale,
+    targetY
+} from "@/components/StageProfile";
 import Pour from "@/library/Pour";
 import {renderWithProviders} from "@/test-utils/render";
 import {palette} from "@/constants/colors";
 
 function pours(...volumes: number[]): Pour[] {
     return volumes.map((volume, index) => new Pour(index, volume));
+}
+
+function stage(index: number, volume: number, pauseTime: number, flowRate = 30): Pour {
+    return new Pour(index, volume, 93, flowRate, 0, 0, pauseTime);
 }
 
 describe("profileScale", () => {
@@ -55,6 +65,52 @@ describe("bandFor", () => {
     it("splits the width evenly", () => {
         expect(bandFor(0, 4, 400)).toEqual({x: 0, width: 100});
         expect(bandFor(3, 4, 400)).toEqual({x: 300, width: 100});
+    });
+});
+
+describe("buildStageProfilePath", () => {
+    it("returns an empty string when there are no pours", () => {
+        expect(buildStageProfilePath([], 300, 90)).toBe("");
+    });
+
+    it("draws continuous rising segments without pause plateaus when pauseTime is 0 or unset", () => {
+        expect(buildStageProfilePath([stage(0, 50, 0), stage(1, 50, 0)], 100, 40)).toBe(
+            "M0 40 L50 20 L100 0"
+        );
+        expect(buildStageProfilePath(pours(50, 50), 100, 40)).toBe(
+            "M0 40 L50 20 L100 0"
+        );
+    });
+
+    it("draws a single unpaused stage as a single continuous rise without a trailing plateau", () => {
+        expect(buildStageProfilePath([stage(0, 100, 0)], 100, 40)).toBe("M0 40 L100 0");
+    });
+
+    it("draws horizontal plateaus only on stages that have a positive pause", () => {
+        // Stage 0: 50 ml @ 3.0 ml/s (16.667 s) + 10 s pause -> rise ratio 5/8 of 50 = 31.25 -> 31.3
+        // Stage 1: 100 ml @ 3.0 ml/s + 0 s pause -> continuous rise to (100, 0) with no plateau
+        const mixed = [stage(0, 50, 10, 30), stage(1, 100, 0, 30)];
+        expect(buildStageProfilePath(mixed, 100, 60)).toBe(
+            "M0 60 L31.3 40 L50 40 L100 0"
+        );
+    });
+
+    it("draws a trailing plateau when the final stage has a pause", () => {
+        // Stage 0: 50 ml @ 3.0 ml/s (16.667 s) + 0 s pause -> continuous to x = 50
+        // Stage 1: 100 ml @ 3.0 ml/s (33.333 s) + 10 s pause -> rise ratio 10/13 of 50 = 38.46 -> 88.5, plateau to 100
+        const finalPaused = [stage(0, 50, 0, 30), stage(1, 100, 10, 30)];
+        expect(buildStageProfilePath(finalPaused, 100, 60)).toBe(
+            "M0 60 L50 40 L88.5 0 L100 0"
+        );
+    });
+
+    it("produces valid non-NaN paths for zero-volume stages with and without pauses", () => {
+        expect(buildStageProfilePath([stage(0, 0, 0), stage(1, 0, 0)], 100, 40)).toBe(
+            "M0 40 L50 40 L100 40"
+        );
+        expect(buildStageProfilePath([stage(0, 0, 10)], 100, 40)).toBe(
+            "M0 40 L100 40"
+        );
     });
 });
 
@@ -201,6 +257,26 @@ describe("StageProfile", () => {
         );
 
         expect(screen.queryByLabelText("Show stage 2 of 3")).toBeNull();
+    });
+
+    it("omits pause plateaus in the rendered curve when stages have no pauses, and draws them when paused", async () => {
+        const unpaused = [stage(0, 100, 0, 30), stage(1, 100, 0, 30)];
+        const {rerender} = await renderWithProviders(
+            <StageProfile pours={unpaused} target={200} accent="#F0B98E"
+                          width={200} height={80} testID="profile"/>
+        );
+
+        const unpausedPaths = pathsWithin(screen.getByTestId("profile"));
+        expect(unpausedPaths).toContain("M0 80 L100 40 L200 0");
+
+        const paused = [stage(0, 100, 20, 30), stage(1, 100, 0, 30)];
+        await rerender(
+            <StageProfile pours={paused} target={200} accent="#F0B98E"
+                          width={200} height={80} testID="profile"/>
+        );
+
+        const pausedPaths = pathsWithin(screen.getByTestId("profile"));
+        expect(pausedPaths.some((d) => d.includes("L100 40") && d !== "M0 80 L100 40 L200 0")).toBe(true);
     });
 });
 
