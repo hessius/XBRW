@@ -15,6 +15,7 @@ it("groups six named setting links without reading, connecting or choosing a fir
     expect(screen.getAllByRole("header").map(node => node.props.children)).toEqual(["Machine settings", "Tuning"]);
     expect(screen.getAllByRole("button")).toHaveLength(6);
     expect(screen.getByRole("button", {name: /Temperature unit: Not read yet/})).toBeTruthy();
+    expect(screen.getAllByText(/Range 1–5/)).toHaveLength(3);
     expect(s.radio.sent).toEqual([]);
     await fireEvent.press(screen.getByRole("button", {name: /Water source:/}));
     expect(select).toHaveBeenCalledWith("waterSource");

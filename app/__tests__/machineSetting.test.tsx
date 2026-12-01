@@ -57,7 +57,8 @@ async function prepare(setting = "brightness") {
     const s = await fixture();
     mockParams.setting = setting;
     const view = await renderWithProviders(<MachineSettingScreen controls={s.controls}/>);
-    await press("Read current value");
+    await act(flushControls);
+    await waitFor(() => expect(s.planned.length).toBeGreaterThanOrEqual(1));
     return {...s, view};
 }
 beforeEach(() => {
@@ -111,37 +112,42 @@ it.each([
     expect(s.radio.sent).toEqual([]);
 });
 
-it("keeps an unopened proposal empty; changing a unit proposal and Back sends nothing and never changes app preferences", async () => {
-    const s = await fixture();
-    mockParams.setting = "temperatureUnit";
+it("auto-reads on open and keeps unapplied proposal local; changing a unit proposal and Back sends no setting mutation and never changes app preferences", async () => {
+    const s = await prepare("temperatureUnit");
     const preferences = sharedSettings();
     const before = preferences.get("temperatureUnit");
     const savePreference = jest.spyOn(preferences, "set");
-    const view = await renderWithProviders(<MachineSettingScreen controls={s.controls}/>);
-    expect(screen.getByText("Proposal · Unavailable")).toBeTruthy();
-    expect(screen.getByRole("button", {name: "°C"})).not.toBeSelected();
-    await press("°F");
-    expect(screen.getByText("Proposal · °F")).toBeTruthy();
+    expect(s.planned.map(p => p.command.kind)).toEqual(["inspect"]);
+    expect(screen.getByLabelText("Temperature unit current: °C")).toBeTruthy();
+    expect(screen.queryByTestId("setting-proposal-diff")).toBeNull();
     expect(screen.getByRole("button", {name: "Apply"})).toBeDisabled();
+
+    await press("°F");
+    expect(screen.getByText("°C → °F")).toBeTruthy();
+    expect(screen.getByRole("button", {name: "Apply"})).toBeEnabled();
     await press("Back");
     expect(mockBack).toHaveBeenCalledTimes(1);
-    expect(s.radio.sent).toEqual([]);
-    await view.unmount();
+    expect(s.planned.filter(p => p.command.kind === "setting")).toEqual([]);
+    await s.view.unmount();
+
     await renderWithProviders(<MachineSettingScreen controls={s.controls}/>);
-    expect(screen.getByText("Proposal · Unavailable")).toBeTruthy();
+    await act(flushControls);
+    expect(screen.queryByTestId("setting-proposal-diff")).toBeNull();
     expect(preferences.get("temperatureUnit")).toBe(before);
     expect(savePreference).not.toHaveBeenCalled();
     savePreference.mockRestore();
 });
 
-it("reads current without mutation, keeps numeric proposals separate, and applies exactly one typed transaction", async () => {
+it("auto-reads current without mutation, keeps numeric proposals separate, and applies exactly one typed transaction", async () => {
     const s = await prepare();
     expect(screen.getByLabelText("Brightness current: 2 test-level")).toBeTruthy();
-    expect(screen.getByText("Proposal · Unavailable")).toBeTruthy();
+    expect(screen.queryByTestId("setting-proposal-diff")).toBeNull();
     expect(s.planned.map(p => p.command.kind)).toEqual(["inspect"]);
-    await press("Use current value as proposal");
+    expect(screen.getByText("MIN 1 TEST-LEVEL")).toBeTruthy();
+    expect(screen.getByText("MAX 5 TEST-LEVEL")).toBeTruthy();
+
     await fireEvent.press(screen.getByLabelText("Increase Brightness"));
-    expect(screen.getByText("Proposal · 3 test-level")).toBeTruthy();
+    expect(screen.getByText("2 test-level → 3 test-level")).toBeTruthy();
     expect(screen.getByLabelText("Brightness current: 2 test-level")).toBeTruthy();
     expect(s.planned).toHaveLength(1);
     const apply = jest.spyOn(s.controls, "applySetting");
@@ -167,7 +173,8 @@ it.each(["temperatureUnit", "weightUnit", "waterSource", "pourRadius", "vibratio
         }
         if (setting === "pourRadius" || setting === "vibrationAmplitude") {
             expect(screen.getByText(/No physical unit has been qualified/)).toBeTruthy();
-            await press("Use current value as proposal");
+            expect(screen.getByText("MIN 1")).toBeTruthy();
+            expect(screen.getByText("MAX 5")).toBeTruthy();
             await fireEvent.press(screen.getByLabelText(`Increase ${setting === "pourRadius" ? "Pour radius" : "Agitation amplitude"}`));
         }
         await press("Apply");
@@ -186,14 +193,14 @@ it("retains proposal and owner on missing readback; qualified reconciliation is 
     s.respond(item => { if (item.command.kind !== "setting") s.accept(item); });
     await press("Apply");
     await waitFor(() => expect(s.controls.getSnapshot().phase).toBe("unknown"));
-    expect(screen.getByText("Proposal · °F")).toBeTruthy();
+    expect(screen.getByText("°C → °F")).toBeTruthy();
     expect(screen.getByText("Qualified control response missing.")).toBeTruthy();
     expect(screen.queryByText(/Applied · confirmed/)).toBeNull();
     expect(s.machine.controlBlocker).not.toBeNull();
     expect(s.recovery.snapshot.marker).toBeNull();
     await press("Reconcile connected machine");
     expect(s.controls.getSnapshot().phase).toBe("closed");
-    expect(screen.getByText("Proposal · °F")).toBeTruthy();
+    expect(screen.getByText("°C → °F")).toBeTruthy();
     expect(screen.queryByText(/Applied · confirmed/)).toBeNull();
     s.respond(s.accept);
     await press("Apply");
@@ -251,8 +258,9 @@ it.each(["read", "apply"] as const)("keeps %s accessible while busy and reconnec
     const s = await fixture();
     mockParams.setting = "temperatureUnit";
     await renderWithProviders(<><MachineSettingScreen controls={s.controls}/><BarCoverage/></>);
+    await act(flushControls);
+    await waitFor(() => expect(s.planned.length).toBeGreaterThanOrEqual(1));
     await press("°F");
-    if (operation === "apply") await press("Read current value");
     s.respond(item => {
         if (operation === "apply" && item.command.kind !== "setting") s.accept(item);
     });
@@ -288,7 +296,7 @@ it.each(["read", "apply"] as const)("keeps %s accessible while busy and reconnec
         await act(flushControls);
         expect(s.controls.getSnapshot()).toMatchObject({phase: "closed", error: null});
     }, {timeout: SHEET_PRESS_TIMEOUT});
-    expect(screen.getByText("Proposal · °F")).toBeTruthy();
+    expect(screen.getByText("°C → °F")).toBeTruthy();
     expect(screen.queryByText(/Applied · confirmed/)).toBeNull();
     expect(s.planned.map(item => item.command.kind)).toEqual([...before, "inspect"]);
     expect(s.controls.getSnapshot().phase).toBe("closed");
@@ -313,7 +321,7 @@ it.each(["failure", "device", "serial"] as const)("retains the setting proposal 
     await waitFor(() => expect(screen.getByText(mismatch === "failure" ? "Setting radio unavailable."
         : "Reconnect requires the exact connected device and saved serial.")).toBeTruthy(),
     {timeout: SHEET_PRESS_TIMEOUT});
-    expect(screen.getByText("Proposal · °F")).toBeTruthy();
+    expect(screen.getByText("°C → °F")).toBeTruthy();
     expect(s.controls.getSnapshot().phase).toBe("unknown");
     expect(s.machine.controlBlocker).not.toBeNull();
     expect(s.recovery.snapshot.marker).toBeNull();
@@ -327,7 +335,7 @@ it("does not retarget an in-flight proposal when the saved route serial changes"
     await press("Apply");
     mockMachines = [{...saved, serial: "new-serial"}];
     await s.view.rerender(<MachineSettingScreen controls={s.controls}/>);
-    expect(screen.getByText("Proposal · Unavailable", {includeHiddenElements: true})).toBeTruthy();
+    expect(screen.queryByTestId("setting-proposal-diff")).toBeNull();
     expect(s.controls.getSnapshot().identity).toEqual(settingIdentity);
     await act(async () => s.radio.emit(machineInfoFrame({serial: "new-serial", model: "test", firmware: "test"})));
     await waitFor(() => expect(s.controls.getSnapshot().phase).toBe("unknown"));

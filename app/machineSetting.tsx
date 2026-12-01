@@ -1,7 +1,7 @@
 import React from "react";
 import {useLocalSearchParams} from "expo-router";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
-import {Button, ScrollView, Text, YStack} from "tamagui";
+import {Button, Text, YStack} from "tamagui";
 import MachineSettingEditor from "@/components/MachineSettingEditor";
 import ScreenHeader from "@/components/ScreenHeader";
 import XbrwSheet from "@/components/XbrwSheet";
@@ -27,23 +27,24 @@ function SettingScreen({identity, setting, name, injected}: {
     const {ratingNoteOpen} = useLiveBrew();
     const covered = nav.covered || ratingNoteOpen;
     const prompt = nav.prompt;
-    const current = state.support.reading === "unavailable" ? null : snapshot.settings?.[setting] ?? null;
-    return <YStack flex={1} backgroundColor={palette.base}>
+    return <YStack flex={1} minHeight={0} backgroundColor={palette.base}>
         <YStack testID="machine-setting-content" flex={1} minHeight={0}
             accessibilityElementsHidden={covered}
             importantForAccessibility={covered ? "no-hide-descendants" : "auto"}>
             <ScreenHeader title={MACHINE_SETTING_TITLES[setting]}
                 subtitle={`${name} · ${identity.serial ?? "Serial not known"}`}
                 onBack={() => nav.requestDeparture(() => router.back())}/>
-            <ScrollView flex={1} contentContainerStyle={{padding: 16, paddingBottom: Math.max(insets.bottom, 16)}}>
+            <YStack flex={1} minHeight={0} paddingHorizontal="$4" paddingBottom={Math.max(insets.bottom, 16)} gap="$2">
                 <MachineSettingEditor draft={state.draft} policy={state.support.policy}
-                    reading={state.support.reading} current={current}
+                    reading={state.support.reading} current={state.current}
                     editable={state.editable} canApply={state.canApply} pending={state.pending}
+                    readingInFlight={state.readingInFlight} applyingInFlight={state.applyingInFlight}
+                    hasPendingChange={state.hasPendingChange}
                     applied={state.applied} unavailable={state.support.unavailable} error={state.error}
                     recoverable={state.support.recoverable} onChange={state.change}
                     reconnectable={state.support.reconnectable} onReconnect={state.reconnect}
                     onChooseCurrent={state.chooseCurrent} onRead={state.read} onApply={state.apply} onRecover={state.recover}/>
-            </ScrollView>
+            </YStack>
         </YStack>
         {prompt && <XbrwSheet open={prompt.open} onOpenChange={prompt.onOpenChange} title="Leave setting?">
             <YStack gap="$4">
