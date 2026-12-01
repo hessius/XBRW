@@ -29,15 +29,15 @@ function SettingRow({identity, id, controls, snapshot, onSelect}: {
         ? (support.unavailable === null ? "Not read yet · tap to read" : "Unavailable · missing qualified readback")
         : `${support.reading === "last-known" ? "Last known · " : ""}${settingValueLabel(value)}${unit ? ` ${unit}` : ""}`;
 
-    const subtitle = support.unavailable !== null
-        ? "Unavailable · missing qualified readback"
-        : value === null
-            ? (hasRange ? `Not read yet · Range ${rule.min}–${rule.max}` : "Not read yet · tap to read")
-            : support.reading === "last-known"
-                ? (hasRange ? `Last known · Range ${rule.min}–${rule.max}` : "Last known")
-                : hasRange
-                    ? `Range ${rule.min}–${rule.max}${unit ? ` ${unit}` : ""}`
-                    : "Connected";
+    const subtitle = value === null
+        ? (support.unavailable !== null
+            ? "Unavailable · missing qualified readback"
+            : (hasRange ? `Not read yet · Range ${rule.min}–${rule.max}` : "Not read yet · tap to read"))
+        : support.reading === "last-known"
+            ? (hasRange ? `Last known · Range ${rule.min}–${rule.max}` : "Last known")
+            : hasRange
+                ? `Range ${rule.min}–${rule.max}${unit ? ` ${unit}` : ""}`
+                : "Connected";
 
     const badgeText = value === null
         ? "—"

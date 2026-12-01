@@ -1,5 +1,5 @@
 import React from "react";
-import {act, fireEvent, screen} from "@testing-library/react-native";
+import {act, fireEvent, screen, within} from "@testing-library/react-native";
 import {renderWithProviders} from "@/test-utils/render";
 import MachineSettingsList, {machineSettingRoute} from "@/components/MachineSettingsList";
 import {machineSettingsFixture, settingIdentity} from "@/test-utils/machineSettings";
@@ -32,7 +32,9 @@ it("shows only qualified matching readings and explicitly labels offline values 
     const view = await renderWithProviders(<MachineSettingsList identity={settingIdentity} controls={s.controls} onSelect={jest.fn()}/>);
     expect(screen.getByRole("button", {name: "Weight unit: g"})).toBeTruthy();
     await act(async () => s.radio.drop());
-    expect(screen.getByRole("button", {name: "Weight unit: Last known · g"})).toBeTruthy();
+    const weightRow = screen.getByRole("button", {name: "Weight unit: Last known · g"});
+    expect(within(weightRow).getByText("Last known")).toBeTruthy();
+    expect(within(weightRow).queryByText(/Unavailable/)).toBeNull();
     await view.rerender(<MachineSettingsList identity={{...settingIdentity, serial: "wrong"}} controls={s.controls} onSelect={jest.fn()}/>);
     expect(screen.queryByRole("button", {name: "Weight unit: Last known · g"})).toBeNull();
     expect(screen.getByRole("button", {name: /Weight unit: Unavailable/})).toBeTruthy();

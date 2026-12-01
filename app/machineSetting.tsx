@@ -43,7 +43,7 @@ function SettingScreen({identity, setting, name, injected}: {
                     applied={state.applied} unavailable={state.support.unavailable} error={state.error}
                     recoverable={state.support.recoverable} onChange={state.change}
                     reconnectable={state.support.reconnectable} onReconnect={state.reconnect}
-                    onChooseCurrent={state.chooseCurrent} onRead={state.read} onApply={state.apply} onRecover={state.recover}/>
+                    onRead={state.read} onApply={state.apply} onRecover={state.recover}/>
             </YStack>
         </YStack>
         {prompt && <XbrwSheet open={prompt.open} onOpenChange={prompt.onOpenChange} title="Leave setting?">

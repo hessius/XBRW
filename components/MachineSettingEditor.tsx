@@ -40,7 +40,6 @@ type Props = {
     recoverable: boolean;
     reconnectable: boolean;
     onChange: (draft: SettingEditorState) => void;
-    onChooseCurrent?: () => void;
     onRead: () => void;
     onApply: () => void;
     onRecover: () => void;
@@ -582,7 +581,7 @@ export default function MachineSettingEditor({
 }: Props) {
     const {palette, onBrand} = useAppearance();
     const hasPendingChange = suppliedHasPendingChange
-        ?? (draft.proposal !== null && (reading !== "current" || draft.proposal !== current));
+        ?? (draft.proposal !== null && draft.proposal !== current);
     const unit = isNumericSetting(draft.id) ? policy[draft.id]?.unit : undefined;
     const busyOrReading = pending || readingInFlight;
     const applyDisabled = !canApply || busyOrReading;

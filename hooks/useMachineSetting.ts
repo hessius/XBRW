@@ -2,9 +2,9 @@ import {useEffect, useRef, useState, useSyncExternalStore} from "react";
 import type MachineControls from "@/library/machine/MachineControls";
 import type {ControlIdentity, ControlSnapshot, SettingEditorState, SettingId} from "@/library/machine/controlModel";
 import {validateSetting} from "@/library/machine/controlModel";
-import {applySettingProposal, emptySettingEditor, proposeReading} from "@/library/machine/settingEditor";
+import {applySettingProposal, emptySettingEditor} from "@/library/machine/settingEditor";
 
-type SettingOperation = "read" | "apply" | "recover" | "reconnect" | null;
+type SettingOperation = "read" | "apply" | "recover" | "reconnect";
 
 export function useMachineSettingSupport(controls: MachineControls, identity: ControlIdentity, id: SettingId) {
     const {deviceId, serial} = identity;
@@ -21,11 +21,14 @@ export function useMachineSetting(
 ) {
     const support = useMachineSettingSupport(controls, identity, id);
     const routeKey = `${identity.deviceId}\0${identity.serial ?? ""}\0${id}`;
-    const [draft, setDraft] = useState<SettingEditorState>(() => emptySettingEditor(id));
-    const [error, setError] = useState<string | null>(null);
-    const [applied, setApplied] = useState(false);
-    const [pending, setPending] = useState(false);
-    const [operation, setOperation] = useState<SettingOperation>(null);
+    const [draftState, setDraftState] = useState<{key: string; value: SettingEditorState}>(() => ({
+        key: routeKey,
+        value: emptySettingEditor(id)
+    }));
+    const [errorState, setErrorState] = useState<{key: string; message: string} | null>(null);
+    const [appliedKey, setAppliedKey] = useState<string | null>(null);
+    const [pendingKey, setPendingKey] = useState<string | null>(null);
+    const [operationState, setOperationState] = useState<{key: string; op: SettingOperation} | null>(null);
     const [settledAutoReadKey, setSettledAutoReadKey] = useState<string | null>(null);
     const busy = useRef(false);
     const mounted = useRef(true);
@@ -43,17 +46,10 @@ export function useMachineSetting(
     useEffect(() => {
         const targetKey = `${identity.deviceId}\0${identity.serial ?? ""}\0${id}`;
         if (autoReadFor.current === targetKey) return;
-        if (support.unavailable !== null || snapshot.phase !== "closed") return;
+        if (support.unavailable !== null || snapshot.phase !== "closed" || busy.current) return;
         autoReadFor.current = targetKey;
         const target = {deviceId: identity.deviceId, serial: identity.serial};
         void (async () => {
-            if (busy.current) {
-                await Promise.resolve();
-                if (mounted.current && latestKey.current === targetKey) {
-                    setSettledAutoReadKey(targetKey);
-                }
-                return;
-            }
             busy.current = true;
             try {
                 const latestSupport = controls.describeSettings(target, id);
@@ -62,7 +58,10 @@ export function useMachineSetting(
                 }
             } catch (caught) {
                 if (mounted.current && latestKey.current === targetKey) {
-                    setError(caught instanceof Error ? caught.message : "Machine setting operation failed.");
+                    setErrorState({
+                        key: targetKey,
+                        message: caught instanceof Error ? caught.message : "Machine setting operation failed."
+                    });
                 }
             } finally {
                 busy.current = false;
@@ -71,7 +70,13 @@ export function useMachineSetting(
                 }
             }
         })();
-    }, [controls, id, identity.deviceId, identity.serial, snapshot.phase, support.unavailable]);
+    }, [controls, id, identity.deviceId, identity.serial, pendingKey, snapshot.phase, support.unavailable]);
+
+    const draft = draftState.key === routeKey ? draftState.value : emptySettingEditor(id);
+    const error = errorState?.key === routeKey ? errorState.message : null;
+    const applied = appliedKey === routeKey;
+    const pending = pendingKey === routeKey;
+    const operation = operationState?.key === routeKey ? operationState.op : null;
 
     const current = support.reading === "unavailable" ? null : snapshot.settings?.[id] ?? null;
     const autoReading = support.unavailable === null
@@ -96,47 +101,47 @@ export function useMachineSetting(
         }
     } catch { /* A missing or invalid qualification cannot enable Apply. */ }
 
-    const hasPendingChange = draft.proposal !== null
-        && (support.reading !== "current" || draft.proposal !== current);
+    const hasPendingChange = draft.proposal !== null && draft.proposal !== current;
 
-    async function perform(op: Exclude<SettingOperation, null>, action: () => Promise<void>, applying = false): Promise<void> {
+    async function perform(op: SettingOperation, action: () => Promise<void>, applying = false): Promise<void> {
         if (busy.current) return;
         const activeKey = routeKey;
         busy.current = true;
-        setPending(true);
-        setOperation(op);
-        setError(null);
-        setApplied(false);
+        setPendingKey(activeKey);
+        setOperationState({key: activeKey, op});
+        setErrorState(curr => curr?.key === activeKey ? null : curr);
+        setAppliedKey(curr => curr === activeKey ? null : curr);
         try {
             await action();
-            if (applying && mounted.current && latestKey.current === activeKey) setApplied(true);
+            if (applying && mounted.current && latestKey.current === activeKey) {
+                setAppliedKey(activeKey);
+                setDraftState({key: activeKey, value: emptySettingEditor(id)});
+            }
         } catch (caught) {
             if (mounted.current && latestKey.current === activeKey) {
-                setError(caught instanceof Error ? caught.message : "Machine setting operation failed.");
+                setErrorState({
+                    key: activeKey,
+                    message: caught instanceof Error ? caught.message : "Machine setting operation failed."
+                });
             }
         } finally {
             busy.current = false;
-            if (mounted.current && latestKey.current === activeKey) {
-                setPending(false);
-                setOperation(null);
+            if (mounted.current) {
+                setPendingKey(curr => curr === activeKey ? null : curr);
+                setOperationState(curr => curr?.key === activeKey ? null : curr);
             }
         }
     }
 
     function change(next: SettingEditorState): void {
         if (!editable || next.id !== id) return;
-        setDraft(next);
-        setApplied(false);
-        setError(null);
-    }
-
-    function chooseCurrent(): void {
-        if (!editable || support.reading !== "current" || snapshot.settings === null) return;
-        change(proposeReading(id, snapshot.settings));
+        setDraftState({key: routeKey, value: next});
+        setAppliedKey(curr => curr === routeKey ? null : curr);
+        setErrorState(curr => curr?.key === routeKey ? null : curr);
     }
 
     return {
-        support, draft, current, change, chooseCurrent, editable,
+        support, draft, current, change, editable,
         pending: busyNow,
         readingInFlight,
         applyingInFlight,

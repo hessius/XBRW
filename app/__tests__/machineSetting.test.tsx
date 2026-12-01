@@ -157,6 +157,11 @@ it("auto-reads current without mutation, keeps numeric proposals separate, and a
     expect(s.planned.map(p => p.command.kind)).toEqual(["inspect", "inspect", "setting"]);
     expect(screen.getByLabelText("Brightness current: 3 test-level")).toBeTruthy();
     expect(screen.getByText(/Applied · confirmed/)).toBeTruthy();
+    expect(screen.queryByTestId("setting-proposal-diff")).toBeNull();
+    await press("Read current value");
+    expect(screen.queryByTestId("setting-proposal-diff")).toBeNull();
+    await act(async () => s.radio.drop());
+    expect(screen.queryByTestId("setting-proposal-diff")).toBeNull();
 });
 
 it.each(["temperatureUnit", "weightUnit", "waterSource", "pourRadius", "vibrationAmplitude"])(
