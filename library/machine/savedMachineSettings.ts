@@ -101,23 +101,32 @@ export function addAndActivateMachine(settings: Store, entry: SavedMachine): voi
  *    stale-id fallback `attemptLink` has always had. Same machine, new id: it
  *    keeps its name and place. Only ever reached with one machine saved,
  *    because with two or more the link never connects to anything it did not
- *    pick from the list (see `openLink`).
+ *    pick from the list (see `openLink`). When both serials are known and
+ *    differ it is a different machine, so nothing is renamed: the saved entry
+ *    keeps its id, and the machine in front of the user can be added from the
+ *    Add sheet like any other.
  * 3. Anything else is a first pairing. It is added at the end of the order
  *    with the model the user has already chosen, so somebody pairing for the
  *    first time sees exactly what they saw before this list existed.
  */
-export function rememberMachine(settings: Store, id: string): void {
+export function rememberMachine(settings: Store, id: string, serial = ""): boolean {
     const previous = settings.get("machineDeviceId");
     let machines = loadSavedMachines(settings);
     if (machines.some((machine) => machine.id === id)) {
         activateSavedMachine(settings, id);
-        return;
+        return true;
     }
     if (previous !== "" && machines.length === 1 && machines[0].id === previous) {
+        // A serial does not change. Two different ones are two machines, and the
+        // stale-id rescan has only found a neighbour's (or the other site's) xBloom.
+        // Renaming the saved entry to it would hand Work's profile to Home's machine.
+        const kept = machines[0].serial.trim();
+        const heard = serial.trim();
+        if (kept !== "" && heard !== "" && kept !== heard) return false;
         machines = replaceSavedMachineId(machines, previous, id);
         settings.set("savedMachines", serialiseSavedMachines(machines));
         settings.set("machineDeviceId", id);
-        return;
+        return true;
     }
     machines = addSavedMachine(machines, {
         id,
@@ -129,6 +138,7 @@ export function rememberMachine(settings: Store, id: string): void {
     });
     settings.set("savedMachines", serialiseSavedMachines(machines));
     activateSavedMachine(settings, id);
+    return true;
 }
 
 /**
