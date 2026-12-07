@@ -1,5 +1,8 @@
 # XBRW++ integration buttons
 
+Historical design retained with the approved artwork kit. Its integration into
+develop is tracked by `2026-10-24-preview-reconciliation-design.md`.
+
 ## Purpose
 
 Give third-party websites and native apps ready-to-use buttons for the public

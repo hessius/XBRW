@@ -1,9 +1,16 @@
+import {useAppearance} from "@/hooks/useAppearance";
 import * as Application from "expo-application";
+import {pictureSettingsFromBackup} from "@/library/pictureSettings";
 
 import React, {useState} from "react";
 import {ScrollView, Text, YStack} from "tamagui";
 
 import DeleteAllSheet from "@/components/DeleteAllSheet";
+import AppearanceSheet from "@/components/AppearanceSheet";
+import MachineAddSheet from "@/components/MachineAddSheet";
+import ForgetMachineSheet from "@/components/ForgetMachineSheet";
+import MachineDetailSheet from "@/components/MachineDetailSheet";
+import {useMachineAdder} from "@/hooks/useMachineAdder";
 import CardReadDiagnostic from "@/components/CardReadDiagnostic";
 import MachineSection from "@/components/MachineSection";
 import RestoreSheet, {type RestoreChoice} from "@/components/RestoreSheet";
@@ -12,9 +19,9 @@ import SettingsActionRow from "@/components/SettingsActionRow";
 import SettingsChoiceRow from "@/components/SettingsChoiceRow";
 import SettingsSection from "@/components/SettingsSection";
 import SettingsToggleRow from "@/components/SettingsToggleRow";
-import SupportTile from "@/components/SupportTile";
+import {SupportAction} from "@/components/SupportTile";
 import {notify} from "@/components/XbrwToast";
-import {palette} from "@/constants/colors";
+
 import {useBackup} from "@/hooks/useBackup";
 import {useSteadyRouter} from "@/hooks/steadyRouter";
 import {sharedBrewDatabase} from "@/hooks/useBrewHistory";
@@ -22,7 +29,15 @@ import {useCloudSession} from "@/hooks/useCloudSession";
 import {useRecipeLibrary} from "@/hooks/useRecipeLibrary";
 import {useSetting} from "@/hooks/useSetting";
 import {useLiveBrew} from "@/hooks/useLiveBrew";
+import {useScrollEndPadding} from "@/hooks/useBottomInset";
 import {type BackupPayload} from "@/library/backup";
+import {appDatabase} from "@/library/appDatabase";
+import CoffeeBagDatabase, {bagTablesExist} from "@/library/CoffeeBagDatabase";
+import {BagAttributionError} from "@/library/BrewDatabase";
+import {legacyBagTableExists} from "@/library/bagMigration";
+import {isBagTrackerSetting, resolveBagTracker} from "@/library/coffeeBag";
+import type {BagInventoryBackup} from "@/library/bagBackup";
+import {isThemeId, isRecipeColourMode, type ThemeId, type RecipeColourMode} from "@/library/appearance";
 import type {BrewRecord} from "@/library/brew/BrewRecord";
 import {RATING_PROMPT_WINDOW_MS} from "@/library/brew/ratingPrompt";
 import type {BackupExcluded, Settings, SettingKey} from "@/library/Settings";
@@ -30,7 +45,9 @@ import {isMachineModel} from "@/library/machine/machineModel";
 import {isSortAxis, isSortDirection} from "@/library/librarySort";
 import {isHistorySort, isHistorySortDirection} from "@/library/brew/historyQuery";
 import {isLibraryView} from "@/library/libraryView";
+import {parseSubscriptions, serialiseSubscriptions} from "@/library/roasterSubscription";
 import {asTemperatureUnit} from "@/library/units";
+import {STABLE_HOST} from "@/constants/views";
 
 type Props = {
     /** Injected by tests. The route renders with the shared store. */
@@ -60,12 +77,14 @@ const VERSION = Application.nativeApplicationVersion ?? "unknown";
  *
  * A history that will not read is not worth failing the export over -- the
  * recipes are the thing a backup exists to protect -- so the file is written
- * without it rather than not written at all.
+ * without it rather than not written at all. Unreadable bag attribution is
+ * different: dropping it would lose which physical bag an accepted brew used.
  */
 function brewHistory(): BrewRecord[] {
     try {
         return sharedBrewDatabase().all();
-    } catch {
+    } catch (error) {
+        if (error instanceof BagAttributionError) throw error;
         return [];
     }
 }
@@ -77,10 +96,11 @@ function brewHistory(): BrewRecord[] {
  * places: a user who sees only "12 recipes restored" has no way to tell whether
  * their history came back with them.
  */
-function restoredMessage(recipes: number, brews: number): string {
+function restoredMessage(recipes: number, brews: number, bags = 0): string {
     const parts: string[] = [];
     if (recipes > 0) parts.push(recipes === 1 ? "1 recipe" : `${recipes} recipes`);
     if (brews > 0) parts.push(brews === 1 ? "1 brew" : `${brews} brews`);
+    if (bags > 0) parts.push(bags === 1 ? "1 coffee bag" : `${bags} coffee bags`);
     if (parts.length === 0) return "0 recipes restored";
     return `${parts.join(" and ")} restored`;
 }
@@ -99,11 +119,54 @@ function restoredMessage(recipes: number, brews: number): string {
  * decision in place.
  */
 export default function SettingsScreen({settings}: Props) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
+    // The end of the scroll clears whatever is under the screen: the
+    // navigation bar on Android, the home indicator on iOS.
+    const scrollEnd = useScrollEndPadding(48);
     const router = useSteadyRouter();
     const {ratingNoteOpen} = useLiveBrew();
     const [labsUnlocked, setLabsUnlocked] = useSetting("labsUnlocked", settings);
-    const [beanconquerorHandoff, setBeanconquerorHandoff] =
-        useSetting("beanconquerorHandoff", settings);
+    const [easyModeOneTapWrite, setEasyModeOneTapWrite] = useSetting("easyModeOneTapWrite", settings);
+    const [bagExperimentEnabled, setBagExperimentEnabled] = useSetting("bagExperimentEnabled", settings);
+    const [bagTracker, setBagTracker] = useSetting("bagTracker", settings);
+
+    function changeOneTapWrite(enabled: boolean) {
+        try {
+            setEasyModeOneTapWrite(enabled);
+        } catch (error) {
+            console.warn("Could not change Easy Mode writing.", error);
+            notify({tone: "error", message: "Could not change Easy Mode writing. Your setting has not changed."});
+        }
+    }
+
+    function changeBagExperiment(enabled: boolean) {
+        try {
+            if (enabled) new CoffeeBagDatabase().markAllNeedsCheck();
+            setBagExperimentEnabled(enabled);
+        } catch (error) {
+            console.warn("Could not change the coffee bag experiment.", error);
+            notify({tone: "error", message: "Could not enable coffee bags. Your setting has not changed."});
+        }
+    }
+
+    function changeTracker(next: string) {
+        if (!isBagTrackerSetting(next)) {
+            notify({tone: "error", message: "Choose a coffee bag tracker."});
+            return;
+        }
+        try {
+            if (bagExperimentEnabled
+                && resolveBagTracker(next) === "xbrw"
+                && resolveBagTracker(bagTracker) !== "xbrw") {
+                new CoffeeBagDatabase().markAllNeedsCheck();
+            }
+            setBagTracker(next);
+        } catch (error) {
+            console.warn("Could not change the coffee bag tracker.", error);
+            notify({tone: "error", message: "Could not change the bag tracker. Your setting has not changed."});
+        }
+    }
     const cloud = useCloudSession();
 
     async function signOutOfCloud() {
@@ -127,6 +190,37 @@ export default function SettingsScreen({settings}: Props) {
         useSetting("dotMatrixProfile", settings);
     const [showRecipeAvatars, setShowRecipeAvatars] =
         useSetting("showRecipeAvatars", settings);
+    const [showRecipeCardPhotos, setShowRecipeCardPhotos] = useSetting("showRecipeCardPhotos", settings);
+    const [showRecipeCardDetails, setShowRecipeCardDetails] = useSetting("showRecipeCardDetails", settings);
+    const [showShelfPhotoPreviews, setShowShelfPhotoPreviews] = useSetting("showShelfPhotoPreviews", settings);
+    const [appearanceTheme, setAppearanceTheme] = useSetting("appearanceTheme", settings);
+    const [recipeColourMode, setRecipeColourMode] = useSetting("recipeColourMode", settings);
+    const [solidControlLabels, setSolidControlLabels] = useSetting("solidControlLabels", settings);
+    const [appearanceOpen, setAppearanceOpen] = useState(false);
+
+    function chooseTheme(theme: ThemeId) {
+        try {
+            setAppearanceTheme(theme);
+        } catch {
+            notify({tone: "error", message: "Could not save this appearance. Please try again."});
+        }
+    }
+
+    function chooseRecipeColours(mode: RecipeColourMode) {
+        try {
+            setRecipeColourMode(mode);
+        } catch {
+            notify({tone: "error", message: "Could not save recipe colours. Please try again."});
+        }
+    }
+
+    function chooseSolidControlLabels(on: boolean) {
+        try {
+            setSolidControlLabels(on);
+        } catch {
+            notify({tone: "error", message: "Could not save button labels. Please try again."});
+        }
+    }
     // Not shown as a row on this screen -- the hints switch lives on the editor's
     // own caret, which is where a user is when they want it. Read here anyway,
     // because a backup carries every preference and this is one.
@@ -139,8 +233,7 @@ export default function SettingsScreen({settings}: Props) {
         useSetting("machineConsoleAcknowledged", settings);
     const [machineConsoleConfirmations, setMachineConsoleConfirmations] =
         useSetting("machineConsoleConfirmations", settings);
-    // Shown as rows inside MachineSection, not here. Read anyway, because a
-    // backup carries every preference and these are two.
+    // Keep the model binding here so backup and restore include it too.
     const [machineModel, setMachineModel] = useSetting("machineModel", settings);
     const [machineAutoStart, setMachineAutoStart] = useSetting("machineAutoStart", settings);
     const [animateBrewChart, setAnimateBrewChart] = useSetting("animateBrewChart", settings);
@@ -170,6 +263,9 @@ export default function SettingsScreen({settings}: Props) {
     // shelf is promoted from its own tile in the grid, which is where the user
     // is standing when they decide it is one.
     const [myShelves, setMyShelves] = useSetting("myShelves", settings);
+    const [roasterFeedOptOut, setRoasterFeedOptOut] = useSetting("roasterFeedOptOut", settings);
+    const [roasterSubscriptions, setRoasterSubscriptions] = useSetting("roasterSubscriptions", settings);
+    const [importFingerprints, setImportFingerprints] = useSetting("importFingerprints", settings);
 
     // Deliberately given no query: this screen's questions are all about the
     // whole library, never about a view of it. That is what lets the restore
@@ -185,6 +281,13 @@ export default function SettingsScreen({settings}: Props) {
     // way out; the next pick replaces it.
     const [pending, setPending] = useState<BackupPayload | null>(null);
     const [restoreOpen, setRestoreOpen] = useState(false);
+    /** The saved machine whose sheet is open, or null. */
+    const [machineSheetId, setMachineSheetId] = useState<string | null>(null);
+    const [forgetSheetId, setForgetSheetId] = useState<string | null>(null);
+    // A newly added machine opens its own sheet, so it can be named at once.
+    const machineAdder = useMachineAdder(setMachineSheetId, settings);
+    const machineSheetOpen = machineSheetId !== null || machineAdder.open
+        || forgetSheetId !== null;
     const [confirmingDeleteAll, setConfirmingDeleteAll] = useState(false);
     // Asked once, on arrival, because answering it parses every blob in the
     // table (#124). Kept in state rather than taken at render so that cost is
@@ -202,7 +305,9 @@ export default function SettingsScreen({settings}: Props) {
     // a key someone forgot.
     function settingsSnapshot(): Record<Exclude<SettingKey, BackupExcluded>, unknown> {
         return {
-            showCoffeeMarker, dotMatrixProfile, showRecipeAvatars, showHints,
+            appearanceTheme, recipeColourMode, solidControlLabels,
+            showCoffeeMarker, dotMatrixProfile, showRecipeAvatars, showRecipeCardPhotos, showRecipeCardDetails,
+            showShelfPhotoPreviews, showHints,
             temperatureUnit,
             bypassTempEncoding,
             firstBrewDone, machineConsoleAcknowledged, machineConsoleConfirmations,
@@ -210,7 +315,8 @@ export default function SettingsScreen({settings}: Props) {
             brewTraceBudgetMB, storyCardHidden,
             brewHistorySort, brewHistorySortDirection,
             librarySort, librarySortDirection, libraryFavouritesFirst,
-            libraryView, invertAutoShelves, hiddenShelves, myShelves
+            libraryView, invertAutoShelves, hiddenShelves, myShelves,
+            roasterFeedOptOut, roasterSubscriptions, importFingerprints
         };
     }
 
@@ -237,9 +343,30 @@ export default function SettingsScreen({settings}: Props) {
             });
             return;
         }
-        const outcome = await exportBackup(
-            everything, settingsSnapshot(), VERSION, brewHistory()
-        );
+        let inventory: BagInventoryBackup | undefined;
+        try {
+            if (bagTablesExist(appDatabase()) || legacyBagTableExists(appDatabase())) {
+                inventory = new CoffeeBagDatabase().exportInventory();
+            }
+        } catch (error) {
+            console.warn("Could not export coffee bags", error);
+            notify({tone: "error",
+                message: "Your coffee bags could not be read, so the backup was not made."});
+            return;
+        }
+        const snapshot = settingsSnapshot();
+        let history: BrewRecord[];
+        try {
+            history = brewHistory();
+        } catch (error) {
+            console.warn("Could not export historical bag attribution", error);
+            notify({tone: "error",
+                message: "A brew's saved bag could not be read, so the backup was not made."});
+            return;
+        }
+        const outcome = inventory === undefined
+            ? await exportBackup(everything, snapshot, VERSION, history)
+            : await exportBackup(everything, snapshot, VERSION, history, inventory);
         if (!outcome.ok) notify({tone: "error", message: outcome.reason});
     }
 
@@ -267,19 +394,33 @@ export default function SettingsScreen({settings}: Props) {
         setRestoreOpen(true);
     }
 
-    function applySettings(incoming: Record<string, unknown>) {
+    function applySettings(incoming: Record<string, unknown>, invalidAppearanceKeys: string[]) {
         // Only the keys this app knows, and only values of the right shape. A
         // backup is a document from anywhere, so its settings block is input
         // rather than instruction.
+        if (incoming.appearanceTheme !== undefined) {
+            if (isThemeId(incoming.appearanceTheme)) setAppearanceTheme(incoming.appearanceTheme);
+            else invalidAppearanceKeys.push("appearanceTheme");
+        }
+        if (incoming.recipeColourMode !== undefined) {
+            if (isRecipeColourMode(incoming.recipeColourMode)) setRecipeColourMode(incoming.recipeColourMode);
+            else invalidAppearanceKeys.push("recipeColourMode");
+        }
+        if (incoming.solidControlLabels !== undefined) {
+            if (typeof incoming.solidControlLabels === "boolean") setSolidControlLabels(incoming.solidControlLabels);
+            else invalidAppearanceKeys.push("solidControlLabels");
+        }
         if (typeof incoming.showCoffeeMarker === "boolean") {
             setShowCoffeeMarker(incoming.showCoffeeMarker);
         }
         if (typeof incoming.dotMatrixProfile === "boolean") {
             setDotMatrixProfile(incoming.dotMatrixProfile);
         }
-        if (typeof incoming.showRecipeAvatars === "boolean") {
-            setShowRecipeAvatars(incoming.showRecipeAvatars);
-        }
+        const pictures = pictureSettingsFromBackup(incoming);
+        if (pictures.showRecipeAvatars !== undefined) setShowRecipeAvatars(pictures.showRecipeAvatars);
+        if (pictures.showRecipeCardPhotos !== undefined) setShowRecipeCardPhotos(pictures.showRecipeCardPhotos);
+        if (typeof incoming.showRecipeCardDetails === "boolean") setShowRecipeCardDetails(incoming.showRecipeCardDetails);
+        if (pictures.showShelfPhotoPreviews !== undefined) setShowShelfPhotoPreviews(pictures.showShelfPhotoPreviews);
         if (typeof incoming.showHints === "boolean") {
             setShowHints(incoming.showHints);
         }
@@ -357,9 +498,25 @@ export default function SettingsScreen({settings}: Props) {
         if (typeof incoming.myShelves === "string") {
             setMyShelves(incoming.myShelves);
         }
+        if (typeof incoming.roasterFeedOptOut === "string") {
+            setRoasterFeedOptOut(incoming.roasterFeedOptOut);
+        }
+        // The cache is not restored, so even a recently synced subscription
+        // must fetch again. Paused subscriptions retain the user's choice.
+        if (typeof incoming.roasterSubscriptions === "string") {
+            setRoasterSubscriptions(incoming.roasterSubscriptions === "" ? "" : serialiseSubscriptions(
+                parseSubscriptions(incoming.roasterSubscriptions).map((sub) =>
+                    ({...sub, lastSync: 0, lastAttempt: 0}))));
+        }
+        // With the subscriptions, so a built-in feed switched off in the
+        // backup is not switched back on by the next sync.
+        if (typeof incoming.importFingerprints === "string") {
+            setImportFingerprints(incoming.importFingerprints);
+        }
     }
 
     function applyRestore(payload: BackupPayload, choice: RestoreChoice) {
+        const invalidAppearanceKeys: string[] = [];
         const outcome = library.applyRestore(payload, {replace: choice.replace});
         // A second press landing before the first repaint. The library ignored
         // it; the screen says nothing, because nothing happened.
@@ -375,7 +532,16 @@ export default function SettingsScreen({settings}: Props) {
         // Only after the recipes have landed: the settings are a preference, and
         // changing them for a restore that then failed would be the worst of
         // both outcomes.
-        if (choice.includeSettings) applySettings(payload.settings);
+        try {
+            if (choice.includeSettings) applySettings(payload.settings, invalidAppearanceKeys);
+        } catch {
+            // Recipes already landed; do not promise rollback or announce success.
+            notify({tone: "error", message: "The restore could not be completed. Some settings could not be saved."});
+            return;
+        }
+        if (invalidAppearanceKeys.length > 0) {
+            notify({tone: "error", message: "Some appearance preferences were not restored."});
+        }
 
         // After the recipes, and never overwriting: a brew already here may
         // carry a rating the user gave it since the backup was made. A history
@@ -388,14 +554,32 @@ export default function SettingsScreen({settings}: Props) {
             brews = 0;
         }
 
-        // A restore that took only the settings did happen, and reporting it as
-        // "0 recipes restored" reads as a failure the app is being coy about.
-        if (outcome.added === 0 && brews === 0 && choice.includeSettings) {
-            notify({tone: "success", message: "Settings restored"});
-            return;
+        let bags = 0;
+        let skippedBagRows = payload.skippedBagRows;
+        if (payload.bagInventory !== undefined) {
+            try {
+                const restored = new CoffeeBagDatabase().restoreInventory(payload.bagInventory);
+                bags = restored.added;
+                skippedBagRows += restored.skippedRows;
+            } catch (error) {
+                console.warn("Could not restore coffee bags after restoring recipes", error);
+                notify({tone: "error",
+                    message: "Recipes were restored, but coffee bags could not be restored."});
+                return;
+            }
         }
 
-        notify({tone: "success", message: restoredMessage(outcome.added, brews)});
+        // A restore that took only the settings did happen, and reporting it as
+        // "0 recipes restored" reads as a failure the app is being coy about.
+        if (outcome.added === 0 && brews === 0 && bags === 0 && choice.includeSettings) {
+            notify({tone: "success", message: "Settings restored"});
+        } else {
+            notify({tone: "success", message: restoredMessage(outcome.added, brews, bags)});
+        }
+        if (payload.skippedBags > 0 || skippedBagRows > 0 || payload.bagWarnings.length > 0) {
+            notify({tone: "error",
+                message: "Some coffee bag data could not be restored. Check affected quantities and choices."});
+        }
 
         // Said out loud, and after the good news rather than instead of it. A
         // history that came back short is not a failed restore, but a user who
@@ -444,58 +628,68 @@ export default function SettingsScreen({settings}: Props) {
             as looking "exactly like a control that did nothing", and it is what
             made Delete all appear to do nothing at all. `app/index.tsx` and
             `app/editRecipe.tsx` both already use this shape. */}
-        <YStack testID="settings-screen" flex={1} backgroundColor={palette.base}
-                accessibilityElementsHidden={restoreOpen || confirmingDeleteAll || ratingNoteOpen}
+        <YStack {...STABLE_HOST} testID="settings-screen" flex={1} backgroundColor={palette.base}
+                accessibilityElementsHidden={restoreOpen || confirmingDeleteAll || ratingNoteOpen
+                    || machineSheetOpen || appearanceOpen}
                 importantForAccessibility={restoreOpen || confirmingDeleteAll || ratingNoteOpen
+                    || machineSheetOpen || appearanceOpen
                     ? "no-hide-descendants"
                     : "auto"}>
-            <ScreenHeader title="Settings" onBack={() => router.back()}/>
+            <ScreenHeader title="Settings" onBack={() => router.back()}
+                          action={<SupportAction/>}/>
             <ScrollView testID="settings-scroll"
-                        contentContainerStyle={{padding: 16, paddingBottom: 48}}>
+                        contentContainerStyle={{padding: 16, paddingBottom: scrollEnd}}>
             <YStack>
-                {/* At the top rather than the conventional bottom. The row
-                    carries the app's name and version, so it reads as the
-                    screen's identity rather than its footnote — the shape iOS
-                    uses for the Apple ID row — and it is the row an App Store
-                    reviewer comes here looking for. */}
-                <SettingsSection>
-                    <SettingsActionRow label="About XBRW++"
-                                       detail={`Version ${VERSION}`}
-                                       onPress={() => router.push("/about")}/>
+                <MachineSection settings={settings} onOpenMachine={setMachineSheetId}
+                                onAddMachine={machineAdder.start}/>
+
+                <SettingsSection title="Brewing">
+                    <SettingsToggleRow
+                        label="Start brewing automatically"
+                        description="Off, BREW loads the recipe onto the machine and waits for you to press START. On, it starts grinding the moment the recipe lands."
+                        value={machineAutoStart} onChange={setMachineAutoStart}/>
+                    <SettingsToggleRow
+                        label="Animate the brew chart"
+                        description="When off, each phase change holds its end state immediately. The system Reduced Motion switch also disables animation independently."
+                        value={animateBrewChart} onChange={setAnimateBrewChart}/>
+                    <SettingsToggleRow
+                        label="Ask how a brew was"
+                        description={`On, the last brew XBRW++ watched can ask how it was along the bottom for up to ${ratingPromptHours} hours. Off, ratings are only given on the brew itself.`}
+                        value={askForRatings} onChange={setAskForRatings}/>
+                    <SettingsChoiceRow
+                        label="Brew detail storage"
+                        description="Brew traces are the detailed charts. When they pass this limit, the oldest are dropped first. Rated and noted brews, and the newest brews of each recipe, go last. Summaries are always kept."
+                        value={String(brewTraceBudgetMB)}
+                        options={BUDGET_OPTIONS}
+                        onChange={(value) => setBrewTraceBudgetMB(Number(value))}/>
                 </SettingsSection>
 
-                {/* Beside About rather than buried under Library, because it is
-                    the same kind of row: something about the app itself rather
-                    than a preference. High on the screen on purpose. A privacy
-                    claim nobody can find is a privacy claim nobody can check,
-                    and this screen is what makes the claim checkable. */}
-                <SettingsSection>
-                    <SettingsActionRow label="What leaves this device"
-                                       detail="Every request the app can make, and what it carries."
-                                       onPress={() => router.push("/network")}/>
+                <SettingsSection title="Units">
+                    <SettingsChoiceRow
+                        label="Temperature"
+                        description="What the editor shows and takes. The card always stores Celsius, so switching back and forth changes nothing that is written."
+                        value={temperatureUnit}
+                        options={TEMPERATURE_OPTIONS}
+                        onChange={(value) => setTemperatureUnit(asTemperatureUnit(value))}/>
                 </SettingsSection>
 
-                {/* Its own section rather than a line in Library. Everything
-                    else under Library is about the recipes you hold; a brew
-                    history is a record of what the machine did, and burying it
-                    among backup and delete made the app's own diary read as
-                    file management. */}
                 <SettingsSection>
-                    <SettingsActionRow label="Brew history"
-                                       detail="Every brew you have recorded."
-                                       onPress={() => router.push("/brewHistory")}/>
+                    <SettingsActionRow label="Appearance" detail="Theme and recipe colours."
+                                       onPress={() => setAppearanceOpen(true)}/>
                 </SettingsSection>
-
-                {/* Between Brew history and the preferences, not down with
-                    About. Almost nobody opens an About screen, and the ask is
-                    worth more than the rows under it are. Not wrapped in
-                    `SettingsSection`: that draws a `surface` card and rules
-                    hairlines between its children, and this is one filled tile
-                    rather than a list of rows. It carries the section's own
-                    `$4` top gap so the rhythm of the screen is unbroken. */}
-                <SupportTile/>
 
                 <SettingsSection title="Recipe list">
+                    <SettingsToggleRow
+                        label="Coffee details on cards"
+                        description="Show variety and process when a recipe has no note."
+                        value={showRecipeCardDetails}
+                        onChange={(on) => {
+                            try {
+                                setShowRecipeCardDetails(on);
+                            } catch {
+                                notify({tone: "error", message: "Could not save coffee details. Please try again."});
+                            }
+                        }}/>
                     <SettingsToggleRow
                         label="Show the COFFEE marker"
                         description="The TEA marker is always shown. COFFEE is redundant in a mostly-coffee library."
@@ -512,38 +706,20 @@ export default function SettingsScreen({settings}: Props) {
                         value={invertAutoShelves}
                         onChange={setInvertAutoShelves}/>
                     <SettingsToggleRow
-                        label="Show recipe pictures"
-                        description="Draw the pod photo or the sharer's picture where a recipe arrived with one."
+                        label="Recipe card photos"
+                        description="Show coffee or pod photos on recipe cards and Ready to brew."
+                        value={showRecipeCardPhotos}
+                        onChange={setShowRecipeCardPhotos}/>
+                    <SettingsToggleRow
+                        label="Shelf photo previews"
+                        description="Show coffee photos in your own shelves, tag shelves and eligible auto shelves."
+                        value={showShelfPhotoPreviews}
+                        onChange={setShowShelfPhotoPreviews}/>
+                    <SettingsToggleRow
+                        label="Pictures in ABOUT"
+                        description="Show coffee, pod and author pictures in recipe details."
                         value={showRecipeAvatars}
                         onChange={setShowRecipeAvatars}/>
-                </SettingsSection>
-
-                <SettingsSection title="Units">
-                    <SettingsChoiceRow
-                        label="Temperature"
-                        description="What the editor shows and takes. The card always stores Celsius, so switching back and forth changes nothing that is written."
-                        value={temperatureUnit}
-                        options={TEMPERATURE_OPTIONS}
-                        onChange={(value) => setTemperatureUnit(asTemperatureUnit(value))}/>
-                </SettingsSection>
-
-                <MachineSection settings={settings}/>
-
-                <SettingsSection title="Brewing">
-                    <SettingsToggleRow
-                        label="Animate the brew chart"
-                        description="When off, each phase change holds its end state immediately. The system Reduced Motion switch also disables animation independently."
-                        value={animateBrewChart} onChange={setAnimateBrewChart}/>
-                    <SettingsToggleRow
-                        label="Ask how a brew was"
-                        description={`On, the last brew XBRW++ watched can ask how it was along the bottom for up to ${ratingPromptHours} hours. Off, ratings are only given on the brew itself.`}
-                        value={askForRatings} onChange={setAskForRatings}/>
-                    <SettingsChoiceRow
-                        label="Brew detail storage"
-                        description="Brew traces are the detailed charts. When they pass this limit, the oldest are dropped first. Rated and noted brews, and the newest brews of each recipe, go last. Summaries are always kept."
-                        value={String(brewTraceBudgetMB)}
-                        options={BUDGET_OPTIONS}
-                        onChange={(value) => setBrewTraceBudgetMB(Number(value))}/>
                 </SettingsSection>
 
                 {/* Its own section above Library, not a line inside it: Library
@@ -577,6 +753,9 @@ export default function SettingsScreen({settings}: Props) {
                 </SettingsSection>
 
                 <SettingsSection title="Library">
+                    <SettingsActionRow label="Roaster feeds"
+                                       detail="Manage subscriptions and declined offers."
+                                       onPress={() => router.push("/subscriptions")}/>
                     {unreadableCount > 0 && (
                         // Bought off here: `queryRecipes` skips a blob it cannot
                         // read so the library still opens (#124), and this is
@@ -615,7 +794,7 @@ export default function SettingsScreen({settings}: Props) {
                                        onPress={() => setConfirmingDeleteAll(true)}/>
                 </SettingsSection>
 
-                {/* Last, under everything a user came here for, and absent
+                {/* Near the bottom, before About, and absent
                     until seven taps on the version line open it.
 
                     The rows here are unfinished work that is in the build so it
@@ -632,22 +811,52 @@ export default function SettingsScreen({settings}: Props) {
                     honest reading of two separate switches. */}
                 {labsUnlocked && <>
                 <SettingsSection title="Labs">
+                    <SettingsToggleRow label="Write Easy Mode slots on selection"
+                        description="Experimental. From WRITE, choosing a slot writes all three slot drafts to your machine."
+                        value={easyModeOneTapWrite} onChange={changeOneTapWrite}/>
                     <SettingsActionRow label="Machine console"
                                        detail="Connection logs and diagnostic commands."
                                        onPress={() => router.push("/machine")}/>
-                    <SettingsToggleRow
-                        label="Send brews to Beanconqueror"
-                        description="Needs a version of Beanconqueror that can read the link. Older ones will say they do not recognise it."
-                        value={beanconquerorHandoff} onChange={setBeanconquerorHandoff}/>
+                    <SettingsToggleRow label="Coffee bags"
+                        description="Experimental bag tracking, freshness estimates and brew suggestions. Off by default and may not stay in the app."
+                        value={bagExperimentEnabled} onChange={changeBagExperiment}/>
+                    {bagExperimentEnabled && <SettingsChoiceRow label="Coffee bag tracker"
+                        description="Auto tracks in Beanconqueror. There is no live synchronisation."
+                        value={bagTracker} onChange={changeTracker} stacked options={[
+                            {value: "auto", label: "AUTO"},
+                            {value: "xbrw", label: "XBRW++"},
+                            {value: "beanconqueror", label: "BEANCONQUEROR"}
+                        ]}/>}
                     <SettingsActionRow label="Hide Labs"
                                        detail="Anything you switched on here stays on."
                                        onPress={() => setLabsUnlocked(false)}/>
                 </SettingsSection>
                 <CardReadDiagnostic settings={settings}/>
                 </>}
+
+                <SettingsSection>
+                    <SettingsActionRow label="About XBRW++"
+                                       detail={`Version ${VERSION}`}
+                                       onPress={() => router.push("/about")}/>
+                </SettingsSection>
             </YStack>
             </ScrollView>
         </YStack>
+
+            <MachineDetailSheet machineId={machineSheetId} settings={settings}
+                                onClose={() => setMachineSheetId(null)}
+                                onForget={setForgetSheetId}/>
+
+            <ForgetMachineSheet machineId={forgetSheetId} settings={settings}
+                                onClose={() => setForgetSheetId(null)}/>
+
+            <MachineAddSheet adder={machineAdder}/>
+
+            <AppearanceSheet open={appearanceOpen} onOpenChange={setAppearanceOpen}
+                             choice={appearance.choice} chooseTheme={chooseTheme}
+                             chooseRecipeColours={chooseRecipeColours}
+                             solidControlLabels={solidControlLabels}
+                             onSolidControlLabelsChange={chooseSolidControlLabels}/>
 
             <RestoreSheet open={restoreOpen} payload={pending} existing={library.recipes}
                           onCancel={() => setRestoreOpen(false)}

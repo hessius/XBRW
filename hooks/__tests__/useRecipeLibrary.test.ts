@@ -6,8 +6,10 @@ import {
     resolveLibraryFilter, resolveStockFilter, STOCK_FILTER_ORDER
 } from "@/library/libraryFilters";
 import type {LibraryQuery, RecipeEvidence} from "@/library/libraryQuery";
+import Pour from "@/library/Pour";
 import Recipe from "@/library/Recipe";
 import {MARK_MEMBERS} from "@/components/ShelfMark";
+import {COVER_MEMBERS} from "@/library/shelfCover";
 
 jest.mock("@/library/RecipeDatabase");
 
@@ -39,7 +41,8 @@ function stubDb(recipes: Recipe[]) {
             ReturnType<NonNullable<RecipeStore["shelfMembers"]>>,
             Parameters<NonNullable<RecipeStore["shelfMembers"]>>
         >(() => ({})),
-        countRecipesByAuthor: jest.fn((): {author: string; count: number}[] => [])
+        countRecipesByAuthor: jest.fn((): {author: string; count: number}[] => []),
+        countRecipesByRoaster: jest.fn((): {roaster: string; count: number}[] => [])
     };
 }
 
@@ -48,6 +51,23 @@ function named(name: string): Recipe {
     r.name = name;
     return r;
 }
+
+describe("saved roaster reads", () => {
+    it("returns whole-table counts and asks the shared resolver for bounded mixed-cover members", async () => {
+        const db = stubDb([named("Visible unrelated coffee")]);
+        db.countRecipesByRoaster.mockReturnValue([{roaster: "CAFÉ", count: 3}, {roaster: "Small", count: 2}]);
+        const {result} = await renderHook(() => useRecipeLibrary(db));
+        expect(result.current.roasterCounts).toEqual([{roaster: "CAFÉ", count: 3}, {roaster: "Small", count: 2}]);
+        expect(db.shelfMembers).toHaveBeenCalledWith(
+            expect.arrayContaining(["roaster:CAFÉ"]), resolveLibraryFilter, COVER_MEMBERS
+        );
+        expect(db.shelfMembers.mock.calls.flatMap(call => call[0])).not.toContain("roaster:Small");
+    });
+    it("does not silently report no roasters when its store cannot count them", async () => {
+        const {countRecipesByRoaster: _omitted, ...without} = stubDb([]);
+        await expect(renderHook(() => useRecipeLibrary(without))).rejects.toThrow("cannot count roasters");
+    });
+});
 
 function plainRecipe(): Recipe {
     return named("Ethiopia");
@@ -68,6 +88,7 @@ function favouriteRecipe(): Recipe {
 function payloadOf(recipes: Recipe[]): BackupPayload {
     return {
         recipes, brews: [], settings: {}, skipped: 0, skippedBrews: 0,
+        skippedBags: 0, skippedBagRows: 0, bagWarnings: [],
         appVersion: "2.6.0", exportedAt: ""
     };
 }
@@ -267,6 +288,7 @@ describe("useRecipeLibrary", () => {
                 Object.fromEntries(ids.map((id) => [id, 0]))
             ),
             countRecipesByTag:  jest.fn((): {tag: string; count: number}[] => []),
+            countRecipesByRoaster: jest.fn((): {roaster: string; count: number}[] => []),
             deleteRecipe:       jest.fn(),
             cloneRecipe:        jest.fn(),
             updateRecipe:       jest.fn(() => {
@@ -410,6 +432,25 @@ describe("useRecipeLibrary", () => {
         expect(db.insertRecipes).not.toHaveBeenCalled();
     });
 
+    it("repairs a rounded half-point import arriving from an old backup", async () => {
+        const db = stubDb([]);
+        const {result} = await renderHook(() => useRecipeLibrary(db));
+
+        const incoming = named("Uganda");
+        incoming.source = "import";
+        incoming.shareId = "share-1";
+        incoming.dosage = 18;
+        incoming.ratio = 15;
+        incoming.grindSize = 65;
+        incoming.pours = [new Pour(1, 70, 92, 35, 0, 0, 20), new Pour(2, 191, 92, 35, 0, 0, 0)];
+        incoming.offline_backup = incoming.getData();
+        await act(async () => {
+            result.current.applyRestore(payloadOf([incoming]), {replace: true});
+        });
+
+        expect(db.replaceAllRecipes.mock.calls[0][0][0].ratio).toBe(14.5);
+    });
+
     it("reports a failed restore rather than throwing when the store rejects", async () => {
         const db = stubDb([]);
         db.insertRecipes.mockImplementation(() => {
@@ -454,6 +495,7 @@ describe("the store it reads through", () => {
         // settings sheet and for NFC progress.
         const RecipeDatabase = jest.requireMock("@/library/RecipeDatabase").default;
         RecipeDatabase.mockClear();
+        RecipeDatabase.prototype.countRecipesByRoaster.mockReturnValue([]);
 
         const {rerender} = await renderHook(() => useRecipeLibrary());
         await rerender(undefined);
@@ -502,6 +544,31 @@ describe("the store it reads through", () => {
     });
 
     describe("the art each shelf tile draws", () => {
+        it("separates four actual tag members from three-member auto fallback art across revisions", async () => {
+            const members = ["A", "B", "C", "D"].map(name => tagged(name, ["Mornings"]));
+            members[1].imageURL = "https://example.com/bag.jpg";
+            const db = stubDb(members);
+            db.queryRecipes.mockReturnValue([members[3]]);
+            db.countRecipesByTag.mockReturnValue([{tag: "Mornings", count: 4}]);
+            db.shelfMembers.mockImplementation((ids, _resolve, limit = 3) => Object.fromEntries(
+                ids.filter(id => id === "tag:Mornings" || id === "tea")
+                    .map(id => [id, members.slice(0, limit)])
+            ));
+            const {result} = await renderHook(() => useRecipeLibrary(db));
+            expect(result.current.recipes).toEqual([members[3]]);
+            expect(result.current.shelfMarks["tag:Mornings"].coverMembers?.map(member => member.uuid))
+                .toEqual(members.map(member => member.uuid));
+            expect(result.current.shelfMarks["tag:Mornings"].accents).toHaveLength(3);
+            expect(result.current.shelfMarks.tea.coverMembers).toBeUndefined();
+            expect(db.shelfMembers).toHaveBeenCalledWith(
+                expect.arrayContaining(["tag:Mornings"]), resolveLibraryFilter, 4);
+            expect(db.shelfMembers).toHaveBeenCalledWith(
+                expect.not.arrayContaining(["tag:Mornings"]), resolveLibraryFilter, 3);
+            members[1].imageURL = "https://example.com/new.jpg";
+            await act(async () => result.current.refresh());
+            expect(result.current.shelfMarks["tag:Mornings"].coverMembers?.[1].imageURL)
+                .toBe("https://example.com/new.jpg");
+        });
         it("reads art for a shelf the user made, however small", async () => {
             // A marked tag is drawn at any count, so withholding its art leaves
             // a blank square claiming to be a collection. This was the original
@@ -530,7 +597,7 @@ describe("the store it reads through", () => {
 
             const {result} = await renderHook(() => useRecipeLibrary(db));
 
-            const [asked] = db.shelfMembers.mock.calls[0] as unknown as [string[]];
+            const asked = db.shelfMembers.mock.calls.flatMap(call => call[0]);
             expect(asked).not.toContain("tag:Mornings");
             expect(result.current.shelfMarks["tag:Mornings"]).toBeUndefined();
         });
@@ -563,7 +630,7 @@ describe("the store it reads through", () => {
 
             await renderHook(() => useRecipeLibrary(db));
 
-            const [asked] = db.shelfMembers.mock.calls[0] as unknown as [string[]];
+            const asked = db.shelfMembers.mock.calls.flatMap(call => call[0]);
             expect(asked).toContain("tea");
             expect(asked).toContain("tag:morning");
         });
@@ -583,7 +650,7 @@ describe("the store it reads through", () => {
 
             await renderHook(() => useRecipeLibrary(db));
 
-            const [asked] = db.shelfMembers.mock.calls[0] as unknown as [string[]];
+            const asked = db.shelfMembers.mock.calls.flatMap(call => call[0]);
             expect(asked).toContain("tag:morning");
             expect(asked).toContain("sharedBy:Anna");
             expect(asked).not.toContain("tag:once");
@@ -601,7 +668,7 @@ describe("the store it reads through", () => {
 
             await renderHook(() => useRecipeLibrary(db));
 
-            const [asked] = db.shelfMembers.mock.calls[0] as unknown as [string[]];
+            const asked = db.shelfMembers.mock.calls.flatMap(call => call[0]);
             expect(asked).toContain("sharedBy:Anna\nBo");
             expect(asked).toContain("sharedBy:Cal");
             expect(asked).not.toContain("sharedBy:Anna");
@@ -663,7 +730,7 @@ describe("the store it reads through", () => {
 
             await renderHook(() => useRecipeLibrary(db));
 
-            const [asked] = db.shelfMembers.mock.calls[0] as unknown as [string[]];
+            const asked = db.shelfMembers.mock.calls.flatMap(call => call[0]);
             expect(asked).toContain("sharedBy:BrewMind");
         });
 

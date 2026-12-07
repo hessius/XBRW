@@ -1,10 +1,12 @@
 import React from "react";
-import {AccessibilityInfo, BackHandler, Platform} from "react-native";
+import {AccessibilityInfo, BackHandler, Dimensions, Platform} from "react-native";
 import {act, screen, fireEvent, waitFor, within} from "@testing-library/react-native";
 import * as Clipboard from "expo-clipboard";
 
 import HomeScreen, {EDITOR_PUSH_GUARD_MS} from "@/app/index";
+import {measureTilePicture} from "@/test-utils/pictureLayout";
 import Recipe, {CUP_TYPE} from "@/library/Recipe";
+import RecipeDatabase from "@/library/RecipeDatabase";
 import Pour, {POUR_PATTERN} from "@/library/Pour";
 import {XBloomRecipe} from "@/library/XBloomRecipe";
 import {renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
@@ -13,11 +15,18 @@ import {parseHidden, serialiseHidden} from "@/library/hiddenShelves";
 import type {LibraryQuery} from "@/library/libraryQuery";
 import {Settings, type SettingsStorage} from "@/library/Settings";
 import {CARD_READ_FAILED} from "@/constants/copy";
+import {machineColours, resolveAppearance} from "@/constants/colors";
+import {AppearanceScope} from "@/hooks/useAppearance";
 import {TYPING_DEBOUNCE_MS} from "@/constants/motion";
 import {sharedSlotDatabase} from "@/hooks/useEasyModeSlots";
 import {snapshotRecipe} from "@/library/slots/slotModel";
+import * as roasterFeed from "@/library/roasterFeed";
+import {FEED_URL, feedBody} from "@/test-utils/roasterFeed";
+import {rememberPrint} from "@/library/importRefresh";
+import {sharedSettings} from "@/hooks/useSetting";
 
 const mockPush = jest.fn();
+const FIELD_LABEL = "Share link or pod code";
 
 // Bumped by a test to make the home screen's `useFocusEffect` callback re-run,
 // standing in for the screen regaining focus (the user returning from the
@@ -147,6 +156,7 @@ jest.mock("@/hooks/useShareRecipe", () => ({
 // for screen tests, so the hook is stubbed here, the same way it is in
 // settings.test.tsx.
 let mockRemembered = "";
+let mockLinkedDeviceId: string | null | undefined;
 let mockMachineStatus = "disconnected";
 let mockMachineInfo: {
     waterEnough: boolean;
@@ -157,12 +167,116 @@ let mockMachineInfo: {
 
 const mockOnLink = jest.fn((_listener: () => void) => () => undefined);
 const mockAskHowItIsDoing = jest.fn(async () => false);
+const mockOpenTool = jest.fn(async (_id?: unknown, _tool?: string) => undefined);
+const mockCloseInBackground = jest.fn(async () => undefined);
+let mockControlSnapshot: Record<string, unknown> = {
+    identity: null, tool: null, phase: "closed",
+    setting: null, settingValue: null, pendingSettingValue: null,
+    cupGrams: null, dispensedMl: null, temperatureC: null, pattern: null,
+    pendingTemperatureC: null, pendingPattern: null,
+    settings: null, dirtySettings: [], error: null, recovery: null
+};
+const mockControlListeners = new Set<() => void>();
+const mockSupportListeners = new Set<() => void>();
+const notifyControlListeners = () => {
+    for (const listener of mockControlListeners) listener();
+    for (const listener of mockSupportListeners) listener();
+};
+const BASE_MOCK_TOOL_SUPPORT = {
+    grind: {
+        bound: true as boolean, unavailable: null, recoverable: false, reconnectable: false,
+        liveTemperature: false, livePattern: false, stopUnavailable: null,
+        grind: {grindSize: {min: 40, max: 80, step: 1}, rpm: {min: 60, max: 120, step: 10}},
+        pour: null, scale: false
+    },
+    scale: {
+        bound: true as boolean, unavailable: null, recoverable: false, reconnectable: false,
+        liveTemperature: false, livePattern: false, stopUnavailable: null,
+        grind: null, pour: null, scale: true
+    },
+    pour: {
+        bound: true as boolean, unavailable: null, recoverable: false, reconnectable: false,
+        liveTemperature: false, livePattern: false, stopUnavailable: null,
+        grind: null,
+        pour: {
+            temperatureC: {min: 80, max: 96, step: 1},
+            flowMlPerSecond: {min: 2, max: 4, step: 1},
+            volumeMl: {min: 50, max: 200, step: 10},
+            patterns: ["centered", "circular", "spiral"],
+            modes: ["target", "continuous"]
+        },
+        scale: false
+    }
+};
+let mockSupportCache = {...BASE_MOCK_TOOL_SUPPORT};
+const setMockControlSnapshot = (next: Record<string, unknown>) => {
+    mockControlSnapshot = next;
+    const tool = next.tool as "grind" | "scale" | "pour" | null;
+    mockSupportCache = {
+        grind: {...BASE_MOCK_TOOL_SUPPORT.grind, bound: tool === "grind" && next.identity !== null},
+        scale: {...BASE_MOCK_TOOL_SUPPORT.scale, bound: tool === "scale" && next.identity !== null},
+        pour: {...BASE_MOCK_TOOL_SUPPORT.pour, bound: tool === "pour" && next.identity !== null}
+    };
+    notifyControlListeners();
+};
+const mockDefaultControls = {
+    subscribe: (listener: () => void) => {
+        mockControlListeners.add(listener);
+        return () => { mockControlListeners.delete(listener); };
+    },
+    getSnapshot: () => mockControlSnapshot,
+    subscribeToolSupport: (listener: () => void) => {
+        mockSupportListeners.add(listener);
+        return () => { mockSupportListeners.delete(listener); };
+    },
+    describeTool: (_identity: unknown, tool: "grind" | "scale" | "pour") => mockSupportCache[tool],
+    dialGrindSizeFor: () => 62,
+    open: async (id: unknown, tool: string) => {
+        await mockOpenTool(id, tool);
+        setMockControlSnapshot({...mockControlSnapshot, identity: id, tool, phase: "ready", error: null});
+    },
+    startGrind: async () => undefined,
+    startPour: async () => undefined,
+    stop: async () => undefined,
+    tare: async () => undefined,
+    recover: async () => undefined,
+    reconnectTool: async () => undefined,
+    setTemperature: async () => undefined,
+    setPattern: async () => undefined,
+    closeInBackground: async () => {
+        if (mockControlSnapshot.phase === "closed") return;
+        if (mockControlSnapshot.phase !== "ready") {
+            throw new Error("Cannot close an uncertain or active control.");
+        }
+        await mockCloseInBackground();
+        setMockControlSnapshot({...mockControlSnapshot, identity: null, tool: null, phase: "closed"});
+    }
+};
+// The picker's door to the link. The real ones reach for Bluetooth.
+let mockChangeBlocker: string | null = null;
+const mockChooseMachine = jest.fn(async (..._args: unknown[]) => undefined);
+const mockSurveyMachines = jest.fn(async () => [{id: "WORK"}]);
 
 jest.mock("@/hooks/useMachine", () => ({
     __esModule:   true,
+    sharedMachine:        () => ({
+        isConnected: () => mockMachineStatus === "connected",
+        onLink: () => () => {},
+        onPhase: () => () => {}
+    }),
+    sharedMachineControls: () => mockDefaultControls,
+    machineChangeBlocker: () => mockChangeBlocker,
+    latestSurvey:         () => null,
+    surveyMachines:       () => mockSurveyMachines(),
+    chooseMachine:        (...args: unknown[]) => mockChooseMachine(...args),
     useMachine:   () => ({
         machine:    {
             get info()   { return mockMachineInfo; },
+            get linkedDeviceId() {
+                return mockLinkedDeviceId === undefined
+                    ? mockMachineStatus === "connected" ? mockRemembered || "UNSAVED" : null
+                    : mockLinkedDeviceId;
+            },
             isConnected:     () => false,
             onLink:          (listener: () => void) => mockOnLink(listener),
             askHowItIsDoing: () => mockAskHowItIsDoing()
@@ -310,6 +424,7 @@ function store(recipes: Recipe[]) {
         queryRecipes: jest.fn((query: LibraryQuery) => queried(query)),
         retrieveAllRecipes: jest.fn(() => recipes),
         countRecipes: jest.fn(() => recipes.length),
+        countRecipesByRoaster: jest.fn((): {roaster: string; count: number}[] => []),
         countRecipesByFilter: jest.fn((ids: readonly string[]) =>
             Object.fromEntries(ids.map((id) => [
                 id,
@@ -326,6 +441,14 @@ function store(recipes: Recipe[]) {
             return [...counts].map(([tag, count]) => ({tag, count}));
         }),
         beanVocabulary:       jest.fn(() => []),
+        shelfMembers: jest.fn((ids: readonly string[], _resolve: unknown, perShelf = 3) => Object.fromEntries(ids.map((id) => {
+            const tag = tagFromFilterId(id);
+            const members = tag !== null
+                ? recipes.filter((recipe) => (recipe.tags ?? []).includes(tag))
+                : id === "tea" ? recipes.filter((recipe) => recipe.isTea()) : recipes;
+            return [id, [...members].sort((a, b) =>
+                a.displayName().localeCompare(b.displayName()) || a.uuid.localeCompare(b.uuid)).slice(0, perShelf)];
+        }))),
         deleteRecipe: jest.fn(),
         cloneRecipe:  jest.fn(),
         updateRecipe: jest.fn()
@@ -343,11 +466,27 @@ beforeEach(() => {
     mockNativePasteOnPress = undefined;
     mockFocusEpoch = 0;
     mockRemembered = "";
+    mockLinkedDeviceId = undefined;
     mockMachineStatus = "disconnected";
     mockMachineInfo = null;
     mockLiveRun = null;
     mockOnLink.mockClear();
     mockAskHowItIsDoing.mockClear();
+    mockOpenTool.mockClear();
+    mockCloseInBackground.mockClear();
+    mockControlSnapshot = {
+        identity: null, tool: null, phase: "closed",
+        setting: null, settingValue: null, pendingSettingValue: null,
+        cupGrams: null, dispensedMl: null, temperatureC: null, pattern: null,
+        pendingTemperatureC: null, pendingPattern: null,
+        settings: null, dirtySettings: [], error: null, recovery: null
+    };
+    mockControlListeners.clear();
+    mockSupportListeners.clear();
+    mockSupportCache = {...BASE_MOCK_TOOL_SUPPORT};
+    mockChangeBlocker = null;
+    mockChooseMachine.mockClear();
+    mockSurveyMachines.mockClear();
     (Clipboard.isPasteButtonAvailable as unknown as boolean) = false;
     (Clipboard.hasStringAsync as jest.Mock).mockResolvedValue(false);
     jest.spyOn(AccessibilityInfo, "isScreenReaderEnabled").mockResolvedValue(false);
@@ -393,6 +532,73 @@ async function renderHome(
 }
 
 describe("HomeScreen", () => {
+    it("applies the coffee-details preference to mounted list cards and shelf-picker rows", async () => {
+        const recipe = named("Coffee facts");
+        recipe.coffee = {name: "Coffee facts", variety: "Bourbon", processing: "Natural"};
+        const settings = new Settings(memoryStorage());
+        await renderHome({recipes: [recipe], settings});
+        expect(screen.queryByTestId("recipe-card-bean", {includeHiddenElements: true})).toBeNull();
+        await act(async () => { settings.set("showRecipeCardDetails", true); });
+        expect(screen.getByTestId("recipe-card-bean", {includeHiddenElements: true}))
+            .toHaveTextContent("Bourbon · Natural");
+        expect(screen.getByLabelText(/Coffee facts, Bourbon, Natural/)).toBeTruthy();
+        await act(async () => { settings.set("showRecipeCardDetails", false); });
+        expect(screen.queryByTestId("recipe-card-bean", {includeHiddenElements: true})).toBeNull();
+        await act(async () => { settings.set("showRecipeCardDetails", true); });
+        await fireEvent.press(screen.getByRole("tab", {name: "Shelves"}));
+        await fireEvent.press(screen.getByTestId("new-shelf"));
+        expect(screen.getByTestId("recipe-card-bean", {includeHiddenElements: true}))
+            .toHaveTextContent("Bourbon · Natural");
+        expect(screen.getByRole("checkbox", {name: /Bourbon, Natural/})).toBeTruthy();
+    });
+
+    it("recolours the library and already-open import sheet without resetting its input", async () => {
+        const db = store([named("Kept recipe")]);
+        const settings = new Settings(memoryStorage());
+        const view = await renderWithProviders(
+            <AppearanceScope choice={{theme: "original", recipeColours: "original"}}>
+                <HomeScreen db={db} settings={settings}/>
+            </AppearanceScope>
+        );
+        await fireEvent.press(await screen.findByLabelText("Import a recipe"));
+        await fireEvent.changeText(screen.getByLabelText(FIELD_LABEL), "AB");
+        await view.rerender(
+            <AppearanceScope choice={{theme: "light", recipeColours: "themed"}}>
+                <HomeScreen db={db} settings={settings}/>
+            </AppearanceScope>
+        );
+        const {palette} = resolveAppearance({theme: "light", recipeColours: "themed"});
+        expect(screen.getByTestId("home-content", {includeHiddenElements: true}))
+            .toHaveStyle({backgroundColor: palette.base});
+        expect(screen.getByTestId("home-content", {includeHiddenElements: true}).props.accessibilityElementsHidden).toBe(true);
+        expect(screen.getByLabelText(FIELD_LABEL)).toHaveDisplayValue("AB");
+        expect(screen.getByLabelText(FIELD_LABEL)).toHaveStyle({color: palette.text});
+        await waitFor(async () => {
+            await fireEvent.press(screen.getByLabelText("Close"));
+            expect(screen.getByTestId("home-content").props.accessibilityElementsHidden).toBe(false);
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        expect(screen.getByText("Kept recipe")).toBeTruthy();
+    });
+    it.each([false, true])("keeps followed roasters out of home and search with saved recipes: %s", async saved => {
+        const settings = new Settings(memoryStorage({
+            roasterSubscriptions: JSON.stringify([{
+                feed: FEED_URL, roaster: "Unsaved catalogue", lastSync: Date.now(),
+                lastAttempt: Date.now(), paused: true, pinnedAt: 1
+            }])
+        }));
+        await renderHome({recipes: saved ? [named("Ethiopia")] : [], settings});
+        expect(screen.queryByText("Unsaved catalogue")).toBeNull();
+        expect(screen.queryAllByTestId("recipe-card")).toHaveLength(saved ? 1 : 0);
+        if (saved) {
+            await fireEvent.press(screen.getByTestId("rail-search"));
+            await fireEvent.changeText(screen.getByTestId("rail-search-input"), "Unsaved catalogue");
+            await waitFor(() => expect(screen.queryByTestId("recipe-card")).toBeNull());
+            expect(screen.queryByText("Unsaved catalogue")).toBeNull();
+        } else {
+            expect(screen.getByText("NO RECIPES YET")).toBeOnTheScreen();
+        }
+    });
+
     it("lists the saved recipes as cards", async () => {
         await renderWithProviders(<HomeScreen db={store([named("Ethiopia"), named("Kenya")])} settings={new Settings(memoryStorage())}/>);
         expect(screen.getAllByTestId("recipe-card")).toHaveLength(2);
@@ -1340,6 +1546,8 @@ describe("HomeScreen, opening one editor at a time", () => {
         await waitFor(() => expect(XBloomRecipe).toHaveBeenCalled());
 
         expect(mockPush).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(screen.getByTestId("home-content", {includeHiddenElements: true})
+            .props.accessibilityElementsHidden).toBe(false));
         expect(mockNotify).not.toHaveBeenCalledWith(
             expect.objectContaining({message: "Already in your library"})
         );
@@ -1395,9 +1603,125 @@ describe("HomeScreen, opening one editor at a time", () => {
             .props.importantForAccessibility).toBe("no-hide-descendants");
     });
 
-    it("brews a quick edited clone from the action tray without saving it", async () => {
+    it("suggests the whole-inventory recipe and bag even when only another recipe is visible", async () => {
+        mockRemembered = "machine-device-id";
+        const {default: RealRecipes} = jest.requireActual("@/library/RecipeDatabase");
+        const {default: Bags} = jest.requireActual("@/library/CoffeeBagDatabase");
+        const {bagFixture} = jest.requireActual("@/test-utils/bags");
+        const hidden = writable("Hidden from this filter");
+        new RealRecipes().insertRecipes([hidden]);
+        const bags = new Bags();
+        bags.create(bagFixture({roastedOn: undefined}));
+        bags.select(hidden.uuid, "bag-a", 1);
+        const settings = new Settings(memoryStorage());
+        settings.set("bagExperimentEnabled", true);
+        await renderWithProviders(<HomeScreen db={store([writable("Visible")])} settings={settings}/>);
+        await screen.findByText("Visible");
+        expect(screen.getByTestId("ready-to-brew-name")).toHaveTextContent("Hidden from this filter");
+        expect(screen.getByTestId("ready-to-brew-bag")).toHaveTextContent(/Colombia, roasted 12 Oct/);
+        await fireEvent.press(screen.getByTestId("ready-to-brew-brew"));
+        const pushed = mockPush.mock.calls.at(-1)![0];
+        expect(JSON.parse(pushed.params.recipeJSON).uuid).toBe(hidden.uuid);
+        expect(pushed.params.bagSelection).toBe(JSON.stringify("bag-a"));
+    });
+
+    it("gates bag badges, honours explicit No bag and dismisses Ready only for the current local day", async () => {
+        jest.useFakeTimers({now: new Date(2026, 9, 23, 23, 59, 50)});
+        const {default: RealRecipes} = jest.requireActual("@/library/RecipeDatabase");
+        const {default: Bags} = jest.requireActual("@/library/CoffeeBagDatabase");
+        const {bagFixture} = jest.requireActual("@/test-utils/bags");
+        const recipe = writable("Selected bag");
+        new RealRecipes().insertRecipes([recipe]);
+        const bags = new Bags();
+        bags.create(bagFixture({restDays: 7, peakDay: 11, bestUntilDay: 25}));
+        bags.select(recipe.uuid, "bag-a", 1);
+        const settings = new Settings(memoryStorage());
+        await renderWithProviders(<HomeScreen db={store([recipe])} settings={settings}/>);
+        await screen.findByText("Selected bag");
+        expect(screen.queryByTestId("ready-to-brew")).toBeNull();
+        expect(screen.queryByText("PEAK")).toBeNull();
+        await act(async () => { settings.set("bagExperimentEnabled", true); });
+        await act(async () => { jest.advanceTimersByTime(0); });
+        expect(screen.getByTestId("ready-to-brew")).toBeTruthy();
+        expect(screen.getByText("PEAK")).toBeTruthy();
+        await fireEvent.press(screen.getByLabelText("Hide until tomorrow"));
+        expect(settings.get("readyToBrewDismissedOn")).toBe("2026-10-23");
+        expect(screen.queryByTestId("ready-to-brew")).toBeNull();
+        await act(async () => { jest.advanceTimersByTime(10_000); });
+        expect(screen.getByTestId("ready-to-brew")).toBeTruthy();
+        await fireEvent.press(screen.getByLabelText("Edit recipes"));
+        expect(screen.queryByTestId("ready-to-brew")).toBeNull();
+        await fireEvent.press(screen.getByLabelText("Done editing"));
+        expect(screen.getByTestId("ready-to-brew")).toBeTruthy();
+        await act(async () => { bags.select(recipe.uuid, null, 2); });
+        expect(screen.queryByTestId("ready-to-brew")).toBeNull();
+        expect(screen.queryByText("PEAK")).toBeNull();
+    });
+
+    it("uses the editor's bag chooser in TUNE and hides the sheet underneath it", async () => {
+        const {default: RealRecipes} = jest.requireActual("@/library/RecipeDatabase");
+        const {default: Bags} = jest.requireActual("@/library/CoffeeBagDatabase");
+        const {bagFixture} = jest.requireActual("@/test-utils/bags");
+        const recipe = writable("Ethiopia");
+        new RealRecipes().insertRecipes([recipe]);
+        const bags = new Bags();
+        bags.create(bagFixture());
+        bags.select(recipe.uuid, "bag-a", 1);
+        const settings = new Settings(memoryStorage());
+        settings.set("bagExperimentEnabled", true);
+        await renderWithProviders(<HomeScreen db={store([recipe])} settings={settings}/>);
+        await screen.findAllByText("Ethiopia");
+        await fireEvent.press(screen.getByLabelText("Quick edit Ethiopia", {includeHiddenElements: true}));
+        await settleSheet();
+        await waitFor(async () => {
+            await fireEvent.press(screen.getByTestId("selected-bag-row"));
+            expect(screen.getByRole("radio", {name: /No bag/})).toBeTruthy();
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        expect(screen.queryByTestId("quick-edit-panel")).toBeNull();
+        expect(screen.getByTestId("quick-edit-panel", {includeHiddenElements: true})).toBeTruthy();
+        expect(screen.getByTestId("home-content", {includeHiddenElements: true})
+            .props.importantForAccessibility).toBe("no-hide-descendants");
+    });
+
+    it("passes the selected physical bag with a home quick-edited brew", async () => {
+        mockRemembered = "machine-device-id";
+        const {default: RealRecipes} = jest.requireActual("@/library/RecipeDatabase");
+        const {default: Bags} = jest.requireActual("@/library/CoffeeBagDatabase");
+        const {bagFixture} = jest.requireActual("@/test-utils/bags");
+        const recipe = writable("Ethiopia");
+        new RealRecipes().insertRecipes([recipe]);
+        const bags = new Bags();
+        bags.create(bagFixture());
+        bags.select(recipe.uuid, "bag-a", 1);
+        const settings = new Settings(memoryStorage());
+        settings.set("bagExperimentEnabled", true);
+        await renderWithProviders(<HomeScreen db={store([recipe])} settings={settings}/>);
+        await screen.findAllByText("Ethiopia");
+        await fireEvent.press(screen.getByLabelText("Quick edit Ethiopia", {includeHiddenElements: true}));
+        await settleSheet();
+        await fireEvent.press(screen.getByLabelText("Increase Quick edit dose"));
+        await waitFor(async () => {
+            await fireEvent.press(screen.getByTestId("home-quick-edit-brew"));
+            expect(mockPush).toHaveBeenCalledTimes(1);
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        expect(mockPush).toHaveBeenLastCalledWith(expect.objectContaining({
+            params: expect.objectContaining({bagSelection: JSON.stringify("bag-a"),
+                quickEditAdjustments: JSON.stringify({dose: 16})})
+        }));
+    });
+
+    it.each([
+        ["Increase Quick edit dose", 16, 32],
+        ["Quick edit dose 20 grams", 20, 40]
+    ] as const)("brews via %s with proportional bypass and no library save", async (action, dose, water) => {
         mockRemembered = "machine-device-id";
         const original = writable("Ethiopia");
+        original.ratio = 12;
+        original.autoFixPourVolumes();
+        original.bypassEnabled = true;
+        original.bypassVolume = 30;
+        original.bypassTemp = 81;
+        const before = JSON.stringify(original);
         const db = store([original]);
         await renderWithProviders(<HomeScreen db={db} settings={new Settings(memoryStorage())}/>);
         await screen.findByText("Ethiopia");
@@ -1406,7 +1730,7 @@ describe("HomeScreen, opening one editor at a time", () => {
             includeHiddenElements: true
         }));
         await settleSheet();
-        await fireEvent.press(screen.getByLabelText("Increase Quick edit dose"));
+        await fireEvent.press(screen.getByLabelText(action));
         await waitFor(
             async () => {
                 await fireEvent.press(screen.getByTestId("home-quick-edit-brew"));
@@ -1418,11 +1742,35 @@ describe("HomeScreen, opening one editor at a time", () => {
         const call = mockPush.mock.calls[0][0];
         const pushed = JSON.parse(call.params.recipeJSON);
         expect(call).toEqual(expect.objectContaining({pathname: "/brew"}));
-        expect(JSON.parse(call.params.quickEditAdjustments)).toEqual({dose: 16});
+        expect(JSON.parse(call.params.quickEditAdjustments)).toEqual({dose});
         expect(pushed.uuid).toBe(original.uuid);
-        expect(pushed.dosage).toBe(16);
-        expect(original.dosage).toBe(15);
+        expect(pushed).toMatchObject({dosage: dose, bypassVolume: water, bypassTemp: 81});
+        expect(JSON.stringify(original)).toBe(before);
         expect(db.updateRecipe).not.toHaveBeenCalled();
+    });
+
+    it("scrolls home quick edits at short height and large text without a save action", async () => {
+        const window = Dimensions.get("window");
+        const display = Dimensions.get("screen");
+        await act(async () => {
+            const small = {...window, width: 320, height: 568, fontScale: 2};
+            Dimensions.set({window: small, screen: small});
+        });
+        try {
+            mockRemembered = "machine-device-id";
+            await renderHome({recipes: [writable("Ethiopia")]});
+            await fireEvent.press(screen.getByLabelText("Quick edit Ethiopia", {
+                includeHiddenElements: true
+            }));
+            await settleSheet();
+            expect(screen.getByTestId("home-quick-edit-scroll").props.keyboardShouldPersistTaps)
+                .toBe("handled");
+            expect(screen.getByLabelText("Increase Temperature offset")).toBeTruthy();
+            expect(screen.getAllByLabelText("Brew with quick edits")).toHaveLength(1);
+            expect(screen.queryByText(/SAVE AS/)).toBeNull();
+        } finally {
+            await act(async () => { Dimensions.set({window, screen: display}); });
+        }
     });
 
     it("adds the brew tile to the action tray once a machine is paired", async () => {
@@ -1529,7 +1877,7 @@ describe("HomeScreen, opening one editor at a time", () => {
         // Vitals seeded from machine.info, not waiting for an onLink event.
         expect(screen.getByText("WATER")).toBeTruthy();
         expect(screen.getByText("PRO")).toBeTruthy();
-        expect(screen.getByText("62")).toBeTruthy();
+        expect(screen.queryByText("GRIND")).toBeNull();
     });
 
     it("keeps the reading's age fixed on refresh until the machine answers (task 8)", async () => {
@@ -1834,6 +2182,15 @@ it("assigns a recipe through its list action and exposes the persisted slot mark
 });
 
 describe("the shelf grid", () => {
+    it("offers saved-roaster counts as auto shelves without following a feed", async () => {
+        const db = store(shelfLibrary());
+        db.countRecipesByRoaster.mockReturnValue([{roaster: "Acme", count: 3}]);
+        await renderWithProviders(<HomeScreen db={db} settings={new Settings(memoryStorage())}/>);
+        await fireEvent.press(screen.getByRole("tab", {name: "Shelves"}));
+        expect(screen.getByTestId("shelf-roaster:Acme")).toBeOnTheScreen();
+        expect(screen.getByLabelText("Acme, auto shelf, 3 recipes")).toBeOnTheScreen();
+    });
+
     it("shows slot markers and the Easy Mode recipe action on shelf-room tiles", async () => {
         mockRemembered = "machine-device-id";
         const recipe = writable("Slot coffee");
@@ -1922,6 +2279,69 @@ describe("the shelf grid", () => {
     // tester rejected it. A shelf now opens into a room: the same shelf view,
     // the same rail, but the squares carry this shelf's recipes as tiles under
     // its name. The list does not return, and no recipe card is drawn.
+    function pictured(name: string, tag: string, n: number): Recipe {
+        const recipe = named(name);
+        recipe.tags = [tag];
+        recipe.imageURL = `https://roaster.example/bag-${n}.jpg`;
+        return recipe;
+    }
+
+    function pictureSettings(on: boolean, shelves = on): Settings {
+        return new Settings(memoryStorage({
+            myShelves:         serialiseHidden([tagFilterId("morning")]),
+            showRecipeAvatars: !on,
+            showRecipeCardPhotos: on,
+            showShelfPhotoPreviews: shelves
+        }));
+    }
+
+    it.each([[true, false], [false, true]])("keeps card photos %s independent of shelf previews %s", async (cards, shelves) => {
+        await openGrid([pictured("Ethiopia", "morning", 1)], pictureSettings(cards, shelves));
+        expect(screen.queryAllByTestId("shelf-photo", {includeHiddenElements: true}))
+            .toHaveLength(shelves ? 1 : 0);
+        await fireEvent.press(screen.getByTestId("shelf-tag:morning"));
+        if (cards) {
+            await measureTilePicture();
+            expect(screen.getByTestId("recipe-tile-photo", {includeHiddenElements: true})).toBeTruthy();
+        } else {
+            expect(screen.queryByTestId("recipe-tile-metadata-measure", {includeHiddenElements: true})).toBeNull();
+        }
+    });
+
+    it("covers a genuinely single-member shelf with its coffee picture", async () => {
+        await openGrid([pictured("Ethiopia", "morning", 1)], pictureSettings(true));
+        const photos = screen.getAllByTestId("shelf-photo", {includeHiddenElements: true});
+        expect(photos.map((photo) => photo.props.source.uri))
+            .toContain("https://roaster.example/bag-1.jpg");
+    });
+
+    it("covers a shelf of several pictures with a 2x2 mosaic", async () => {
+        const recipes = [1, 2, 3].map((n) => pictured(`Coffee ${n}`, "morning", n));
+        await openGrid(recipes, pictureSettings(true));
+        const tile = screen.getByTestId("shelf-tag:morning");
+        const cells = within(tile).getAllByTestId("shelf-photo", {includeHiddenElements: true});
+        expect(cells.map((cell) => cell.props.source.uri)).toEqual([
+            "https://roaster.example/bag-1.jpg",
+            "https://roaster.example/bag-2.jpg",
+            "https://roaster.example/bag-3.jpg"
+        ]);
+    });
+
+    it("keeps the shelf's own mark with recipe pictures off", async () => {
+        await openGrid([pictured("Ethiopia", "morning", 1)], pictureSettings(false));
+        expect(screen.queryAllByTestId("shelf-photo", {includeHiddenElements: true}))
+            .toHaveLength(0);
+    });
+
+    it("hands the picture to a tile in the shelf room", async () => {
+        const recipe = pictured("Ethiopia", "morning", 1);
+        await openGrid([recipe], pictureSettings(true));
+        await fireEvent.press(screen.getByTestId("shelf-tag:morning"));
+        await measureTilePicture();
+        expect(screen.getByTestId("recipe-tile-photo", {includeHiddenElements: true})
+            .props.source).toEqual({uri: "https://roaster.example/bag-1.jpg"});
+    });
+
     it("opens the tapped shelf into a room, staying in the shelf view", async () => {
         await openGrid();
 
@@ -2971,6 +3391,107 @@ describe("the low-tank warning on the dot", () => {
 });
 
 describe("the import deep link", () => {
+    it("keeps home inaccessible under a reimport choice and saves only the chosen latest", async () => {
+        const held = writable("My coffee");
+        held.shareId = "abc123";
+        rememberPrint(sharedSettings(), held);
+        held.grindSize = 65;
+        const candidate = new Recipe(undefined, JSON.stringify(held));
+        candidate.uuid = "new-author";
+        candidate.grindSize = 61;
+        mockGetRecipe = () => candidate;
+        mockImportUrl = link();
+        const save = jest.mocked(RecipeDatabase.prototype.updateRecipe).mockClear();
+        await renderWithProviders(
+            <HomeScreen db={store([held])} settings={new Settings(memoryStorage())}/>
+        );
+        await waitFor(() => expect(screen.getByTestId("newer-version")).toBeTruthy());
+        expect(save).not.toHaveBeenCalled();
+        expect(held.grindSize).toBe(65);
+        expect(screen.queryByLabelText("Import a recipe")).toBeNull();
+        await waitFor(async () => {
+            await fireEvent.press(screen.getByTestId("newer-version-latest"));
+            expect(mockPush).toHaveBeenCalled();
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        expect(save).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(mockPush.mock.calls[0][0].params.recipeJSON))
+            .toMatchObject({uuid: held.uuid, grindSize: 61, name: "My coffee"});
+    });
+
+    it.each(["bean.colour", "bean.color"])("keeps %s through an encoded share and whole-library accent assignment", async colour => {
+        const first = writable("Already blue");
+        first.accentIndex = 0;
+        const candidate = writable("Imported red pod");
+        candidate.pours[0].temperature = 94;
+        mockGetRecipe = () => candidate;
+        mockImportUrl = link({
+            share: "https://share-h5.xbloom.com/r?id=author%2Fid%3D",
+            [colour]: "#1D5F96",
+            "bean.name": "Coffee", "bean.roaster": "Declared roaster"
+        });
+        await renderWithProviders(
+            <HomeScreen db={store([first])} settings={new Settings(memoryStorage())}/>
+        );
+        await waitFor(() => expect(mockPush).toHaveBeenCalled());
+        expect(XBloomRecipe).toHaveBeenCalledWith({kind: "share", id: "author/id="}, "studio");
+        const opened = JSON.parse(mockPush.mock.calls[0][0].params.recipeJSON);
+        expect(opened.accentIndex).toBe(0);
+        expect(opened.coffee.roaster).toBe("Declared roaster");
+    });
+
+    it("follows the feed only after its own recipe imports, then asks on returning home", async () => {
+        const fetchFeed = jest.spyOn(roasterFeed, "fetchRoasterFeedBody")
+            .mockResolvedValue(feedBody([{id: "a"}]));
+        mockGetRecipe = () => new Recipe();
+        mockImportUrl = link({feed: FEED_URL});
+        const db = store([]);
+        const settings = new Settings(memoryStorage());
+        const {rerender} = await renderWithProviders(<HomeScreen db={db} settings={settings}/>);
+        await waitFor(() => expect(mockPush).toHaveBeenCalled());
+        expect(fetchFeed).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId("roaster-offer-body")).toBeNull();
+        mockFocusEpoch++;
+        await rerender(<HomeScreen db={db} settings={settings}/>);
+        await waitFor(() => expect(screen.getByTestId("roaster-offer-body")).toBeTruthy());
+        expect(screen.queryByLabelText("Import a recipe")).toBeNull();
+    });
+
+    it.each(["cancelled then pasted", "replaced by a share"] as const)(
+        "does not follow a feed from an import %s", async route => {
+            jest.useFakeTimers();
+            const fetchFeed = jest.spyOn(roasterFeed, "fetchRoasterFeedBody")
+                .mockResolvedValue(feedBody([{id: "a"}]));
+            mockFetchRecipeDetail = () => new Promise<void>(() => {});
+            mockImportUrl = link({feed: FEED_URL});
+            const db = store([]);
+            const settings = new Settings(memoryStorage());
+            const {rerender} = await renderWithProviders(<HomeScreen db={db} settings={settings}/>);
+            await waitFor(() => expect(XBloomRecipe).toHaveBeenCalledTimes(1));
+            await act(() => jest.advanceTimersByTime(500));
+            if (route === "cancelled then pasted") {
+                await fireEvent.press(screen.getAllByLabelText("Close").at(-1)!);
+                await act(() => jest.advanceTimersByTime(500));
+                await fireEvent.press(screen.getByLabelText("Import a recipe"));
+                await act(() => jest.advanceTimersByTime(500));
+            }
+            mockFetchRecipeDetail = () => Promise.resolve();
+            mockGetRecipe = () => new Recipe();
+            const plainShare = "https://share-h5.xbloom.com/r?id=ordinary456";
+            if (route === "cancelled then pasted") {
+                await fireEvent.changeText(screen.getByLabelText("Share link or pod code"), plainShare);
+            } else {
+                mockShareIntentState = {
+                    hasShareIntent: true,
+                    shareIntent: {type: "weburl", webUrl: plainShare},
+                    resetShareIntent: jest.fn()
+                };
+                await rerender(<HomeScreen db={db} settings={settings}/>);
+            }
+            await waitFor(() => expect(mockPush).toHaveBeenCalled());
+            expect(fetchFeed).not.toHaveBeenCalled();
+        }
+    );
+
     const SHARE = "https://share-h5.xbloom.com/r?id=abc123";
 
     const link = (params: Record<string, string> = {}) => {
@@ -2981,6 +3502,36 @@ describe("the import deep link", () => {
         for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
         return url.toString();
     };
+
+    it("reports a failed enrichment save without opening or changing the held recipe", async () => {
+        const held = writable("My coffee");
+        held.shareId = "abc123";
+        const before = JSON.stringify(held);
+        const db = store([held]);
+        const save = jest.mocked(RecipeDatabase.prototype.updateRecipe).mockClear()
+            .mockImplementationOnce(() => {
+                throw new Error("database write failed");
+            });
+        const incoming = new Recipe(undefined, before);
+        incoming.uuid = "incoming-import";
+        mockGetRecipe = () => incoming;
+        mockImportUrl = link({
+            "bean.name": "Peru",
+            "bean.image": "https://roaster.example/peru.png"
+        });
+
+        await renderWithProviders(
+            <HomeScreen db={db} settings={new Settings(memoryStorage())}/>
+        );
+
+        await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(
+            "Couldn't save the recipe. Try importing it again."
+        ));
+        expect(mockPush).not.toHaveBeenCalled();
+        expect(JSON.stringify(held)).toBe(before);
+        expect(mockNotify).not.toHaveBeenCalledWith(expect.objectContaining({tone: "info"}));
+    });
 
     it("imports the recipe the link points at", async () => {
         mockFetchRecipeDetail = () => new Promise<void>(() => {});
@@ -3004,7 +3555,9 @@ describe("the import deep link", () => {
             "bean.name":       "Finca La Esperanza",
             "bean.roaster":    "Some Roastery",
             "bean.processing": "Washed",
-            "recipe.url":      "https://brewmind.coffee/recipe/esperanza"
+            "recipe.url":      "https://brewmind.coffee/recipe/esperanza",
+            "recipe.name":     "Colombia | La Esperanza | Washed - 15g",
+            "bean.image":      "https://brewmind.coffee/bag.png"
         });
 
         await renderWithProviders(
@@ -3022,6 +3575,11 @@ describe("the import deep link", () => {
         expect(fetched.source).toBe("brewmind");
         // The producer's own page, which the editor offers a way back to.
         expect(fetched.recipeUrl).toBe("https://brewmind.coffee/recipe/esperanza");
+        // The producer's name for it, on the recipe's own name.
+        expect(fetched.name).toBe("Colombia | La Esperanza | Washed - 15g");
+        // The fetched recipe was made without a pod, so it has no artwork and
+        // the bag shot becomes the picture.
+        expect(fetched.imageURL).toBe("https://brewmind.coffee/bag.png");
     });
 
     it("imports once, however many times the screen renders", async () => {
@@ -3150,5 +3708,230 @@ describe("the import deep link", () => {
 
         await waitFor(() => expect(mockPush).toHaveBeenCalled());
         expect(fetched.source).toBe("import");
+    });
+});
+
+describe("switching machines from the home screen", () => {
+    /** Two saved machines, Home in use. */
+    function twoMachines(): Settings {
+        return new Settings(memoryStorage({
+            machineDeviceId: "HOME",
+            savedMachines: JSON.stringify([
+                {id: "HOME", label: "Home", model: "studio", modelString: "", advertisedName: "",
+                 serial: ""},
+                {id: "WORK", label: "Work", model: "original", modelString: "", advertisedName: "",
+                 serial: "", colour: 2}
+            ])
+        }));
+    }
+
+    beforeEach(() => {
+        mockRemembered = "HOME";
+        mockMachineStatus = "connected";
+        mockMachineInfo = {waterEnough: true, mode: "PRO", grindSize: 62};
+    });
+
+    it.each([false, true])("opens inline tools for the saved machine in use and hands off to full screen on expand (several: %s)", async several => {
+        const settings = several ? twoMachines()
+            : new Settings(memoryStorage({machineDeviceId: "HOME"}));
+        await renderWithProviders(<HomeScreen db={store([])} settings={settings}/>);
+        expect(screen.queryByRole("button", {name: "Grind"})).toBeNull();
+        await fireEvent.press(screen.getByLabelText(several ? "Connected to Home" : "Machine connected"));
+        await fireEvent.press(screen.getByRole("button", {name: "Grind"}));
+        await waitFor(() => expect(mockOpenTool).toHaveBeenCalledWith({deviceId: "HOME", serial: null}, "grind"));
+        expect(mockPush).not.toHaveBeenCalled();
+        expect(screen.getByRole("button", {name: "START GRIND"})).toBeTruthy();
+
+        await fireEvent.press(screen.getByRole("button", {name: "Expand to full screen"}));
+        expect(mockPush).toHaveBeenLastCalledWith({
+            pathname: "/machineTool", params: {machineId: "HOME", tool: "grind"}
+        });
+        expect(mockCloseInBackground).not.toHaveBeenCalled();
+        expect(screen.queryByRole("button", {name: "Machine settings and tools"})).toBeNull();
+        expect(mockChooseMachine).not.toHaveBeenCalled();
+    });
+
+    it("refuses collapsing the machine panel via the header dot while an inline tool is running, then closes idle in background", async () => {
+        const settings = new Settings(memoryStorage({machineDeviceId: "HOME"}));
+        await renderWithProviders(<HomeScreen db={store([])} settings={settings}/>);
+
+        await fireEvent.press(screen.getByLabelText("Machine connected"));
+        await fireEvent.press(screen.getByRole("button", {name: "Grind"}));
+        await waitFor(() => expect(screen.getByRole("button", {name: "START GRIND"})).toBeEnabled());
+
+        await act(async () => {
+            setMockControlSnapshot({
+                ...mockControlSnapshot,
+                identity: {deviceId: "HOME", serial: null},
+                tool: "grind",
+                phase: "running"
+            });
+        });
+        expect(screen.getByRole("button", {name: "STOP GRIND"})).toBeTruthy();
+
+        await fireEvent.press(screen.getByLabelText("Machine connected"));
+        expect(screen.getByRole("button", {name: "STOP GRIND"})).toBeTruthy();
+        expect(mockNotify).toHaveBeenCalledWith(expect.objectContaining({tone: "info"}));
+        expect(mockCloseInBackground).not.toHaveBeenCalled();
+
+        await act(async () => {
+            setMockControlSnapshot({...mockControlSnapshot, phase: "ready"});
+        });
+        await fireEvent.press(screen.getByLabelText("Machine connected"));
+        expect(mockCloseInBackground).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses collapsing via header dot on disconnected unknown recovery and closes foreign-lease panels without rejecting", async () => {
+        const settings = new Settings(memoryStorage({machineDeviceId: "HOME"}));
+        const view = await renderWithProviders(<HomeScreen db={store([])} settings={settings}/>);
+
+        await fireEvent.press(screen.getByLabelText("Machine connected"));
+        await fireEvent.press(screen.getByRole("button", {name: "Grind"}));
+        await waitFor(() => expect(screen.getByRole("button", {name: "START GRIND"})).toBeEnabled());
+
+        mockMachineStatus = "disconnected";
+        await act(async () => {
+            setMockControlSnapshot({
+                ...mockControlSnapshot,
+                identity: {deviceId: "HOME", serial: null},
+                tool: "grind",
+                phase: "unknown"
+            });
+            await view.rerender(<HomeScreen db={store([])} settings={settings}/>);
+        });
+        await fireEvent.press(screen.getByLabelText("Machine not in range"));
+        expect(mockNotify).toHaveBeenCalledWith(expect.objectContaining({tone: "info"}));
+        expect(mockCloseInBackground).not.toHaveBeenCalled();
+
+        // Foreign machine holds unknown lease -> HOME collapses without calling closeInBackground on it
+        await act(async () => {
+            setMockControlSnapshot({
+                ...mockControlSnapshot,
+                identity: {deviceId: "WORK", serial: null},
+                tool: "grind",
+                phase: "unknown"
+            });
+        });
+        await fireEvent.press(screen.getByLabelText("Machine not in range"));
+        expect(mockCloseInBackground).not.toHaveBeenCalled();
+    });
+
+    it("directs an unpaired or unsaved ambient connection to existing pairing instead of inventing a target", async () => {
+        mockRemembered = "";
+        await renderWithProviders(<HomeScreen db={store([])} settings={new Settings(memoryStorage())}/>);
+        await fireEvent.press(screen.getByLabelText("Machine not connected"));
+        expect(screen.queryByRole("button", {name: "Grind"})).toBeNull();
+        expect(screen.queryByRole("button", {name: "Machine settings and tools"})).toBeNull();
+        await fireEvent.press(screen.getByLabelText("Easy Mode slots"));
+        expect(mockPush).toHaveBeenLastCalledWith("/settings");
+        expect(mockChooseMachine).not.toHaveBeenCalled();
+    });
+
+    it("keeps all launchers and inline tools about Home when an ambient link is to Work", async () => {
+        mockLinkedDeviceId = "WORK";
+        await renderWithProviders(<HomeScreen db={store([])} settings={twoMachines()}/>);
+        await fireEvent.press(screen.getByLabelText("Connected to Home"));
+        await fireEvent.press(screen.getByRole("button", {name: "Scale"}));
+        await waitFor(() => expect(mockOpenTool).toHaveBeenCalledWith({deviceId: "HOME", serial: null}, "scale"));
+        await fireEvent.press(screen.getByRole("button", {name: "Expand to full screen"}));
+        expect(mockPush).toHaveBeenLastCalledWith({
+            pathname: "/machineTool", params: {machineId: "HOME", tool: "scale"}
+        });
+        await fireEvent.press(screen.getByLabelText("Connected to Home"));
+        await fireEvent.press(screen.getByLabelText("Easy Mode slots"));
+        expect(mockPush).toHaveBeenLastCalledWith({pathname: "/machineHome", params: {machineId: "HOME"}});
+        expect(mockChooseMachine).not.toHaveBeenCalled();
+        expect(mockSurveyMachines).not.toHaveBeenCalled();
+    });
+
+    it("draws no switcher in the panel with one machine saved", async () => {
+        await renderWithProviders(
+            <HomeScreen db={store([])} settings={new Settings(memoryStorage({machineDeviceId: "HOME"}))}/>
+        );
+        await fireEvent.press(screen.getByLabelText("Machine connected"));
+
+        expect(screen.getByText("WATER")).toBeTruthy();
+        expect(screen.queryByTestId("machine-choice")).toBeNull();
+    });
+
+    it("shows the switcher at the top of the panel with two, naming the machine, model and state", async () => {
+        await renderWithProviders(<HomeScreen db={store([])} settings={twoMachines()}/>);
+        await fireEvent.press(screen.getByLabelText("Connected to Home"));
+
+        expect(screen.getByTestId("machine-choice-label").props.children).toBe("HOME");
+        expect(screen.getByTestId("machine-choice-detail").props.children).toBe("STUDIO · CONNECTED");
+    });
+
+    it("opens the existing picker from the switcher, and a pick switches through it", async () => {
+        await renderWithProviders(<HomeScreen db={store([])} settings={twoMachines()}/>);
+        await fireEvent.press(screen.getByLabelText("Connected to Home"));
+        await fireEvent.press(screen.getByLabelText(/^Machine, Home/));
+
+        await waitFor(() => expect(screen.getByLabelText(/^Work, Original/)).toBeTruthy());
+        await waitFor(async () => {
+            if (mockChooseMachine.mock.calls.length === 0) {
+                await fireEvent.press(screen.getByLabelText(/^Work, Original/));
+            }
+            expect(mockChooseMachine).toHaveBeenCalledWith(expect.anything(), expect.anything(), "WORK");
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+    });
+
+    it("opens the picker straight from a hold on the machine glyph", async () => {
+        await renderWithProviders(<HomeScreen db={store([])} settings={twoMachines()}/>);
+
+        await fireEvent(screen.getByLabelText("Connected to Home"), "longPress");
+
+        expect(screen.getByTestId("machine-pick-scroll")).toBeTruthy();
+        // Past the panel, not through it.
+        expect(screen.queryByText("WATER")).toBeNull();
+    });
+
+    it("tells a screen reader about the hold", async () => {
+        await renderWithProviders(<HomeScreen db={store([])} settings={twoMachines()}/>);
+
+        const dot = screen.getByLabelText("Connected to Home");
+        expect(dot.props.accessibilityHint).toBe("Shows the machine panel. Hold to switch machines.");
+        expect(dot.props.accessibilityActions).toEqual([{name: "longpress", label: "Switch machine"}]);
+    });
+
+    it("does on a hold what a tap does with one machine saved", async () => {
+        await renderWithProviders(
+            <HomeScreen db={store([])} settings={new Settings(memoryStorage({machineDeviceId: "HOME"}))}/>
+        );
+
+        await fireEvent(screen.getByLabelText("Machine connected"), "longPress");
+
+        expect(screen.getByText("WATER")).toBeTruthy();
+        expect(screen.queryByTestId("machine-pick-scroll")).toBeNull();
+    });
+
+    it("locks the picker opened by a hold while a brew owns the link", async () => {
+        mockChangeBlocker = "A brew is running. Stop it or let it finish before changing machines.";
+        await renderWithProviders(<HomeScreen db={store([])} settings={twoMachines()}/>);
+
+        await fireEvent(screen.getByLabelText("Connected to Home"), "longPress");
+
+        expect(screen.getByTestId("machine-pick-note").props.children).toMatch(/A brew is running/);
+        const work = screen.getByLabelText(/^Work, Original/);
+        expect(work.props.accessibilityState).toMatchObject({disabled: true});
+        await fireEvent.press(work);
+        expect(mockChooseMachine).not.toHaveBeenCalled();
+        // No look around alongside a live brew.
+        expect(mockSurveyMachines).not.toHaveBeenCalled();
+    });
+
+    it("draws the glyph in the connected machine's colour, and one machine in green", async () => {
+        const settings = twoMachines();
+        const {unmount} = await renderWithProviders(<HomeScreen db={store([])} settings={settings}/>);
+        const ink = () => within(screen.getByTestId("machine-dot-lit", {includeHiddenElements: true}))
+            .getAllByTestId("dot-icon-dot", {includeHiddenElements: true})[0].props.style.backgroundColor;
+        expect(ink()).toBe(machineColours[0].ink);
+        unmount();
+
+        mockRemembered = "WORK";
+        settings.set("machineDeviceId", "WORK");
+        await renderWithProviders(<HomeScreen db={store([])} settings={settings}/>);
+        expect(screen.getByLabelText("Connected to Work")).toBeTruthy();
+        expect(ink()).toBe(machineColours[2].ink);
     });
 });

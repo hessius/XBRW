@@ -3,6 +3,7 @@ import router from "@/hooks/steadyRouter";
 import React, {useRef, useState} from "react";
 import {FlatList} from "react-native-gesture-handler";
 import Swipeable, {type SwipeableMethods} from "react-native-gesture-handler/ReanimatedSwipeable";
+import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {Button, Text, XStack, YStack} from "tamagui";
 
 import BrewHistoryRow from "@/components/BrewHistoryRow";
@@ -13,16 +14,16 @@ import ExportButton from "@/components/ExportButton";
 import ScreenHeader from "@/components/ScreenHeader";
 import XbrwSheet from "@/components/XbrwSheet";
 import {COMPARE_SELECTION_COPY} from "@/constants/brewCopy";
-import {palette} from "@/constants/colors";
+import {useAppearance} from "@/hooks/useAppearance";
 import {useBrewBatchHandoff} from "@/hooks/useBrewBatchHandoff";
 import {useBrewHistory} from "@/hooks/useBrewHistory";
 import {useBrewHistoryQuery} from "@/hooks/useBrewHistoryQuery";
 import {useLiveBrew} from "@/hooks/useLiveBrew";
-import {useSetting} from "@/hooks/useSetting";
 import type {StoredBrew} from "@/library/BrewDatabase";
 import {canHandOff} from "@/library/brew/handoff/targets";
 import {queryBrewHistory, type HistorySort, type HistorySortDirection} from "@/library/brew/historyQuery";
 import {UNCLIPPED_LIST} from "@/constants/lists";
+import {STABLE_HOST} from "@/constants/views";
 
 /** How long one push to the record screen refuses a second (same latch as index.tsx). */
 const PUSH_GUARD_MS = 2000;
@@ -46,6 +47,7 @@ const TILE_GLYPH_SIZE = 24;
  * screen, is not extended here.
  */
 function HistoryHeader({recipeName, count}: {recipeName?: string; count: number}) {
+    const {palette} = useAppearance();
     return (
         <YStack>
             {/* The same header the other pushed screens draw, rather than a
@@ -73,6 +75,7 @@ function HistoryHeader({recipeName, count}: {recipeName?: string; count: number}
  * because a brew record cannot be recovered once removed.
  */
 function DeleteTile({onPress}: {onPress: () => void}) {
+    const {palette} = useAppearance();
     return (
         <YStack
             accessible
@@ -117,7 +120,7 @@ function SelectionActionRow({
     blocked,
     fits,
     busy,
-    canSend,
+    canSend = true,
     comparable,
     onSend,
     onCompare,
@@ -130,13 +133,14 @@ function SelectionActionRow({
     blocked: number;
     fits: boolean;
     busy: boolean;
-    canSend: boolean;
+    canSend?: boolean;
     comparable: boolean;
     onSend: () => void;
     onCompare: () => void;
     onDelete: () => void;
     onCancel: () => void;
 }) {
+    const {palette} = useAppearance();
     if (!selecting) return null;
 
     const sendableCount = count - blocked;
@@ -288,11 +292,12 @@ function SwipeableBrewRow({
  * (unfiltered).
  */
 export default function BrewHistory() {
+    const {palette} = useAppearance();
     const {recipeUuid} = useLocalSearchParams<{recipeUuid?: string}>();
+    const insets = useSafeAreaInsets();
     const {brews, open, remove, refresh} = useBrewHistory();
     const historyQuery = useBrewHistoryQuery(recipeUuid);
     const [sortOpen, setSortOpen] = useState(false);
-    const [handoffEnabled] = useSetting("beanconquerorHandoff");
     const handoff = useBrewBatchHandoff((id) => {
         const opened = open(id);
         return opened === null ? null : {record: opened.record, samples: opened.samples};
@@ -448,7 +453,7 @@ export default function BrewHistory() {
             {/* The Android half of what `accessibilityViewIsModal` does on iOS.
                 The sheets sit outside this subtree, so they never hide
                 themselves. */}
-            <YStack flex={1} testID="brew-history-content"
+            <YStack {...STABLE_HOST} flex={1} testID="brew-history-content"
                     accessibilityElementsHidden={screenCovered}
                     importantForAccessibility={screenCovered ? "no-hide-descendants" : "auto"}>
                 <HistoryHeader recipeName={recipeName} count={filtered.length} />
@@ -466,7 +471,7 @@ export default function BrewHistory() {
                     blocked={blockedCount}
                     fits={visibleSelectionFits}
                     busy={handoff.busy}
-                    canSend={handoffEnabled}
+                    canSend
                     comparable={comparable}
                     onSend={() => void handleSelectionSend()}
                     onCompare={handleSelectionCompare}
@@ -485,14 +490,17 @@ export default function BrewHistory() {
                             selected={selectedIds.includes(item.id)}
                         />
                     )}
-                    contentContainerStyle={{paddingVertical: 8}}
+                    // The last row scrolls clear of the navigation bar or
+                    // home indicator, the way the library's does. The mini bar
+                    // is silent here, so nothing else takes the inset.
+                    contentContainerStyle={{paddingTop: 8, paddingBottom: 8 + insets.bottom}}
                     ListEmptyComponent={
                         <YStack padding="$4" alignItems="center" gap="$2">
                             <DotMatrixText fontSize={14} weight="bold" letterSpacing={1.6}
                                            color={palette.dim}>
                                 {scoped.length === 0 ? "NO BREWS YET" : "NO MATCHING BREWS"}
                             </DotMatrixText>
-                            <Text color={palette.muted} fontSize={13} textAlign="center">
+                            <Text color={palette.dim} fontSize={13} textAlign="center">
                                 {scoped.length === 0
                                     ? "Brew a recipe and it will appear here."
                                     : "No brews match these filters."}

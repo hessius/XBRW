@@ -75,7 +75,52 @@ usually a mistake, but they are surfaced here so you can change them deliberatel
 
 ---
 
+## Package F: optional coffee bag experiment
+
+One device-local Labs switch enables bags, freshness and Ready to brew together.
+It starts off and is a beta experiment, not a permanent product commitment.
+Quantity is an estimate of intended doses spent, never a scale reading.
+Freshness describes estimated windows, not guaranteed taste or an expiry date.
+Beanconqueror owns quantities in its mode; there is no inventory synchronisation.
+Saving a bag never opens another app. The separate explicit action opens an
+add-bean form, not a confirmed external creation.
+
+| ID | Source | Context | Current text |
+|----|--------|---------|--------------|
+| `bags.labs` | `app/settings.tsx:798` | Labs toggle. | `Coffee bags` |
+| `bags.labsDescription` | `app/settings.tsx:799` | Default-off experiment disclosure. | `Experimental bag tracking, freshness estimates and brew suggestions. Off by default and may not stay in the app.` |
+| `bags.noBag` | `components/BagPickerSheet.tsx:40` | Explicit untracked selection. | `No bag` |
+| `bags.noBagDetail` | `components/BagPickerSheet.tsx:40` | Choosing no physical bag. | `Brew without tracking` |
+| `bags.check` | `library/coffeeBag.ts:124` | Missing or uncertain quantity, not zero. | `Check remaining coffee` |
+| `bags.external` | `library/coffeeBag.ts:125` | Quantity belongs to the other app. | `Tracked in Beanconqueror` |
+| `bags.remaining` | `library/coffeeBag.ts:126` | Reliable local estimate. | `Approx. ${balance.remainingGrams} g remaining` |
+| `bags.resting` | `library/restPeak.ts:105` | Still within estimated rest. | `Resting, estimated ready from ${shortDay(reading.readyOn)}.` |
+| `bags.beforePeak` | `library/restPeak.ts:107` | Ready, before the estimated peak. | `Estimated peak around ${shortDay(reading.peakOn)}.` |
+| `bags.ready` | `library/restPeak.ts:107` | Ready, after the estimated peak. | `Within the estimated window.` |
+| `bags.peak` | `library/restPeak.ts:108` | Around the estimated peak. | `Within the estimated peak window.` |
+| `bags.past` | `library/restPeak.ts:109` | Past the estimated window, not expired. | `Outside the estimated window.` |
+| `bags.externalSave` | `components/BagSheet.tsx:244` | External mode, before saving. | `Quantities are tracked in Beanconqueror. Nothing is sent when you save.` |
+| `bags.externalName` | `components/BagSheet.tsx:379` | Optional confirmed external identity. | `Optional. Match the name of this physical bag in Beanconqueror.` |
+| `bags.externalOpen` | `components/BagSheet.tsx:408` | Separate, explicit action. | `OPEN IN BEANCONQUEROR` |
+| `bags.externalOpened` | `hooks/useBagManager.ts:109` | The form opened; creation is not confirmed. | `Opened Beanconqueror's add-bean screen. Confirm the bag there.` |
+| `bags.externalSaveFailed` | `hooks/useBagManager.ts:114` | The other app opened, but local saving failed. | `Beanconqueror opened, but the bag could not be saved here. Check it before trying again.` |
+| `bags.externalOpenFailed` | `hooks/useBagManager.ts:115` | No confirmed opening; identity remains unsaved. | `Could not open this bag in Beanconqueror. Check the bag details and that Beanconqueror is installed.` |
+
 ## Home / recipe library
+
+### Package E Import source labels
+
+Home and search stay saved-only. Idle Import shows the chosen roasters first,
+then the customer's xBloom account and the separate xBloom catalogue.
+
+| ID | Source | Context | Current text |
+|----|--------|---------|--------------|
+| `import.roasters.all` | `components/ImportSheet.tsx:289` | Opens followed independent roasters, even with no chosen shortcut. | `All roasters` |
+| `import.catalogue.caption` | `components/ImportSheet.tsx:27` (`CATALOGUE_CAPTION`) | Attributes the separate xBloom catalogue. | `Recipes from xBloom and the community` |
+| `settings.roasterFeeds.label` | `app/settings.tsx:593` | Feed management, including declined offers with no subscriptions. | `Roaster feeds` |
+| `settings.roasterFeeds.detail` | `app/settings.tsx:594` | Recovery path from Library settings. | `Manage subscriptions and declined offers.` |
+
+### Saved-library copy
 
 The recipe list (`app/index.tsx`), its empty state, recipe cards, the swipe
 tray, and the overflow sheet.
@@ -193,6 +238,56 @@ from `library/Recipe.ts`.
 | `recipe.cup.other` | `library/Recipe.ts:371` | Cup-type name, Other (a brewer the machine cannot measure, overflow protection off). | `Other` |
 | `recipe.cup.unknown` | `library/Recipe.ts:373` | Cup-type name fallback. | `Unknown` |
 
+### What the pod carries (`components/PodCoffeeRows.tsx`, `library/coffeeDetails.ts`)
+
+Rows under the pod line in the XPOD section on ABOUT. Each row is drawn only
+when its field has a value. Values are the roaster's own text and are not
+listed here.
+
+| ID | Source | Context — when the user sees this | Current text |
+|----|--------|-----------------------------------|--------------|
+| `editor.pod.coffee.roaster.label` | `library/coffeeDetails.ts:112` | Doto caption on an XPOD detail row. Who roasted it. | `ROASTER` |
+| `editor.pod.coffee.roaster.a11y` | `library/coffeeDetails.ts:112` | (a11y) Spoken name for the same row, read as `${spoken}, ${value}`. | `Roaster` |
+| `editor.pod.coffee.origin.label` | `library/coffeeDetails.ts:115` | Doto caption on an XPOD detail row. The pod's one-line origin. Drawn only when there is no country. | `ORIGIN` |
+| `editor.pod.coffee.origin.a11y` | `library/coffeeDetails.ts:115` | (a11y) Spoken name for the same row, read as `${spoken}, ${value}`. | `Origin` |
+| `editor.pod.coffee.country.label` | `library/coffeeDetails.ts:116` | Doto caption on an XPOD detail row. Country of origin. | `COUNTRY` |
+| `editor.pod.coffee.country.a11y` | `library/coffeeDetails.ts:116` | (a11y) Spoken name for the same row, read as `${spoken}, ${value}`. | `Country` |
+| `editor.pod.coffee.region.label` | `library/coffeeDetails.ts:117` | Doto caption on an XPOD detail row. Growing region. | `REGION` |
+| `editor.pod.coffee.region.a11y` | `library/coffeeDetails.ts:117` | (a11y) Spoken name for the same row, read as `${spoken}, ${value}`. | `Region` |
+| `editor.pod.coffee.farm.label` | `library/coffeeDetails.ts:118` | Doto caption on an XPOD detail row. Farm or washing station. | `FARM` |
+| `editor.pod.coffee.farm.a11y` | `library/coffeeDetails.ts:118` | (a11y) Spoken name for the same row, read as `${spoken}, ${value}`. | `Farm` |
+| `editor.pod.coffee.farmer.label` | `library/coffeeDetails.ts:121` | Doto caption on an XPOD detail row. Who grew it (`farmer`). Not "producer", which in this app means whoever made the recipe. | `FARMER` |
+| `editor.pod.coffee.farmer.a11y` | `library/coffeeDetails.ts:121` | (a11y) Spoken name for the same row, read as `${spoken}, ${value}`. | `Farmer` |
+| `editor.pod.coffee.elevation.label` | `library/coffeeDetails.ts:122` | Doto caption on an XPOD detail row. Growing height. | `ELEVATION` |
+| `editor.pod.coffee.elevation.a11y` | `library/coffeeDetails.ts:122` | (a11y) Spoken name for the same row, read as `${spoken}, ${value}`. | `Elevation` |
+| `editor.pod.coffee.process.label` | `library/coffeeDetails.ts:129` | Doto caption on an XPOD detail row. Processing method. | `PROCESS` |
+| `editor.pod.coffee.process.a11y` | `library/coffeeDetails.ts:129` | (a11y) Spoken name for the same row, read as `${spoken}, ${value}`. | `Process` |
+| `editor.pod.coffee.fermentation.label` | `library/coffeeDetails.ts:130` | Doto caption on an XPOD detail row. Fermentation, when stated. | `FERMENT` |
+| `editor.pod.coffee.fermentation.a11y` | `library/coffeeDetails.ts:130` | (a11y) Spoken name for the same row, read as `${spoken}, ${value}`. | `Fermentation` |
+| `editor.pod.coffee.varietal.label` | `library/coffeeDetails.ts:132` | Doto caption on an XPOD detail row. Variety (`variety`), named as the catalogue filter names it. | `VARIETAL` |
+| `editor.pod.coffee.varietal.a11y` | `library/coffeeDetails.ts:132` | (a11y) Spoken name for the same row, read as `${spoken}, ${value}`. | `Varietal` |
+| `editor.pod.coffee.type.label` | `library/coffeeDetails.ts:133` | Doto caption on an XPOD detail row. `beanMix`, for example Single origin or Blend. | `TYPE` |
+| `editor.pod.coffee.type.a11y` | `library/coffeeDetails.ts:133` | (a11y) Spoken name for the same row, read as `${spoken}, ${value}`. | `Type` |
+| `editor.pod.coffee.roast.label` | `library/coffeeDetails.ts:137` | Doto caption on an XPOD detail row. Roast level. | `ROAST` |
+| `editor.pod.coffee.roast.a11y` | `library/coffeeDetails.ts:137` | (a11y) Spoken name for the same row, read as `${spoken}, ${value}`. | `Roast` |
+| `editor.pod.coffee.roasted.label` | `library/coffeeDetails.ts:138` | Doto caption on an XPOD detail row. Roast date, `YYYY-MM-DD` as written by the roaster. | `ROASTED` |
+| `editor.pod.coffee.roasted.a11y` | `library/coffeeDetails.ts:138` | (a11y) Spoken name for the same row, read as `${spoken}, ${value}`. | `Roasted on` |
+| `editor.pod.coffee.caffeine.label` | `library/coffeeDetails.ts:142` | Doto caption on an XPOD detail row. Shown only when the block says decaf. | `CAFFEINE` |
+| `editor.pod.coffee.caffeine.a11y` | `library/coffeeDetails.ts:142` | (a11y) Spoken name for the same row, read as `${spoken}, ${value}`. | `Caffeine` |
+| `editor.pod.coffee.flavour.label` | `library/coffeeDetails.ts` (`flavourRow`) | Short flavours lead; distinct longer aromatics sit below. With no list, aromatics remain the main value. The accessible label includes both without repeating equivalent notes. | `FLAVOUR` |
+| `editor.pod.coffee.flavour.a11y` | `library/coffeeDetails.ts` | (a11y) Spoken name for the same row, including distinct longer notes when supplied. | `Flavour` |
+| `editor.pod.coffee.score.label` | `library/coffeeDetails.ts:148` | Doto caption on an XPOD detail row. Cupping score (`cupping_points`). | `SCORE` |
+| `editor.pod.coffee.score.a11y` | `library/coffeeDetails.ts:148` | (a11y) Spoken name for the same row, read as `${spoken}, ${value}`. | `Cupping score` |
+| `editor.pod.coffee.row.a11y` | `components/PodCoffeeRows.tsx:45` | (a11y) Each detail row is one element. `${row.spokenLabel}` is the spoken name above; `${row.value}` is what the row shows. | `${row.spokenLabel}, ${row.value}` |
+| `editor.pod.coffee.elevation.value` | `library/coffeeDetails.ts:69` | Elevation value. `${...}` is whole metres, thousands grouped with a comma. | `${metres} m` |
+| `editor.pod.coffee.score.value` | `library/coffeeDetails.ts:150` | Cupping score value. `${...}` is the score, up to two decimals. | `${points} points` |
+| `editor.pod.coffee.caffeine.value` | `library/coffeeDetails.ts:143` | Value of the CAFFEINE row. | `Decaf` |
+| `editor.pod.coffee.note.show` | `components/PodCoffeeRows.tsx:92` | Doto control under the rows when the note is longer than 200 characters and folded. | `SHOW NOTE ›` |
+| `editor.pod.coffee.note.hide` | `components/PodCoffeeRows.tsx:92` | The same control while the note is open. | `HIDE NOTE` |
+| `editor.pod.coffee.note.a11y` | `components/PodCoffeeRows.tsx:81` | (a11y) Name of the note control. Its expanded state is announced with it. | `Pod note` |
+| `editor.pod.coffee.link` | `components/PodCoffeeRows.tsx:28` | Link to the page named in the block's `url`. Cup-type neutral, since a tea pod carries the same block. Not drawn when it is the recipe page FROM links to. | `View the product page` |
+| `editor.pod.coffee.link.a11y` | `components/PodCoffeeRows.tsx:149` | (a11y) The same link. | `View the product page. Opens in your browser.` |
+
 ### Brew-settings deck
 
 | ID | Source | Context — when the user sees this | Current text |
@@ -254,7 +349,26 @@ come from `hooks/useRecipeEditor.ts`.
 | `brew.teaCycle.steep` | `components/TeaStageLadder.tsx` and `TeaStageDetail.tsx` | Tea-only planned steep and observed elapsed time; reaching the plan does not itself declare completion. | `STEEP` / `planned` / `elapsed` |
 | `brew.teaCycle.ending` | `components/TeaStageLadder.tsx` and `TeaStageDetail.tsx` | Observed release water after a steep and combined release/drain boundary. The separate drain duration stays unknown. | `RELEASE + DRAIN` / `Release water` / `Drain duration` |
 
+### Roaster/profile presentation and subscription status
+
+For imported or BrewMind recipes with a nonblank coffee roaster, FROM says
+`From ${roaster}` and uses the coffee picture when pictures are enabled.
+This is a display heuristic, not verified authorship; the stored sharer remains
+unchanged. The xBloom profile name remains a quieter labelled reference.
+USE THIS NAME is absent for this case rather than changing the recipe name.
+Other recipes retain their existing personal-share presentation.
+
+For a paused subscription without a cached catalogue, the status is
+`Updates paused`, even if an earlier request failed. Active loading/failure
+messages and existing cached-coffee counts keep their current meanings.
+
 ### Bypass water
+
+Coffee dose edits scale enabled bypass water from a stable starting dose and
+volume. Ratio-only changes do not; tea and disabled bypass are excluded.
+Normal editor stage volumes retain their existing policy. The limit/correction
+notice appears beside the dose control on BREW and on the bypass rung on
+STAGES. It stays visible when the rung or hints are closed.
 
 | ID | Source | Context — when the user sees this | Current text |
 |----|--------|-----------------------------------|--------------|
@@ -273,6 +387,22 @@ come from `hooks/useRecipeEditor.ts`.
 | `help.bypass.detail` | `constants/recipeHelp.ts:171` | Help sheet body, and the in-rung explanation with hints on. | `Bypass water is dispensed straight into the cup at the end of the brew, without passing through the coffee. It dilutes a concentrated brew without weakening the extraction, which is how a strong small brew is turned into a full cup. It does not count towards the stage volumes, and a card has no room to store it, so a recipe written to a card loses it.` |
 | `help.bypassVolume.title` | `constants/recipeHelp.ts:179` | Caption above the bypass volume stepper. | `Volume` |
 | `help.bypassTemperature.title` | `constants/recipeHelp.ts:182` | Caption above the bypass temperature stepper. | `Temperature` |
+| `editor.bypass.dose.limit` | `library/bypassLimits.ts`, `components/BypassRung.tsx` | Dose scaling reaches the 1-500 ml bypass range. | `Bypass limited to ${volume} ml.` |
+| `editor.bypass.dose.problem` | `library/bypassLimits.ts` | The starting dose or bypass amount cannot be scaled. Quick Edit also blocks brewing that adjustment. | `Check the starting dose and bypass amount before resizing.` |
+
+### Quick Edit dose shortcuts
+
+Coffee offers sorted, deduplicated 15 g, 18 g, 20 g and valid saved-dose chips
+beneath the existing dose row. The selected chip exposes its selected state;
+it changes the same temporary adjustment as the stepper. Tea has no chips.
+Neither host adds a save action, and closing discards the adjustment.
+
+| ID | Source | Context — when the user sees this | Current text |
+|----|--------|-----------------------------------|--------------|
+| `quickEdit.dose.preset` | `components/QuickEditPanel.tsx` | Compact dose chip. | `${preset} g` |
+| `quickEdit.dose.preset.a11y` | `components/QuickEditPanel.tsx` | Spoken chip label, with selected state supplied separately. | `Quick edit dose ${preset} grams` |
+| `quickEdit.dose.bypass` | `library/quickEdit.ts` | Added after the existing stage-volume explanation when dose rescales active bypass. | `Bypass water rescales to ${volume} ml, so the cup gets ${cup} ml.` |
+| `quickEdit.dose.bypass.limit` | `library/quickEdit.ts` | A bounded amount is not described as exactly proportional. | `Bypass limited to ${volume} ml. The cup gets ${cup} ml.` |
 
 ### Editor action bar
 
@@ -280,15 +410,56 @@ come from `hooks/useRecipeEditor.ts`.
 |----|--------|-----------------------------------|--------------|
 | `editor.action.brew.a11y` | `app/editRecipe.tsx:610` (a11y) | (a11y) Brew button in the editor action bar. | `Brew` |
 | `editor.action.brew.label` | `app/editRecipe.tsx:616` | Doto label on the Brew button. | `BREW` |
-| `editor.action.write.a11y` | `app/editRecipe.tsx:623` (a11y) | (a11y) Write-card button. | `Write card` |
+| `editor.action.write.a11y` | `app/editRecipe.tsx` (a11y) | (a11y) Write button with no machine remembered; writes a card. | `Write card` |
+| `editor.action.write.chooser.a11y` | `app/editRecipe.tsx` (a11y) | (a11y) Write button with a machine remembered; opens the write chooser. | `Write to Easy Mode or card` |
 | `editor.action.write.label` | `app/editRecipe.tsx:635` | Doto label on the Write button. | `WRITE` |
 | `editor.action.save.a11y` | `app/editRecipe.tsx:641` (a11y) | (a11y) Save button. | `Save` |
 | `editor.action.save.label` | `app/editRecipe.tsx:647` | Doto label on the Save button. | `SAVE` |
+
+### Write chooser (`components/WriteChooserSheet.tsx`)
+
+| ID | Source | Context — when the user sees this | Current text |
+|----|--------|-----------------------------------|--------------|
+| `editor.writeChooser.title` | `components/WriteChooserSheet.tsx` | Sheet title after WRITE, machine remembered. | `WRITE TO` |
+| `editor.writeChooser.easyMode` | `components/WriteChooserSheet.tsx` | Row: go to Assign to Easy Mode. | `EASY MODE SLOT` |
+| `editor.writeChooser.easyMode.detail` | `components/WriteChooserSheet.tsx` | Line under the Easy Mode row, also its a11y hint. A destination refusal replaces both. | `Assign to A, B or C. Unsaved recipes are saved to your library first.` |
+| `editor.writeChooser.easyMode.oneTap` | `components/WriteChooserSheet.tsx` | Replaces the detail and hint only when the Labs opt-in is enabled. | `Choosing a slot writes all three slot drafts. Unsaved recipes are saved to your library first.` |
+| `editor.writeChooser.card` | `components/WriteChooserSheet.tsx` | Row: write an NFC card. | `NFC CARD` |
+| `editor.writeChooser.card.detail` | `components/WriteChooserSheet.tsx` | Line under the card row, also its a11y hint. | `Write it to an xBloom recipe card.` |
+
+### Easy Mode one-tap placement (Labs)
+
+This flow exists only after editor WRITE with the device-local opt-in enabled.
+It does not turn ordinary assignment into a machine write.
+
+| ID | Source | Context | Current text |
+|----|--------|---------|--------------|
+| `easyMode.placing.title` | `components/EasyModeSlots.tsx` | Above the incoming recipe name. | `PLACING` |
+| `easyMode.placing.detail` | `components/EasyModeSlots.tsx` | Before any slot action; refers to the phone's drafts, not read-back machine contents. | `Choose a slot. Choosing ADD or REPLACE writes all three slot drafts to your machine.` |
+| `easyMode.placing.action` | `components/EasyModeSlotCard.tsx` | Empty/occupied slot action while placing. | `ADD` / `REPLACE` |
+| `easyMode.placing.action.a11y` | `components/EasyModeSlots.tsx` | Spoken slot action. | `Put ${recipe} in slot ${slot}` |
+| `easyMode.placing.connecting` | `components/EasyModeSlots.tsx` | After a deliberate slot press, before connecting completes. | `Connecting to your machine.` |
+| `easyMode.placing.local` | `hooks/useEasyModePlacement.ts` | Prefix on failure, only after successful local assignment; followed by the reason. | `${recipe} is kept in slot ${slot} on this phone.` |
+| `easyMode.placing.wrongMachine` | `app/easyMode.tsx` | Placement entry no longer names the selected/connected machine. | `This placement was opened for a different machine. Choose the machine and try again.` |
+| `easyMode.placing.success` | `app/easyMode.tsx` | After save confirmation and the success overlay, returning to the editor. | `Written. ${recipe} is in slot ${slot}.` |
+
+### Easy Mode cached roaster search
+
+| ID | Source | Context | Current text |
+|----|--------|---------|--------------|
+| `easyMode.roasters.heading` | `components/EasyModeSlots.tsx` | Matches below library recipes in the slot picker. | `FROM YOUR ROASTERS` |
+| `easyMode.roasters.choose` | `components/EasyModeSlots.tsx` | Spoken result label. | `Choose ${choice.name} from ${choice.roaster}` |
+| `easyMode.roasters.hint` | `components/EasyModeSlots.tsx` | Spoken disclosure before fetching and saving. | `Loads the recipe from xBloom and saves it to your library.` |
+| `easyMode.roasters.loading` | `components/EasyModeSlots.tsx` | Selected result while fetching. | `Loading the recipe from xBloom.` |
+| `easyMode.roasters.failed` | `app/easyMode.tsx` | Lookup or persistence failed; local eligibility refusals show their own reason. | `Couldn't load or save that recipe. Try again.` |
+| `easyMode.roasters.unexpected` | `components/EasyModeSlots.tsx` | Assignment callback unexpectedly rejected. | `Couldn't load that recipe. Try again.` |
 
 ### Editor toasts and errors
 
 | ID | Source | Context — when the user sees this | Current text |
 |----|--------|-----------------------------------|--------------|
+| `editor.easyMode.saved` | `app/editRecipe.tsx` (`openInEasyMode`) | Assign to Easy Mode saved an unsaved catalogue, roaster or link recipe first, so the slot keeps its library link. | `Saved to your library.` |
+| `editor.easyMode.saveHint` | `components/RecipeOverflowSheet.tsx` | Visible and spoken before assignment, explaining the library side effect. | `Unsaved recipes are saved to your library first.` |
 | `editor.share.network` | `app/editRecipe.tsx:749` (`network`) | Share failed: no network. | `Could not reach the sharing service. Check your connection.` |
 | `editor.share.limited` | `app/editRecipe.tsx:750` (`limited`) | Share failed: rate limited. | `Sharing is busy right now. Try again in a few minutes.` |
 | `editor.share.unavailable` | `app/editRecipe.tsx:751` (`unavailable`) | Share failed: service down. | `Sharing is temporarily unavailable. Everything else still works.` |
@@ -579,8 +750,9 @@ can be kept parallel.
 
 | ID | Source | Context — when the user sees this | Current text |
 |----|--------|-----------------------------------|--------------|
-| `brew.failure.noWater` | `constants/brewCopy.ts:37` (`noWater`) | Brew failed: out of water. | `The machine ran out of water.` |
-| `brew.failure.noBeans` | `constants/brewCopy.ts:38` (`noBeans`) | Brew failed: stopped during grinding. | `The machine stopped during grinding. Check there are beans in the hopper.` |
+| `brew.failure.noWater` | `constants/brewCopy.ts:37` (`noWater`) | Brew failed: out of water. | `No water detected. Fill the tank before brewing again.` |
+| `brew.failure.noBeans` | `constants/brewCopy.ts:38` (`noBeans`) | Brew failed: the machine reported no beans (state 0x0F). | `No beans detected. Fill the hopper and tap TRY AGAIN.` |
+| `brew.failure.grindingStopped` | `constants/brewCopy.ts` (`grindingStopped`) | Brew failed: generic idle event 40517 during grinding; missing beans are inferred, not confirmed. | `The machine stopped during grinding. Check there are beans in the hopper, then tap TRY AGAIN.` |
 | `brew.failure.gearPosition` | `constants/brewCopy.ts:39` (`gearPosition`) | Brew failed: grinder gear position. | `The grinder could not find its gear position.` |
 | `brew.failure.doseMismatch` | `constants/brewCopy.ts:40` (`doseMismatch`) | Brew failed: dose/volume refused. | `The machine would not accept that dose and water volume.` |
 | `brew.failure.idling` | `constants/brewCopy.ts:41` (`idling`) | Brew failed: went idle before starting. | `The machine went idle before the brew started.` |
@@ -624,6 +796,7 @@ The persistent live brew bar (`components/LiveBrewBar.tsx` →
 | `brew.mini.why.fallback` | `components/BrewMiniBar.tsx:62` | "Why" clause fallback. | `the machine stopped` |
 | `brew.miniWhy.noWater` | `constants/brewCopy.ts:119` (`noWater`) | Short "why" for the mini bar. | `no water` |
 | `brew.miniWhy.noBeans` | `constants/brewCopy.ts:120` (`noBeans`) | Short "why". | `no beans` |
+| `brew.miniWhy.grindingStopped` | `constants/brewCopy.ts` (`grindingStopped`) | Short "why" for an inferred grinding failure, not a confirmed empty hopper. | `grinding stopped` |
 | `brew.miniWhy.gearPosition` | `constants/brewCopy.ts:121` (`gearPosition`) | Short "why". | `the grinder jammed` |
 | `brew.miniWhy.doseMismatch` | `constants/brewCopy.ts:122` (`doseMismatch`) | Short "why". | `the dose was refused` |
 | `brew.miniWhy.idling` | `constants/brewCopy.ts:123` (`idling`) | Short "why". | `it went idle` |
@@ -796,7 +969,7 @@ is outside the screen-covered accessibility subtree.
 | `brewHistory.selection.count.one` | `app/brewHistory.tsx` | Selection-mode count with one selected brew. | `1 brew selected` |
 | `brewHistory.selection.count.many` | `app/brewHistory.tsx` | Selection-mode count. `${count}` is the number of selected brews. | `${count} brews selected` |
 | `brewHistory.selection.send.a11y` | `app/brewHistory.tsx` (a11y) | (a11y) Sends only eligible selected brews to Beanconqueror; the eligible count is shown below the actions. | `Send selected brews to Beanconqueror` |
-| `brewHistory.selection.send` | `app/brewHistory.tsx` | Doto action-row label. Hidden while the `beanconquerorHandoff` Labs setting is off or a nonempty selection contains no eligible brews. Tea and unfinished brews remain selectable for delete and compare. | `SEND` |
+| `brewHistory.selection.send` | `app/brewHistory.tsx` | Doto action-row label. Hidden when a nonempty selection contains no eligible brews. Tea and unfinished brews remain selectable for delete and compare. | `SEND` |
 | `brewHistory.selection.sendable` | `app/brewHistory.tsx` | Explicit sendable count for a nonempty selection with handoff enabled. `${sendableCount}` excludes known tea and unfinished records; `${count}` includes every selected record. Unknown legacy beverage kind retains outcome-based eligibility. | `${sendableCount} of ${count} selected brews can be sent to Beanconqueror.` |
 | `brewHistory.selection.delete.a11y` | `app/brewHistory.tsx` (a11y) | (a11y) Opens the confirmation for deleting every selected brew. | `Delete selected brews` |
 | `brewHistory.selection.delete` | `app/brewHistory.tsx` | Doto action-row label, beside SEND. | `DELETE` |
@@ -849,7 +1022,7 @@ is outside the screen-covered accessibility subtree.
 | `brewRecord.story.open` | `components/ExportButton.tsx` (`label`, passed from `app/brewRecord.tsx:372`) | Button that opens the story-card preview sheet. | `Share story` |
 | `brewRecord.story.open.a11y` | `components/ExportButton.tsx` (`accessibilityLabel`, passed from `app/brewRecord.tsx:374`) | (a11y) Story-card preview button. | `Share this brew as a story card` |
 | `brewRecord.export.busy` | `components/ExportButton.tsx:34` | Replaces either label while the capture and share sheet are in flight, so a press is visibly acknowledged. | `WORKING…` |
-| `brewRecord.handoff.beanconqueror.label` | `library/brew/handoff/targets.ts` (`HANDOFF_TARGETS[0].buttonLabel`, passed from `app/brewRecord.tsx` and `app/brew.tsx`) | Button to hand an eligible finished brew to Beanconqueror. Hidden behind the `beanconquerorHandoff` Labs setting, for known tea, and for cancelled, failed, or lost-contact outcomes. Legacy records keep outcome-based eligibility. Tea never opens send prerequisites; neutral JSON/image export and ordinary judgement remain available. | `Send to Beanconqueror` |
+| `brewRecord.handoff.beanconqueror.label` | `library/brew/handoff/targets.ts` (`HANDOFF_TARGETS[0].buttonLabel`, passed from `app/brewRecord.tsx` and `app/brew.tsx`) | Button to hand an eligible finished brew to Beanconqueror. Offered by default for coffee brews; hidden for known tea and for cancelled, failed, or lost-contact outcomes. Legacy records keep outcome-based eligibility. Tea never opens send prerequisites; neutral JSON/image export and ordinary judgement remain available. | `Send to Beanconqueror` |
 | `brewRecord.handoff.bean.title` | `components/BeanNameSheet.tsx` | Sheet heading asked before a brew from beans is handed over, since the machine only knows the coffee for a pod. | `What was the coffee?` |
 | `brewRecord.handoff.bean.hint` | `components/BeanNameSheet.tsx` | Says what Beanconqueror will try if the field is left empty, naming the guess taken from the recipe. | `Beanconqueror will look for a bean by this name. Skip and it will try "<name>".` |
 | `brewRecord.handoff.bean.hintNone` | `components/BeanNameSheet.tsx` | The same, for a recipe whose name yields no guess at all. | `Beanconqueror will look for a bean by this name. Skip to let it pick one.` |
@@ -956,20 +1129,32 @@ machine card's error line).
 
 ### Machine card (`components/MachineSection.tsx`)
 
+Settings starts with one expandable card per saved machine. Cards start closed
+unless the selected machine already has an error on entry. Connect/Use and
+Manage machine are inline; Details is a second fold. Live values belong only
+to the actual linked machine. Model and Forget live in the management sheet.
+
 | ID | Source | Context — when the user sees this | Current text |
 |----|--------|-----------------------------------|--------------|
-| `machine.section.title` | `components/MachineSection.tsx:79` | Section title. | `Machine` |
+| `machine.section.title` | `components/MachineSection.tsx` | Section title. | `Machines` |
+| `machine.card.manage.label` | `components/MachineSection.tsx` | Opens this saved machine's existing management sheet. | `Manage machine` |
+| `machine.card.manage.detail` | `components/MachineSection.tsx` | Management shortcut detail. | `Name, model, colour and connection order.` |
+| `machine.card.details.label` | `components/MachineCard.tsx` | Read-only diagnostics fold. | `Details` |
+| `machine.card.details.detail` | `components/MachineCard.tsx` | Description below the fold's label. | `Serial, firmware, water and grind size.` |
+| `machine.card.details.offline` | `components/MachineSection.tsx` | Saved identity is available, but no live readings belong to this card. | `Firmware, water, grind size and mode show here while this machine is connected.` |
+| `machine.card.connection.busy` | `components/MachineSection.tsx` | Disabled connection/add action while another attempt is running. | `A connection is already being made.` |
 | `machine.section.model.description` | `components/MachineSection.tsx` | Full-width explanation above the model selector. | `Choose your model for matching imports. Grind scales differ. Saved recipes stay unchanged.` |
 | `machine.section.idle.connecting` | `components/MachineSection.tsx:58` | Status while connecting. | `Connecting…` |
 | `machine.section.idle.none` | `components/MachineSection.tsx:59` | Status when no machine is paired. | `No machine paired` |
-| `machine.section.idle.notConnected` | `components/MachineSection.tsx:60` | Status when a machine is remembered but no connection attempt has been made. `${remembered}` is the machine name. | `Not connected · ${remembered}` |
-| `machine.section.idle.notInRange` | `components/MachineSection.tsx:61` | Status when a machine is remembered and a connection attempt was made but failed, or the link dropped. `${remembered}` is the machine name. | `Not in range · ${remembered}` |
+| `machine.section.idle.notConnected` | `components/MachineSection.tsx:60` | Status when a machine is remembered but no connection attempt has been made. The Bluetooth ID is in the machine's details, not here. | `Not connected` |
+| `machine.section.idle.notInRange` | `components/MachineSection.tsx:61` | Status when a machine is remembered and a connection attempt was made but failed, or the link dropped. Names every reason, because a machine held by another phone stops answering just like one that is off. | `Not found. It may be off, out of range or connected to another phone.` |
 | `machine.section.connect.connected` | `components/MachineSection.tsx:96` | Row label when connected. | `Connected` |
 | `machine.section.connect.connect` | `components/MachineSection.tsx:96` | Row label when not connected. | `Connect to my machine` |
-| `machine.section.connected.desc` | `components/MachineSection.tsx:98` | Sub-note when connected. | `The link is held while XBRW++ is open.` |
-| `machine.section.disconnected.desc` | `components/MachineSection.tsx:99` | Sub-note when not connected. | `Your xBloom Studio has to be switched on and nearby.` |
+| `machine.section.connected.desc` | `components/MachineSection.tsx:98` | Sub-note when connected. Only drawn before any machine is saved; with a saved machine its row already says Connected and this row is hidden. | `The link is held while XBRW++ is open.` |
+| `machine.section.disconnected.desc` | `components/MachineSection.tsx:99` | Sub-note when not connected. | `Your xBloom Studio has to be on and nearby. If another phone is connected to it, close XBRW++ or the xBloom app there.` |
 | `machine.section.vital.serial` | `components/MachineSection.tsx:108` | Vital label. | `Serial` |
 | `machine.section.vital.model` | `components/MachineSection.tsx:109` | Vital label. | `Model` |
+| `machine.section.vital.bluetooth` | `components/MachineSection.tsx` | Vital label; value is the saved Bluetooth identifier (a MAC address on Android, a UUID on iOS). Moved here from the status line. | `Bluetooth ID` |
 | `machine.section.vital.firmware.a11y` | `components/MachineSection.tsx:111` (a11y) | (a11y) Firmware vital. `${...}` is the firmware string. | `Firmware, ${info.firmware}` |
 | `machine.section.vital.firmware` | `components/MachineSection.tsx:113` | Vital label. | `Firmware` |
 | `machine.section.vital.water` | `components/MachineSection.tsx:115` | Vital label; value is OK/Low. | `Water` |
@@ -977,8 +1162,8 @@ machine card's error line).
 | `machine.section.vital.water.low` | `components/MachineSection.tsx:115` | Vital value when the tank is low. | `Low` |
 | `machine.section.vital.grind` | `components/MachineSection.tsx:116` | Vital label. | `Grind size` |
 | `machine.section.vital.mode` | `components/MachineSection.tsx:117` | Vital label; value is the machine mode (PRO/EASY). | `Mode` |
-| `machine.section.autostart.label` | `components/MachineSection.tsx:122` | Toggle label. | `Start brewing automatically` |
-| `machine.section.autostart.desc` | `components/MachineSection.tsx:123` | Toggle description. | `Off, BREW loads the recipe onto the machine and waits for you to press START. On, it starts grinding the moment the recipe lands.` |
+| `machine.section.autostart.label` | `app/settings.tsx` | Toggle label in Brewing, once for the whole app. | `Start brewing automatically` |
+| `machine.section.autostart.desc` | `app/settings.tsx` | Toggle description. | `Off, BREW loads the recipe onto the machine and waits for you to press START. On, it starts grinding the moment the recipe lands.` |
 | `settings.brewing.title` | `app/settings.tsx` | App brewing preferences, separate from Machine. | `Brewing` |
 | `settings.brewing.animate.label` | `app/settings.tsx` | Toggle label. | `Animate the brew chart` |
 | `settings.brewing.animate.desc` | `app/settings.tsx` | Toggle description. | `When off, each phase change holds its end state immediately. The system Reduced Motion switch also disables animation independently.` |
@@ -992,8 +1177,8 @@ machine card's error line).
 | `settings.labs.console.label` | `app/settings.tsx` | Shortcut to the console's existing acknowledgement gate. | `Machine console` |
 | `settings.labs.console.detail` | `app/settings.tsx` | Shortcut description. | `Connection logs and diagnostic commands.` |
 | `machine.panel.easyMode` | `components/MachinePanel.tsx` | Outlined action matching the machine panel's other buttons. | `A B C · EASY MODE` |
-| `machine.section.forget.label` | `components/MachineSection.tsx:141` | Action row label. | `Forget this machine` |
-| `machine.section.forget.detail` | `components/MachineSection.tsx:142` | Action row detail. | `XBRW++ will scan again next time.` |
+| `machine.section.forget.label` | `components/MachineDetailSheet.tsx` | Management action, followed by confirmation. | `Forget this machine` |
+| `machine.section.forget.detail` | `components/MachineDetailSheet.tsx` | Detail with one saved machine; the brew blocker takes precedence. | `XBRW++ will scan again next time.` |
 
 ### Card diagnostics (`components/CardReadDiagnostic.tsx`)
 
@@ -1022,6 +1207,33 @@ machine commands; the console retains its own acknowledgement gate.
 | `machine.dot.idle.a11y` | `components/MachineDot.tsx:33` (a11y, `idle`) | (a11y) Header dot when no connection attempt has been made. | `Machine not connected` |
 | `machine.dot.disconnected.a11y` | `components/MachineDot.tsx:34` (a11y, `disconnected`) | (a11y) Header dot when out of range. | `Machine not in range` |
 | `machine.dot.failed.a11y` | `components/MachineDot.tsx:35` (a11y, `failed`) | (a11y) Header dot after a failed link. | `Machine not in range` |
+| `machine.dot.several.connected.a11y` | `components/MachineDot.tsx` (`labelFor`) | (a11y) Header dot when connected, with two or more machines saved. `${name}` is the machine's name. One machine keeps the labels above. | `Connected to ${name}` |
+| `machine.dot.several.connecting.a11y` | `components/MachineDot.tsx` (`labelFor`) | (a11y) Header dot while connecting, with two or more saved. | `Connecting to ${name}` |
+| `machine.dot.several.idle.a11y` | `components/MachineDot.tsx` (`labelFor`) | (a11y) Header dot when no attempt has been made, with two or more saved. | `Not connected` |
+| `machine.dot.several.away.a11y` | `components/MachineDot.tsx` (`labelFor`) | (a11y) Header dot when the machine in use did not answer, with two or more saved. | `Not connected. ${name} is not in range` |
+| `machine.dot.several.hint` | `components/HomeHeader.tsx` (a11y hint) | (a11y) Hint on the header dot with two or more saved. | `Shows the machine panel. Hold to switch machines.` |
+| `machine.dot.several.action` | `components/HomeHeader.tsx` (a11y action) | (a11y) Named action on the header dot with two or more saved; opens the machine picker, as a hold does. | `Switch machine` |
+
+### Saved machines (`components/MachinePanel.tsx`, `MachinePickerSheet.tsx`, `MachineSection.tsx`, `MachineDetailSheet.tsx`)
+
+| ID | Source | Context — when the user sees this | Current text |
+|----|--------|-----------------------------------|--------------|
+| `machine.order.word` | `library/machine/savedMachines.ts` (`machineOrderWord`) | A machine's place in the connect order, on its Settings row and picker row, only with two or more saved. Replaces `Default` / `Choice N`: the first machine is only first in the order, and could be away while another is the one connected. `${n}` is 1st, 2nd, 3rd and so on. | `Tried ${n}` |
+| `machine.detail.order.first` | `components/MachineDetailSheet.tsx` | A machine's sheet, for the first in the order when it is not the one in use. Was `Your default. Tried first.` | `Tried first when connecting automatically.` |
+| `machine.detail.order.later` | `components/MachineDetailSheet.tsx` | A machine's sheet, for any other machine not in use. | `Tried after ${index} other machine(s) when connecting automatically.` |
+| `machine.detail.makeFirst.label` | `components/MachineDetailSheet.tsx` | Action row that moves a machine to the top of the order. Was `Make default`. | `Try this one first` |
+| `machine.detail.makeFirst.detail` | `components/MachineDetailSheet.tsx` | Its detail. | `Moves it to the top. When the app connects by itself, it takes the highest machine nearby.` |
+| `machine.detail.colour.desc` | `components/MachineDetailSheet.tsx` | Above the colour swatches, under the name field, only with two or more saved. | `Colour. The link glyph on the home screen takes it while this machine is connected.` |
+| `machine.detail.colour.group.a11y` | `components/MachineDetailSheet.tsx` (a11y) | (a11y) The swatch group. | `Colour` |
+| `machine.colour.names` | `constants/colors.ts` (`machineColours`) | (a11y) Each swatch, read as a radio button. | `Green`, `Blue`, `Violet`, `Cyan` |
+| `machine.panel.choice.state` | `components/MachinePanel.tsx` (`MachineChoiceRow`) | Doto line under the machine's name in the panel's switcher, with two or more saved. `${MODEL}` is STUDIO or ORIGINAL. | `${MODEL} · CONNECTED` / `${MODEL} · SELECTED` |
+| `machine.panel.choice.hint` | `components/MachinePanel.tsx` (a11y hint) | (a11y) Hint on the switcher row. | `Choose another saved machine` |
+| `machine.forget.title` | `components/ForgetMachineSheet.tsx` | Title of the confirmation opened from a machine's management sheet. `${name}` is the machine's name, or `xBloom N` when it has none. | `Forget ${name}?` |
+| `machine.forget.body` | `components/ForgetMachineSheet.tsx` | The sheet's body. Says how to get the machine back, because there is no undo. | `It comes off your list. To use it again, switch it on nearby and add it again.` |
+| `machine.forget.confirm` | `components/ForgetMachineSheet.tsx` | Doto label on the red button that forgets it. Refused with the usual toast while a brew holds the link. | `FORGET` |
+| `machine.forget.confirm.a11y` | `components/ForgetMachineSheet.tsx` (a11y) | (a11y) The red button. | `Forget ${name}` |
+| `machine.forget.keep` | `components/ForgetMachineSheet.tsx` | Doto label on the outlined button that closes the sheet and keeps the machine. | `KEEP IT` |
+| `machine.forget.keep.a11y` | `components/ForgetMachineSheet.tsx` (a11y) | (a11y) The keep button. | `Keep ${name}` |
 
 ### The machine panel (`components/MachinePanel.tsx`)
 
@@ -1078,10 +1290,17 @@ messages from `hooks/useBackup.ts` and `library/backup.ts`.
 
 ### Settings screen (`app/settings.tsx`)
 
+The fixed header includes the labelled support action. The scroll order is
+Machines, Brewing, Units, Recipe list, xBloom account, Library, gated tools,
+then About/version. History opens from home; network disclosure opens from
+About. Neither has a duplicate shortcut in Settings.
+
 | ID | Source | Context — when the user sees this | Current text |
 |----|--------|-----------------------------------|--------------|
 | `settings.title` | `app/settings.tsx:231` | Screen header title. | `Settings` |
-| `settings.about.label` | `app/settings.tsx:240` | Row that opens About. | `About XBRW++` |
+| `settings.about.label` | `app/settings.tsx` | Final scrolling row that opens About. | `About XBRW++` |
+| `settings.support.label` | `components/SupportTile.tsx` (`SupportAction`) | Fixed header action; opens the existing optional support destination. | `Buy me a coffee` |
+| `settings.support.a11y` | `components/SupportTile.tsx` (`SupportAction`) | External browser announcement. | `Buy me a coffee. Opens in your browser.` |
 | `settings.about.detail` | `app/settings.tsx:241` | Version line under About. `${VERSION}` is the app version. | `Version ${VERSION}` |
 | `settings.section.recipeList` | `app/settings.tsx:245` | Section title. | `Recipe list` |
 | `settings.coffeeMarker.label` | `app/settings.tsx:247` | Toggle label. | `Show the COFFEE marker` |
@@ -1103,8 +1322,6 @@ messages from `hooks/useBackup.ts` and `library/backup.ts`.
 | `settings.temperature.celsius` | `app/settings.tsx:30` (`TEMPERATURE_OPTIONS`) | Doto choice value. | `°C` |
 | `settings.temperature.fahrenheit` | `app/settings.tsx:31` (`TEMPERATURE_OPTIONS`) | Doto choice value. | `°F` |
 | `settings.section.library` | `app/settings.tsx:283` | Section title. | `Library` |
-| `settings.history.label` | `app/settings.tsx:284` | Action row label. | `Brew history` |
-| `settings.history.detail` | `app/settings.tsx:285` | Action row detail. | `Every brew you have recorded.` |
 | `settings.backup.label` | `app/settings.tsx:287` | Action row label. | `Back up my recipes` |
 | `settings.backup.detail` | `app/settings.tsx:288` | Action row detail. | `Writes a file and hands it to the share sheet.` |
 | `settings.restore.label` | `app/settings.tsx:290` | Action row label. | `Restore from a backup` |
@@ -1152,6 +1369,9 @@ messages from `hooks/useBackup.ts` and `library/backup.ts`.
 | `settings.deleteAll.keep` | `components/DeleteAllSheet.tsx:58` | Cancel button label. | `Keep my recipes` |
 | `settings.labs.handoff.label` | `app/settings.tsx` | Labs toggle for the Beanconqueror handoff. | `Send brews to Beanconqueror` |
 | `settings.labs.handoff.description` | `app/settings.tsx` | Why the toggle is off by default, in terms of what goes wrong if it is switched on too early. | `Needs a version of Beanconqueror that can read the link. Older ones will say they do not recognise it.` |
+| `settings.labs.easyMode.label` | `app/settings.tsx` | Device-local, default-off experiment. | `Write Easy Mode slots on selection` |
+| `settings.labs.easyMode.description` | `app/settings.tsx` | Disclosure before enabling. | `Experimental. From WRITE, choosing a slot writes all three slot drafts to your machine.` |
+| `settings.labs.easyMode.failed` | `app/settings.tsx` | Persistence failure leaves the prior preference unchanged. | `Could not change Easy Mode writing. Your setting has not changed.` |
 
 ### Backup / restore messages (`hooks/useBackup.ts`, `library/backup.ts`)
 
@@ -1380,8 +1600,8 @@ the app.
 | `console.cmd.sendRecipeCount.note` | `library/machine/commands.ts:129` | note | `Sends the count of recipes being synced.` |
 | `console.cmd.readPourRadius.name` | `library/machine/commands.ts:130` | name | `Read pour radius` |
 | `console.cmd.readPourRadius.note` | `library/machine/commands.ts:131` | note | `Read current mechanical pour radius. Response format is not documented.` |
-| `console.cmd.readVibration.name` | `library/machine/commands.ts:132` | name | `Read vibration amplitude` |
-| `console.cmd.readVibration.note` | `library/machine/commands.ts:133` | note | `Read current vibration amplitude setting. Response format is not documented.` |
+| `console.cmd.readVibration.name` | `library/machine/commands.ts:132` | name | `Read agitation amplitude` |
+| `console.cmd.readVibration.note` | `library/machine/commands.ts:133` | note | `Read current agitation amplitude setting. Response format is not documented.` |
 | `console.cmd.brightness.name` | `library/machine/commands.ts:134` | name | `Display brightness` |
 | `console.cmd.waterSource.name` | `library/machine/commands.ts:135` | name | `Water source` |
 | `console.cmd.easyModeBegin.name` | `library/machine/commands.ts:136` | name | `Easy mode begin` |
@@ -1398,7 +1618,7 @@ the app.
 | `console.cmd.tempUnit.contradiction` | `library/machine/commands.ts:158` | contradiction | `brAzzi64 reads the values as 0 Celsius, 1 Fahrenheit. HomoLand reads them the other way round. Unverified either way.` |
 | `console.cmd.writePourRadius.name` | `library/machine/commands.ts:161` | name | `Write pour radius` |
 | `console.cmd.writePourRadius.contradiction` | `library/machine/commands.ts:162` | contradiction | `Mechanical calibration, single-source (HomoLand), range 400-1000 in steps of 80. Nobody has confirmed what a wrong value does to the arm.` |
-| `console.cmd.writeVibration.name` | `library/machine/commands.ts:165` | name | `Write vibration amplitude` |
+| `console.cmd.writeVibration.name` | `library/machine/commands.ts:165` | name | `Write agitation amplitude` |
 | `console.cmd.writeVibration.contradiction` | `library/machine/commands.ts:166` | contradiction | `Mechanical calibration, single-source (HomoLand), range 1000-1500 in steps of 100. Unverified.` |
 
 ---

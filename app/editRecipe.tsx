@@ -1,25 +1,33 @@
+import {useAppearance} from "@/hooks/useAppearance";
+import {useBagManager} from "@/hooks/useBagManager";
+import {BagAbout, BagChoice, BagManagementSheets} from "@/components/BagManagement";
+import {resolveBagTracker} from "@/library/coffeeBag";
 import {useLocalSearchParams, useNavigation} from "expo-router";
 import router from "@/hooks/steadyRouter";
 import {openEasyModeRecipe} from "@/hooks/useEasyModeSlots";
+import {libraryRecipeForSlot, slotRecipeProblem} from "@/library/slots/slotSource";
 import React, {useEffect, useRef, useState} from "react";
 import {Pressable, ScrollView, Share, View, useWindowDimensions} from "react-native";
 import Animated, {FadeIn, FadeOut, SlideInDown, SlideOutDown} from "react-native-reanimated";
-import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {Text, XStack, YStack} from "tamagui";
 
 import AboutDeck from "@/components/AboutDeck";
 import {BeanProfileSheet} from "@/components/BeanProfileSheet";
 import BypassRung from "@/components/BypassRung";
 import BypassWriteSheet from "@/components/BypassWriteSheet";
+import WriteChooserSheet from "@/components/WriteChooserSheet";
 import DeckSwitch, {type Deck} from "@/components/DeckSwitch";
 import DotMatrixText from "@/components/DotMatrixText";
+import FillLabel from "@/components/FillLabel";
 import FieldRow from "@/components/FieldRow";
 import HelpSheet from "@/components/HelpSheet";
 import LeaveEditorSheet, {type LeaveIntent} from "@/components/LeaveEditorSheet";
 import NfcOverlay from "@/components/NfcOverlay";
-import RecipeHero from "@/components/RecipeHero";
+import RecipeHero, {heroFoldAway} from "@/components/RecipeHero";
 import RecipeOverflowSheet from "@/components/RecipeOverflowSheet";
 import RenameSheet from "@/components/RenameSheet";
+import MachineChip from "@/components/MachineChip";
+import MachinePickerSheet from "@/components/MachinePickerSheet";
 import RevertSheet from "@/components/RevertSheet";
 import QuickEditPanel from "@/components/QuickEditPanel";
 import OverflowSection from "@/components/OverflowSection";
@@ -30,12 +38,14 @@ import StageTile, {type StageField} from "@/components/StageTile";
 import Stepper from "@/components/Stepper";
 import TeaBanner from "@/components/TeaBanner";
 import {notify} from "@/components/XbrwToast";
-import {palette} from "@/constants/colors";
+
 import {grindTooFine} from "@/constants/copy";
 import {DURATION, EASING, useReducedMotionState} from "@/constants/motion";
+import {pinnedBarPadding, useBottomInset} from "@/hooks/useBottomInset";
 import {useCardWriter} from "@/hooks/useCardWriter";
 import {useCollapsibleHeader} from "@/hooks/useCollapsibleHeader";
 import {useLiveBrew} from "@/hooks/useLiveBrew";
+import {useMachinePicker} from "@/hooks/useMachinePicker";
 import {RECIPE_LABELS, useRecipeEditor} from "@/hooks/useRecipeEditor";
 import type {BypassField} from "@/hooks/useRecipeEditor";
 import {SHARE_FAILURE_MESSAGE, useShareRecipe} from "@/hooks/useShareRecipe";
@@ -50,7 +60,7 @@ import {resolveAccent} from "@/library/accent";
 import {CARD_GRIND_MIN, grindBand} from "@/library/grindBands";
 import {BLE_GRIND_SIZE} from "@/library/cardLimits";
 import {parseCapture} from "@/library/cardDiagnostics";
-import {maxStagesForBytes, SIGNATURE_BYTES} from "@/library/cardWriteErrors";
+import {MAX_CARD_POUR_VOLUME, maxStagesForBytes, SIGNATURE_BYTES} from "@/library/cardWriteErrors";
 import type Pour from "@/library/Pour";
 import {
     applyQuickEdit,
@@ -62,6 +72,7 @@ import Recipe, {CUP_TYPE} from "@/library/Recipe";
 import RecipeDatabase from "@/library/RecipeDatabase";
 import {shareBlockReason} from "@/library/shareLink";
 import {asTemperatureUnit, type TemperatureUnit} from "@/library/units";
+import {STABLE_HOST} from "@/constants/views";
 
 /** What a field's edit callback commits, given a label and the new value. */
 type Dispatch = (label: string, value: string) => void;
@@ -118,6 +129,7 @@ type BrewDeckProps = {
     accent: string;
     balanceTarget: number;
     showHint: boolean;
+    bypassDoseNotice: string | null;
     dispatch: Dispatch;
     /** Raises a too-fine imported grind to the card minimum. */
     coarsenGrindToMinimum: () => void;
@@ -148,10 +160,12 @@ type BrewDeckProps = {
  * body is a new type on every render and would remount its whole subtree.
  */
 function BrewDeck({
-    recipe, accent, balanceTarget, showHint, dispatch, coarsenGrindToMinimum,
+    recipe, accent, balanceTarget, showHint, bypassDoseNotice, dispatch, coarsenGrindToMinimum,
     setOverflowProtection
 }: BrewDeckProps) {
     "use no memo";
+    const appearance = useAppearance();
+    const {palette} = appearance;
 
     // These components draw a model that is mutated in place: `pour.getVolume()`
     // is a method call, not a property read, so the React Compiler cannot see
@@ -181,7 +195,7 @@ function BrewDeck({
                 borderRadius="$5" overflow="hidden">
             <XStack alignItems="baseline" gap="$2" flexWrap="wrap"
                     paddingHorizontal="$4" paddingTop="$4" paddingBottom="$3">
-                <DotMatrixText testID="brew-target" fontSize={22} weight="bold" color={accent}>
+                <DotMatrixText testID="brew-target" fontSize={22} weight="bold" color={appearance.recipe(accent).ink}>
                     {balanceTarget}
                 </DotMatrixText>
                 {/* `dim`, not `muted`: muted is 4.12:1 and the palette says in
@@ -206,6 +220,13 @@ function BrewDeck({
                          onChange={(value) => dispatch(RECIPE_LABELS.DOSE, String(value))}/>
             </FieldRow>
 
+            {bypassDoseNotice && (
+                <Text testID="brew-bypass-dose-notice" fontSize={12} lineHeight={17}
+                      marginHorizontal="$4" color={palette.warn}>
+                    {bypassDoseNotice}
+                </Text>
+            )}
+
             <FieldRow topic="ratio"
                       showHint={showHint}>
                 <Stepper label="Ratio" value={recipe.ratio}
@@ -216,9 +237,9 @@ function BrewDeck({
             {/* A half ratio is deliberate and preserved: xBloom's own app makes
                 one, and the editor no longer flattens it. The card byte holds
                 only whole numbers, so `cardWriteProblems` refuses the write and
-                `canWrite` disables the WRITE button. Without this line the
-                button would simply be dead, leaving a user who typed 15.5 to
-                guess whether the app had lost their ratio. `warn`, like the
+                `canWrite` disables the NFC destination. Without this line a
+                user who typed 15.5 would have to guess whether the app had
+                lost their ratio. `warn`, like the
                 stage-ceiling banner: nothing is wrong, the recipe still saves
                 and brews over Bluetooth. */}
             {ratioNotWhole && (
@@ -260,7 +281,7 @@ function BrewDeck({
                                style={BANNER_ACTION}
                                onPress={coarsenGrindToMinimum}>
                         <DotMatrixText fontSize={11} weight="bold" letterSpacing={1.6}
-                                       color={accent}>
+                                       color={appearance.recipe(accent).ink}>
                             {`SET TO ${CARD_GRIND_MIN}`}
                         </DotMatrixText>
                     </Pressable>
@@ -355,6 +376,7 @@ type StagesDeckProps = {
     editStage: (index: number, field: StageField, value: number) => void;
     setBypassEnabled: (on: boolean) => void;
     editBypass: (field: BypassField, value: number) => void;
+    bypassDoseNotice: string | null;
     showHint: boolean;
     addPour: (pourNumber: number) => void;
     deletePour: (pourNumber: number) => void;
@@ -405,6 +427,8 @@ function StageProfileCard({
     pours, target, accent, selected, bypassVolume, collapsed, onSelect, onHeight
 }: StageProfileCardProps) {
     "use no memo";
+    const appearance = useAppearance();
+    const {palette} = appearance;
 
     // The profile is drawn into an SVG of a fixed pixel size, so it has to be
     // told how wide the screen is. `16` of screen padding either side and `$3`
@@ -447,9 +471,11 @@ function StageProfileCard({
 function StagesDeck({
     recipe, balance, accent, isTea, openStage, setOpenStage, onStageLayout,
     onBypassLayout, editStage, addPour, deletePour, autoAdjustPourVolumes,
-    temperatureUnit, setBypassEnabled, editBypass, showHint, maxStages,
+    temperatureUnit, setBypassEnabled, editBypass, bypassDoseNotice, showHint, maxStages,
 }: StagesDeckProps) {
     "use no memo";
+    const appearance = useAppearance();
+    const {palette} = appearance;
 
     // These components draw a model that is mutated in place: `pour.getVolume()`
     // is a method call, not a property read, so the React Compiler cannot see
@@ -493,7 +519,7 @@ function StagesDeck({
                                style={BANNER_ACTION}
                                onPress={autoAdjustPourVolumes}>
                         <DotMatrixText fontSize={11} weight="bold" letterSpacing={1.6}
-                                       color={accent}>
+                                       color={appearance.recipe(accent).ink}>
                             AUTO FIX
                         </DotMatrixText>
                     </Pressable>
@@ -506,7 +532,7 @@ function StagesDeck({
                 a card could not hold it would be the app inventing a limit the
                 machine does not have. `warn`, not `danger`: nothing is wrong
                 yet. */}
-            {recipe.pours.length > maxStages && (
+            {recipe.getCardPourCount() > maxStages && (
                 <XStack testID="stage-ceiling" alignItems="center" gap="$2.5"
                         marginTop="$2.5" padding="$3" borderRadius="$4"
                         backgroundColor={palette.raised}
@@ -514,10 +540,14 @@ function StagesDeck({
                     <YStack flex={1} gap={2}>
                         <DotMatrixText fontSize={11} weight="bold" letterSpacing={1.6}
                                        color={palette.warn}>
-                            {`${recipe.pours.length} STAGES`}
+                            {recipe.pours.length > maxStages
+                                ? `${recipe.pours.length} STAGES`
+                                : `${recipe.getCardPourCount()} CARD STAGES`}
                         </DotMatrixText>
                         <Text fontSize={12} lineHeight={16} color={palette.dim}>
-                            {`A card holds ${maxStages} stages. This recipe can still be saved and brewed over Bluetooth, but it cannot be written to a card.`}
+                            {recipe.pours.length > maxStages
+                                ? `A card holds ${maxStages} stages. This recipe can still be saved and brewed over Bluetooth, but it cannot be written to a card.`
+                                : `Stages above ${MAX_CARD_POUR_VOLUME} ml take two card stages, so this recipe needs ${recipe.getCardPourCount()} stages on a card that holds ${maxStages}. It can still be saved and brewed over Bluetooth, but it cannot be written to a card.`}
                         </Text>
                     </YStack>
                 </XStack>
@@ -560,10 +590,10 @@ function StagesDeck({
                        }}>
                 <XStack alignItems="center" justifyContent="center" gap="$2"
                         marginTop="$2.5" paddingVertical="$3.5" borderRadius="$5"
-                        borderWidth={1} borderColor={addDisabled ? palette.line : accent}
+                        borderWidth={1} borderColor={addDisabled ? palette.line : appearance.recipe(accent).ink}
                         borderStyle="dashed">
                     <DotMatrixText fontSize={11} weight="bold" letterSpacing={1.8}
-                                   color={addDisabled ? palette.dim : accent}>
+                                   color={addDisabled ? palette.dim : appearance.recipe(accent).ink}>
                         + ADD STAGE
                     </DotMatrixText>
                 </XStack>
@@ -574,6 +604,7 @@ function StagesDeck({
                 bypass is the last thing that happens in the cup. */}
             <View onLayout={(event) => onBypassLayout(event.nativeEvent.layout.y)}>
                 <BypassRung recipe={recipe} isTea={isTea}
+                            doseNotice={bypassDoseNotice}
                             open={openStage === "bypass"}
                             showHint={showHint} temperatureUnit={temperatureUnit}
                             onToggle={() =>
@@ -620,6 +651,7 @@ type ActionBarProps = {
     onSave: () => void;
     /** Reports how much of the screen the bar covers, once laid out. */
     onHeight: (height: number) => void;
+    bagChoice?: React.ReactNode;
 };
 
 /**
@@ -632,7 +664,7 @@ type ActionBarProps = {
  *
  * Module scope, so it is a stable component type across the screen's renders.
  */
-/** How far the bar sits into the home indicator's inset. */
+/** How far the bar sits into the home indicator's inset, on iOS only. */
 const ACTION_BAR_SINK = 5;
 
 type BarButtonProps = {
@@ -665,8 +697,10 @@ type BarButtonProps = {
  * first time this was tried.
  */
 function BarButton({label, accessibilityLabel, enabled, accent, flex, onPress}: BarButtonProps) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
     const fill = enabled
-        ? (accent ?? palette.raised)
+        ? (accent === undefined ? palette.raised : appearance.recipe(accent).fill)
         : palette.none;
 
     return (
@@ -679,13 +713,13 @@ function BarButton({label, accessibilityLabel, enabled, accent, flex, onPress}: 
                     borderWidth={1}
                     // The accent button's own edge, so it reads as one solid
                     // block rather than a fill inside a grey ring.
-                    borderColor={enabled && accent !== undefined ? accent : palette.line}>
-                <DotMatrixText fontSize={12} weight="bold" letterSpacing={2}
-                               color={enabled
-                                   ? (accent !== undefined ? palette.base : palette.text)
-                                   : palette.muted}>
+                    borderColor={enabled && accent !== undefined ? fill : palette.line}>
+                <FillLabel filled={enabled && accent !== undefined} fontSize={12} letterSpacing={2}
+                           color={enabled
+                               ? (accent !== undefined ? appearance.onFill(fill).text : palette.text)
+                               : palette.muted}>
                     {label}
-                </DotMatrixText>
+                </FillLabel>
             </YStack>
         </Pressable>
     );
@@ -697,24 +731,31 @@ function readKnownTags(database: RecipeDatabase): string[] {
 
 function ActionBar({
     accent, canBrewAtAll, canBrew, quickEditOpen, onBrew, onQuickEdit, canWrite, canSave,
-    onWrite, onSave, onHeight
+    onWrite, onSave, onHeight, bagChoice
 }: ActionBarProps) {
-    const insets = useSafeAreaInsets();
+    const appearance = useAppearance();
+    const {palette} = appearance;
+    const bottomInset = useBottomInset();
 
     return (
-        // The bottom padding is the home indicator's own height, less a few
-        // points. The inset is clearance for a gesture, not a margin, and the
-        // buttons are tall enough that overlapping its outer edge costs nothing
-        // -- on the phone this was tuned against, the full inset still read as
-        // the bar floating. The top padding is half the sides'. The bar is
+        // On iOS the bottom padding is the home indicator's own height, less a
+        // few points. The inset is clearance for a gesture, not a margin, and
+        // the buttons are tall enough that overlapping its outer edge costs
+        // nothing -- on the phone this was tuned against, the full inset still
+        // read as the bar floating. On Android it is the whole inset: with
+        // three-button navigation the inset is an opaque bar, and sinking into
+        // it hid the bottom of BREW, WRITE and SAVE. The top padding is half
+        // the sides'. The bar is
         // pinned over the deck, so every point above the buttons is a point
         // taken off the control being edited underneath it.
-        <XStack testID="editor-actions"
+        <YStack testID="editor-actions"
                 position="absolute" bottom={0} left={0} right={0} gap="$2"
                 paddingHorizontal="$4" paddingTop="$2"
-                paddingBottom={Math.max(insets.bottom - ACTION_BAR_SINK, 0)}
+                paddingBottom={pinnedBarPadding(bottomInset, ACTION_BAR_SINK)}
                 backgroundColor={palette.base}
                 onLayout={(event) => onHeight(event.nativeEvent.layout.height)}>
+            {bagChoice}
+            <XStack gap="$2">
             {/* The accent goes to the one act that runs the recipe. With no
                 machine there is nothing to run it on, so WRITE inherits it:
                 putting a recipe on a card is then the primary act. */}
@@ -724,14 +765,18 @@ function ActionBar({
                                  onBrew={onBrew}
                                  onToggleQuickEdit={onQuickEdit}/>
             )}
-            <BarButton label="WRITE" accessibilityLabel="Write card"
+            {/* With a machine, WRITE asks between an Easy Mode slot and a
+                card, so it is not spoken as a card write. */}
+            <BarButton label="WRITE"
+                       accessibilityLabel={canBrewAtAll ? "Write to Easy Mode or card" : "Write card"}
                        enabled={canWrite}
                        accent={canBrewAtAll ? undefined : accent}
                        flex={canBrewAtAll ? 1 : 2}
                        onPress={onWrite}/>
             <BarButton label="SAVE" accessibilityLabel="Save"
                        enabled={canSave} flex={1} onPress={onSave}/>
-        </XStack>
+            </XStack>
+        </YStack>
     );
 }
 
@@ -751,6 +796,8 @@ const QUICK_EDIT_HORIZONTAL_PADDING = 16;
 function QuickEditLayer({
     open, recipe, adjustments, accent, temperatureUnit, actionBarHeight, onChange, onClose
 }: QuickEditLayerProps) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
     const {reduced, resolved} = useReducedMotionState();
     if (!open) return null;
 
@@ -793,18 +840,22 @@ function QuickEditLayer({
                                backgroundColor: palette.scrim
                            }}/>
             </Animated.View>
-            <Animated.View entering={entering} exiting={exiting}
+            <Animated.View testID="editor-quick-edit-frame" entering={entering} exiting={exiting}
                            style={{
                                position: "absolute",
                                left:     QUICK_EDIT_HORIZONTAL_PADDING,
                                right:    QUICK_EDIT_HORIZONTAL_PADDING,
-                               bottom:   0
+                               bottom:   0,
+                               maxHeight: "100%"
                            }}>
-                <QuickEditPanel recipe={recipe}
-                                adjustments={adjustments}
-                                accent={accent}
-                                temperatureUnit={temperatureUnit}
-                                onChange={onChange}/>
+                <ScrollView testID="editor-quick-edit-scroll" style={{flexShrink: 1}}
+                            keyboardShouldPersistTaps="handled">
+                    <QuickEditPanel recipe={recipe}
+                                    adjustments={adjustments}
+                                    accent={accent}
+                                    temperatureUnit={temperatureUnit}
+                                    onChange={onChange}/>
+                </ScrollView>
             </Animated.View>
         </View>
     );
@@ -828,6 +879,8 @@ export default function EditRecipe(
     {historyStore}: {historyStore?: RecipeRatingStore & BeanProfileStore} = {}
 ) {
     "use no memo";
+    const appearance = useAppearance();
+    const {palette} = appearance;
 
     // The screen owns a `Recipe` that every edit mutates in place, and it
     // publishes those edits by bumping a counter rather than by cloning. The
@@ -842,6 +895,9 @@ export default function EditRecipe(
 
     const [showHint, setShowHint] = useSetting("showHints");
     const [showRecipeAvatars] = useSetting("showRecipeAvatars");
+    const [bagExperimentEnabled] = useSetting("bagExperimentEnabled");
+    const [bagTracker] = useSetting("bagTracker");
+    const [easyModeOneTapWrite] = useSetting("easyModeOneTapWrite");
     const [rememberedMachine] = useSetting("machineDeviceId");
     const [rawTemperatureUnit] = useSetting("temperatureUnit");
     const [lastCardRead] = useSetting("lastCardRead");
@@ -897,8 +953,10 @@ export default function EditRecipe(
     const [revertOpen, setRevertOpen] = useState(false);
     const [helpOpen, setHelpOpen] = useState(false);
     const [renameOpen, setRenameOpen] = useState(false);
+    const machinePicker = useMachinePicker();
     const [beanProfileOpen, setBeanProfileOpen] = useState(false);
     const [bypassWriteOpen, setBypassWriteOpen] = useState(false);
+    const [writeChooserOpen, setWriteChooserOpen] = useState(false);
     const [quickEditOpen, setQuickEditOpen] = useState(false);
     const [quickEditAdjustments, setQuickEditAdjustments] =
         useState<QuickEditAdjustments>({});
@@ -922,21 +980,28 @@ export default function EditRecipe(
     // this visit only and never writes back, so a user can fold the notes away
     // without changing what the next recipe opens on.
 
-    const {collapsed, onScroll} = useCollapsibleHeader();
-
     const {
         recipe, balance, canBrew, canWrite, canSave, revertSources, inputError,
-        rangeProblems,
+        rangeProblems, writeProblems,
         bumpKey, handleReloadTitlePress, persistRecipe, saveRecipe, saveMetadata,
         hasPendingEdits, recipeInLibrary, toggleFavourite, editTags,
         editInputComplete, setVolumeError, setInputError, editStage,
-        setBypassEnabled, editBypass, addPour, deletePour, autoAdjustPourVolumes,
+        setBypassEnabled, editBypass, bypassDoseNotice, addPour, deletePour, autoAdjustPourVolumes,
         coarsenGrindToMinimum, setOverflowProtection, xidLookupFailed, externalEpoch, setXidFocused
     } = useRecipeEditor({
         recipeJSON: recipeJSON as string | undefined,
         temperatureUnit,
         onSaved:    () => navigation.goBack()
     });
+
+    // What a collapse takes back from this page: the slab, sized for this
+    // name, and the stage curve's step down from its tall form to its compact
+    // one (40 of height, 9 of padding above, 6 inside it either side). The home
+    // screen's 140 is short of a three-line name at a large text size.
+    const {collapsed, onScroll} = useCollapsibleHeader(
+        heroFoldAway(recipe?.displayName() ?? "")
+        + PROFILE_HEIGHT.full - PROFILE_HEIGHT.compact + 9 + 12
+    );
 
     const {writeCard, onNFCDialogClose, showNfcOverlay, writeProgress, nfcUnavailable} =
         useCardWriter(setVolumeError);
@@ -1026,6 +1091,9 @@ export default function EditRecipe(
         historyStore
     );
 
+    const bagManager = useBagManager(recipe ?? null, bagExperimentEnabled,
+        resolveBagTracker(bagTracker));
+
     if (!recipe) return null;
 
     // While the panel is open the bar's BREW is the panel's BREW: it brews
@@ -1045,6 +1113,9 @@ export default function EditRecipe(
      * on the deck behind the panel is not something to brew over.
      */
     const canBrewNow = quickEditOpen ? !quickEditBlocked && !inputError : canBrew;
+    const easyModeProblem = recipe ? slotRecipeProblem(recipe) : null;
+    const canAssignSlot = recipe !== null && !inputError && easyModeProblem === null;
+    const canChooseWrite = canWrite || (rememberedMachine !== "" && canAssignSlot);
 
     function closeQuickEdit() {
         setQuickEditOpen(false);
@@ -1192,7 +1263,7 @@ export default function EditRecipe(
             };
         router.push({
             pathname: "/brew",
-            params
+            params: {...params, ...bagManager.paramsFor(brewing)}
         });
     }
 
@@ -1232,7 +1303,20 @@ export default function EditRecipe(
         }
     }
 
+    /**
+     * WRITE. With a machine remembered the recipe can go to an Easy Mode slot
+     * as well as a card, so it asks which; with none, a card is the only place
+     * it can go and WRITE goes straight there, as it always has.
+     */
     async function onWritePress() {
+        if (rememberedMachine !== "") {
+            setWriteChooserOpen(true);
+            return;
+        }
+        await writeToCard();
+    }
+
+    async function writeToCard() {
         const currentRecipe = recipe;
         if (!currentRecipe) return;
         await flushDrafts();
@@ -1252,6 +1336,40 @@ export default function EditRecipe(
         await writeCard(recipe);
     }
 
+    /**
+     * Put the open recipe in an Easy Mode slot, through the library.
+     *
+     * A slot links to its recipe by uuid. A recipe opened from a catalogue, a
+     * roaster or a link is not saved yet, so it is saved first (or matched to
+     * the library's identical copy of the same link) and the slot keeps the
+     * library's uuid. Assigned unsaved, the slot later read REMOVED FROM
+     * LIBRARY.
+     */
+    async function openInEasyMode(place = false) {
+        await flushDrafts();
+        if (!recipe || rememberedMachine === "") return;
+        const problem = slotRecipeProblem(recipe);
+        if (problem !== null) {
+            notify({tone: "error", message: problem});
+            return;
+        }
+        let target: Recipe = recipe;
+        try {
+            if (recipeDatabase.getRecipe(recipe.uuid) === null) {
+                const linked = libraryRecipeForSlot(
+                    recipe, recipeDatabase.retrieveAllRecipes() ?? [], () => persistRecipe(),
+                    hasPendingEdits()
+                );
+                target = linked.recipe;
+                if (linked.saved) notify({tone: "success", message: "Saved to your library."});
+            }
+        } catch {
+            notify({tone: "error", message: "Could not save the recipe."});
+            return;
+        }
+        openEasyModeRecipe(target, rememberedMachine, {place});
+    }
+
     async function deleteRecipe() {
         await flushDrafts();
         try {
@@ -1268,8 +1386,8 @@ export default function EditRecipe(
     // positioned overlay only covers visually. This is the Android half of what
     // `accessibilityViewIsModal` does on iOS.
     const screenCovered = showNfcOverlay || overflowOpen || revertOpen || helpOpen
-        || bypassWriteOpen || renameOpen || beanProfileOpen || leavePrompt !== null
-        || ratingNoteOpen;
+        || bypassWriteOpen || writeChooserOpen || renameOpen || beanProfileOpen || leavePrompt !== null
+        || ratingNoteOpen || machinePicker.open || bagManager.covered;
     // The quick edit panel covers the deck but not the action bar, which holds
     // the BREW it adjusts. So it hides the deck rather than the screen.
     const deckCovered = screenCovered || quickEditOpen;
@@ -1282,10 +1400,10 @@ export default function EditRecipe(
                 screen reader, so TalkBack cannot reach and fire the controls
                 behind it — the Android half of what `accessibilityViewIsModal`
                 does on iOS. */}
-            <YStack testID="editor-content" flex={1} backgroundColor={palette.base}
+            <YStack {...STABLE_HOST} testID="editor-content" flex={1} backgroundColor={palette.base}
                     accessibilityElementsHidden={screenCovered}
                     importantForAccessibility={screenCovered ? "no-hide-descendants" : "auto"}>
-            <YStack testID="editor-deck" flex={1}
+            <YStack {...STABLE_HOST} testID="editor-deck" flex={1}
                     accessibilityElementsHidden={deckCovered}
                     importantForAccessibility={deckCovered ? "no-hide-descendants" : "auto"}>
             {/* Outside the scroll view, so it is the screen's header rather
@@ -1302,6 +1420,10 @@ export default function EditRecipe(
                         onMore={() => setOverflowOpen(true)}
                         onHelp={() => setHelpOpen(true)}
                         onRename={() => setRenameOpen(true)}/>
+
+            {machinePicker.available && (
+                <MachineChip label={machinePicker.label} onPress={machinePicker.show}/>
+            )}
 
             {/* `stickyHeaderIndices` only sticks *direct* children, and it
                 counts slots — so every slot below is always occupied, by an
@@ -1343,8 +1465,10 @@ export default function EditRecipe(
                         onScroll={onScroll} scrollEventThrottle={16}>
                 {recipe.isTea() ? <TeaBanner accent={accent}/> : <YStack/>}
 
-                <DeckSwitch deck={deck} stageCount={recipe.pours.length}
-                            accent={accent} onChange={setDeck}/>
+                <YStack>
+                    <DeckSwitch deck={deck} stageCount={recipe.pours.length}
+                                accent={accent} onChange={setDeck}/>
+                </YStack>
 
                 {/* Above the decks rather than on one of them, because a
                     recipe can be out of range in a stage's temperature and in
@@ -1401,11 +1525,13 @@ export default function EditRecipe(
                     back to the top of the screen on every nudge.) */}
                 {deck === "brew" ? (
                     <BrewDeck recipe={recipe} accent={accent} balanceTarget={balance.target}
-                              showHint={showHint} dispatch={dispatch}
+                              showHint={showHint} bypassDoseNotice={bypassDoseNotice}
+                              dispatch={dispatch}
                               coarsenGrindToMinimum={coarsenGrindToMinimum}
                               setOverflowProtection={setOverflowProtection}/>
                 ) : deck === "about" ? (
                     <AboutDeck recipe={recipe} accent={accent}
+                               bagManagement={<BagAbout manager={bagManager} recipe={recipe}/>}
                                showAvatar={showRecipeAvatars} brews={brewSummary}
                                beanProfile={beanProfile}
                                onRate={(rating) => {
@@ -1435,7 +1561,8 @@ export default function EditRecipe(
                                     bypassOffset.current = y;
                                 }}
                                 setBypassEnabled={setBypassEnabled}
-                                editBypass={editBypass} showHint={showHint}
+                                editBypass={editBypass} bypassDoseNotice={bypassDoseNotice}
+                                showHint={showHint}
                                 addPour={addPour} deletePour={deletePour}
                                 autoAdjustPourVolumes={autoAdjustPourVolumes}
                                 temperatureUnit={temperatureUnit}
@@ -1445,7 +1572,8 @@ export default function EditRecipe(
             </ScrollView>
             </YStack>
 
-            <ActionBar accent={accent} canWrite={canWrite} canSave={canSave}
+            <ActionBar accent={accent} canWrite={canChooseWrite} canSave={canSave}
+                       bagChoice={<BagChoice manager={bagManager}/>}
                        canBrewAtAll={rememberedMachine !== ""}
                        canBrew={canBrewNow}
                        quickEditOpen={quickEditOpen}
@@ -1467,7 +1595,9 @@ export default function EditRecipe(
 
             </YStack>
 
-            <QuickEditLayer open={quickEditOpen}
+            <BagManagementSheets manager={bagManager} recipe={recipe}/>
+
+            <QuickEditLayer open={quickEditOpen && !bagManager.covered}
                             recipe={recipe}
                             adjustments={quickEditAdjustments}
                             accent={accent}
@@ -1482,10 +1612,7 @@ export default function EditRecipe(
                                  showHints={showHint} onShowHintsChange={setShowHint}
                                  onShare={onSharePress}
                                  onDuplicate={duplicateRecipe}
-                                 onEasyMode={rememberedMachine !== "" ? async () => {
-                                     await flushDrafts();
-                                     openEasyModeRecipe(recipe, rememberedMachine);
-                                 } : undefined}
+                                 onEasyMode={rememberedMachine !== "" ? () => void openInEasyMode() : undefined}
                                  onRefreshName={async () => {
                                      // Refresh fetches against the recipe ID, so
                                      // a just-typed ID has to be committed first
@@ -1508,15 +1635,36 @@ export default function EditRecipe(
                               profile={beanProfile}
                               accent={accent}/>
 
-            {/* The recipe's own name, not its displayName(): a recipe following
-                its pod has an empty name and a borrowed title, and seeding the
-                field with the borrowed one would turn the next save into a
-                rename nobody asked for. Committed through the same dispatch the
-                Name row uses, so a rename from the header and a rename from
-                ABOUT are one code path. */}
+            {/* The recipe's own name and, apart from it, the pod name it
+                borrows while that is empty. The sheet opens on whichever is on
+                screen and hands the pod name back as an empty name when it is
+                saved unchanged, so looking at the name never stops a recipe
+                following its pod. Only the pod name is offered: a recipe
+                titled by its Recipe ID or a placeholder opens empty, as it
+                always did. Committed through the same dispatch the Name row
+                uses, so a rename from the header and a rename from ABOUT are
+                one code path. */}
             <RenameSheet open={renameOpen} onOpenChange={setRenameOpen}
                          name={recipe.name}
+                         borrowedName={recipe.xbloomName}
                          onRename={(next) => dispatch(RECIPE_LABELS.TITLE, next)}/>
+
+            <MachinePickerSheet open={machinePicker.open}
+                                onOpenChange={machinePicker.setOpen}
+                                machines={machinePicker.machines}
+                                activeId={machinePicker.activeId}
+                                connected={machinePicker.connected}
+                                survey={machinePicker.survey}
+                                onRescan={machinePicker.rescan}
+                                blocker={machinePicker.blocker}
+                                onChoose={machinePicker.choose}/>
+
+            <WriteChooserSheet open={writeChooserOpen} onOpenChange={setWriteChooserOpen}
+                               easyModeProblem={inputError ? "Finish editing the recipe first." : easyModeProblem}
+                               cardProblem={inputError ? "Finish editing the recipe first." : writeProblems.join(" ") || null}
+                               oneTapEasyMode={easyModeOneTapWrite}
+                               onEasyMode={() => void openInEasyMode(easyModeOneTapWrite)}
+                               onCard={() => void writeToCard()}/>
 
             <BypassWriteSheet open={bypassWriteOpen}
                               recipe={recipe}

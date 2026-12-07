@@ -1,12 +1,13 @@
 import React from "react";
 import {Pressable} from "react-native";
-import {Switch, Text, XStack, YStack} from "tamagui";
+import {Text, XStack, YStack} from "tamagui";
 
 import DotIcon from "@/components/DotIcon";
 import DotMatrixText from "@/components/DotMatrixText";
 import SegmentedControl from "@/components/SegmentedControl";
 import XbrwSheet from "@/components/XbrwSheet";
-import {palette} from "@/constants/colors";
+import XbrwSwitch from "@/components/XbrwSwitch";
+import {useAppearance} from "@/hooks/useAppearance";
 import {
     defaultDirection,
     directionLabels,
@@ -64,6 +65,7 @@ export default function SortSheet({
     open, onOpenChange, sort, direction, favouritesFirst,
     onSortChange, onFavouritesFirstChange
 }: Props) {
+    const {palette} = useAppearance();
     // The two direction words belong to the chosen axis, not to a fixed
     // ascending or descending, so the pair relabels itself when the axis
     // changes. Read from the vocabulary rather than restated so the words
@@ -115,7 +117,7 @@ export default function SortSheet({
 
                 <YStack gap="$2">
                     <DotMatrixText fontSize={10} weight="bold" letterSpacing={2}
-                                   color={palette.muted}>
+                                   color={palette.dim}>
                         DIRECTION
                     </DotMatrixText>
                     <SegmentedControl value={direction} options={directionOptions}
@@ -136,13 +138,9 @@ export default function SortSheet({
                             Keep starred recipes at the top, in the same order
                         </Text>
                     </YStack>
-                    <Switch accessibilityLabel="Starred first" accessibilityRole="switch"
-                            accessibilityState={{checked: favouritesFirst}}
-                            checked={favouritesFirst}
-                            onCheckedChange={onFavouritesFirstChange} size="$3"
-                            backgroundColor={favouritesFirst ? palette.success : palette.control}>
-                        <Switch.Thumb backgroundColor={palette.text}/>
-                    </Switch>
+                    <XbrwSwitch accessibilityLabel="Starred first"
+                                checked={favouritesFirst}
+                                onCheckedChange={onFavouritesFirstChange}/>
                 </XStack>
             </YStack>
         </XbrwSheet>

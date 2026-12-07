@@ -2,7 +2,7 @@ import React, {useId} from "react";
 import Svg, {Circle, ClipPath, Defs, Path, Pattern, Rect} from "react-native-svg";
 
 import type Pour from "@/library/Pour";
-import {onAccent} from "@/constants/colors";
+import {useAppearance} from "@/hooks/useAppearance";
 
 function round(value: number): number {
     return Math.round(value * 10) / 10;
@@ -53,6 +53,41 @@ export function buildProfilePath(pours: Pour[], width: number, height: number): 
     return "M" + points.map(([x, y]) => `${round(x)} ${round(y)}`).join(" L");
 }
 
+/**
+ * How high `buildProfilePath`'s line stands at `x`, measured up from its
+ * baseline, in the same units as `width` and `height`.
+ *
+ * The line only ever climbs, so this is also the highest it gets anywhere left
+ * of `x`. The recipe header uses it to keep a long name clear of the watermark
+ * without reserving the watermark's full height under a line that only runs
+ * over its low end.
+ */
+export function profileHeightAt(pours: Pour[], width: number, height: number, x: number): number {
+    if (pours.length === 0 || x <= 0) {
+        return 0;
+    }
+    const volumeOf = (pour: Pour) => Math.max(pour.volume, 0);
+    const total = pours.reduce((sum, pour) => sum + volumeOf(pour), 0);
+    if (total <= 0) {
+        return 0;
+    }
+    let before = 0;
+    for (let i = 0; i < pours.length; i++) {
+        const after = before + volumeOf(pours[i]) / total;
+        const riseStart = (i / pours.length) * width;
+        const riseEnd = ((i + 0.62) / pours.length) * width;
+        if (x < riseEnd) {
+            return (before + (after - before) * Math.max(0, x - riseStart) / (riseEnd - riseStart))
+                * height;
+        }
+        if (x <= ((i + 1) / pours.length) * width) {
+            return after * height;
+        }
+        before = after;
+    }
+    return height;
+}
+
 type Props = {
     pours: Pour[];
     width: number;
@@ -98,13 +133,18 @@ export default function PourProfile({
     pours,
     width,
     height,
-    stroke = onAccent.profileStroke,
-    fill = onAccent.profileFill,
-    dot = onAccent.profileDot,
+    stroke: suppliedStroke,
+    fill: suppliedFill,
+    dot: suppliedDot,
     dotted = false,
     strokeWidth = PROFILE_STROKE_WIDTH,
     testID
 }: Props) {
+    const {palette, onFill} = useAppearance();
+    const foreground = onFill(palette.text);
+    const stroke = suppliedStroke ?? foreground.profileStroke;
+    const fill = suppliedFill ?? foreground.profileFill;
+    const dot = suppliedDot ?? foreground.profileDot;
     // SVG ids are resolved document-wide, so a fixed one would leave every card
     // in a list pointing at whichever profile mounted last. The punctuation React
     // puts in its ids is not valid in an id used from a url() reference.
@@ -134,7 +174,7 @@ export default function PourProfile({
             <Svg testID={testID} width={width + strokeWidth} height={height + strokeWidth}
                  viewBox={viewBox}>
                 <Path testID="profile-wash" d={area} fill={fill}/>
-                <Path d={path} fill="none" stroke={stroke} strokeWidth={strokeWidth}
+                <Path testID="profile-line" d={path} fill="none" stroke={stroke} strokeWidth={strokeWidth}
                       strokeLinejoin="round"/>
             </Svg>
         );

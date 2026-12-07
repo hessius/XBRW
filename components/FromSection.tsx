@@ -1,3 +1,4 @@
+import {useAppearance} from "@/hooks/useAppearance";
 import React, {useState} from "react";
 import {Image, Pressable} from "react-native";
 import {Text, View, XStack} from "tamagui";
@@ -5,7 +6,7 @@ import {Text, View, XStack} from "tamagui";
 import DeckSection from "@/components/DeckSection";
 import DotIcon from "@/components/DotIcon";
 import {openLink} from "@/components/openLink";
-import {palette} from "@/constants/colors";
+
 import Recipe from "@/library/Recipe";
 
 /** The mark's diameter, from the design: a small promise, not a hero image. */
@@ -25,6 +26,13 @@ function pageLabel(recipe: Recipe): string {
         : "View the recipe page";
 }
 
+/** A display heuristic for imported coffee, not verified recipe provenance. */
+export function roasterOf(recipe: Recipe): string | undefined {
+    if (recipe.source !== "import" && recipe.source !== "brewmind") return undefined;
+    const roaster = recipe.coffee?.roaster?.trim() ?? "";
+    return roaster === "" ? undefined : roaster;
+}
+
 /**
  * Where a recipe arrived from, when it arrived from somewhere.
  *
@@ -32,14 +40,16 @@ function pageLabel(recipe: Recipe): string {
  * that it was made by one: `sharedBy` is whatever the person sharing it had
  * typed into xBloom, and the app has no way to know whether it is true.
  *
- * Three cases, and only two of them draw. A share link names its sharer. A
+ * Imported coffee naming a roaster presents that roaster instead of the
+ * sharer; the original sharer metadata stays on the recipe. Otherwise a share
+ * link names its sharer. A
  * recipe with a pod ID and no sharer came from xBloom with nobody attached, so
  * it says so. A recipe the user built here came from nowhere, and the section
  * is absent rather than present and empty: it used to answer "nobody shared
  * this one with you", which is a row spent telling someone something they
  * already knew about a recipe they had just written.
  *
- * The picture is behind a setting, off by default, and anything that will not
+ * The picture is behind a setting, on by default, and anything that will not
  * load falls back to the accent mark without a word. A missing image is not an
  * error, and it is never a broken-image box.
  */
@@ -50,15 +60,22 @@ export default function FromSection({recipe, accent, showAvatar}: {
     /** `showRecipeAvatars`. Off, the accent mark is all that is ever drawn. */
     showAvatar: boolean;
 }) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
     const [failed, setFailed] = useState(false);
 
     const sharedBy = recipe.sharedBy?.trim() ?? "";
     const fromXbloom = recipe.xid.trim().length > 0;
-    const avatar = recipe.sharedByAvatar ?? "";
+    const roaster = roasterOf(recipe);
+    const avatar = roaster !== undefined
+        ? recipe.coffee?.imageUrl ?? ""
+        : recipe.sharedByAvatar ?? "";
     const drawAvatar = showAvatar && avatar.length > 0 && !failed;
     const recipeUrl = recipe.recipeUrl ?? "";
 
-    if (sharedBy.length === 0 && !fromXbloom && recipeUrl.length === 0) return null;
+    if (sharedBy.length === 0 && !fromXbloom && recipeUrl.length === 0 && roaster === undefined) {
+        return null;
+    }
 
     return (
         <DeckSection title="FROM" testID="about-from">
@@ -75,15 +92,21 @@ export default function FromSection({recipe, accent, showAvatar}: {
                     <View testID="from-mark"
                           width={MARK_SIZE} height={MARK_SIZE}
                           borderRadius={MARK_SIZE / 2}
-                          backgroundColor={accent}/>
+                          backgroundColor={appearance.recipe(accent).fill}/>
                 )}
 
-                <Text flex={1} fontSize={sharedBy.length > 0 ? 16 : 13}
-                      color={sharedBy.length > 0 ? palette.text : palette.dim}>
-                    {sharedBy.length > 0
-                        ? `Arrived from ${sharedBy}`
-                        : "An xBloom recipe. Nobody is named as the sharer."}
-                </Text>
+                {roaster !== undefined ? (
+                    <Text testID="from-roaster" flex={1} fontSize={16} color={palette.text}>
+                        {`From ${roaster}`}
+                    </Text>
+                ) : (
+                    <Text flex={1} fontSize={sharedBy.length > 0 ? 16 : 13}
+                          color={sharedBy.length > 0 ? palette.text : palette.dim}>
+                        {sharedBy.length > 0
+                            ? `Arrived from ${sharedBy}`
+                            : "An xBloom recipe. Nobody is named as the sharer."}
+                    </Text>
+                )}
             </XStack>
 
             {recipeUrl.length > 0 ? (
@@ -98,7 +121,7 @@ export default function FromSection({recipe, accent, showAvatar}: {
                     <XStack alignItems="center" justifyContent="space-between"
                             gap="$3" minHeight={44} marginTop="$3"
                             paddingVertical="$2" paddingHorizontal="$3"
-                            borderWidth={1} borderColor={accent}
+                            borderWidth={1} borderColor={appearance.recipe(accent).ink}
                             borderRadius="$5">
                         <Text flex={1} fontSize={14} fontWeight="600"
                               color={palette.text}>
@@ -106,7 +129,7 @@ export default function FromSection({recipe, accent, showAvatar}: {
                         </Text>
                         {/* Decorative: the row is already one labelled link. */}
                         <XStack style={{transform: [{rotate: "180deg"}]}}>
-                            <DotIcon name="back" size={12} color={accent}/>
+                            <DotIcon name="back" size={12} color={appearance.recipe(accent).ink}/>
                         </XStack>
                     </XStack>
                 </Pressable>

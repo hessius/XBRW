@@ -21,13 +21,11 @@ task/PR process. Do not recreate the old integration branch or rewind main.
 
 Version 2.1.0 shipped on 2026-10-19 from
 `a121929e0d770d39db07168b482e2e3cd7c1102a`, tagged `v2.1.0`.
-PR #248 reconciled that exact source into develop before promotion to main,
-preserving main's existing linking documentation and the candidate's
-platform-separated CI. The
-[release record](https://github.com/hessius/XBRW/releases/tag/v2.1.0)
+PR #248 reconciled that source into develop; PR #250 promoted it to main.
+The [release record](https://github.com/hessius/XBRW/releases/tag/v2.1.0)
 identifies the shipped Android artifact and maintainer sign-off.
 Historical open-gate notes in the [2.1.0 ledger](release-2.1.0-changes.md)
-describe their recorded checkpoints, not new verification by this reconciliation.
+describe their recorded checkpoints, not new verification by reconciliation.
 Future physical/native/external release gates remain mandatory.
 
 Keep the GitHub default branch `main`. Users requesting a PR must name its base;

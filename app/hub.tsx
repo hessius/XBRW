@@ -1,7 +1,7 @@
+import {useAppearance} from "@/hooks/useAppearance";
 import React, {useEffect, useState} from "react";
 import {Pressable, ScrollView} from "react-native";
 import {FlatList} from "react-native-gesture-handler";
-import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {Button, Text, XStack, YStack} from "tamagui";
 
 import HubFilterSheet from "@/components/HubFilterSheet";
@@ -14,8 +14,9 @@ import DotIcon from "@/components/DotIcon";
 import DotMatrixText from "@/components/DotMatrixText";
 import XbrwSheet from "@/components/XbrwSheet";
 import {notify} from "@/components/XbrwToast";
-import {onAccent, palette} from "@/constants/colors";
+
 import router from "@/hooks/steadyRouter";
+import {useBottomInset} from "@/hooks/useBottomInset";
 import {useHubBrowse} from "@/hooks/useHubBrowse";
 import {useHubSave} from "@/hooks/useHubSave";
 import {loadHubCriteria, roastLabel} from "@/library/hub/hubCriteria";
@@ -23,6 +24,7 @@ import {HUB_SORTS, type HubFacet, type HubSort} from "@/library/hub/hubQuery";
 import type {HubCriteria} from "@/library/hub/hubApi";
 import type {HubRecipe} from "@/library/hub/hubRow";
 import {UNCLIPPED_LIST} from "@/constants/lists";
+import {STABLE_HOST} from "@/constants/views";
 
 const FACETS: readonly HubFacet[] = ["origins", "processes", "varietals", "flavours"];
 
@@ -125,6 +127,8 @@ function HubRail({
     onFacetOpen: (facet: HubFacet) => void;
     onRoastOpen: () => void;
 }) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
     const search = browse.search;
     const state = searchState(search.text);
     const roastsActive = browse.query.roasts.length > 0;
@@ -203,6 +207,8 @@ function SortRow({
     selected: boolean;
     onPress: () => void;
 }) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
     return (
         <Pressable accessibilityRole="radio"
                    accessibilityLabel={HUB_SORTS[sort].label}
@@ -261,6 +267,8 @@ function HubStatus({
     action?: string;
     onAction?: () => void;
 }) {
+    const appearance = useAppearance();
+    const {palette, primary} = appearance;
     return (
         <YStack flex={1} alignItems="center" justifyContent="center"
                 gap="$4" paddingHorizontal="$6" paddingVertical="$8">
@@ -276,8 +284,8 @@ function HubStatus({
             {action !== undefined && onAction !== undefined && (
                 <Button accessibilityRole="button"
                         accessibilityLabel={action}
-                        backgroundColor={palette.text}
-                        color={onAccent.text}
+                        backgroundColor={primary.fill}
+                        color={primary.ink}
                         borderRadius="$4"
                         onPress={onAction}>
                     {action}
@@ -300,6 +308,8 @@ function HubFooter({
     totalPage: number;
     onRetry: () => void;
 }) {
+    const appearance = useAppearance();
+    const {palette, primary} = appearance;
     if (arriving) {
         const progress = totalPage > 0 && page > 0 ? `Page ${page} of ${totalPage}.` : "";
         return (
@@ -326,8 +336,8 @@ function HubFooter({
                 <Button accessibilityRole="button"
                         accessibilityLabel="Try again"
                         size="$3"
-                        backgroundColor={palette.text}
-                        color={onAccent.text}
+                        backgroundColor={primary.fill}
+                        color={primary.ink}
                         onPress={onRetry}>
                     Try again
                 </Button>
@@ -339,7 +349,9 @@ function HubFooter({
 }
 
 export default function HubScreen() {
-    const insets = useSafeAreaInsets();
+    const appearance = useAppearance();
+    const {palette} = appearance;
+    const bottomInset = useBottomInset();
     const browse = useHubBrowse();
     const save = useHubSave();
     const [openFacet, setOpenFacet] = useState<HubFacet | null>(null);
@@ -422,7 +434,7 @@ export default function HubScreen() {
     const roastSheetSelected = criteria === null
         ? []
         : selectedRoastNames(criteria, browse.query.roasts);
-    const bottomPadding = insets.bottom + 8 + (choosing ? SAVE_BAR_SPACE : 0);
+    const bottomPadding = bottomInset + 8 + (choosing ? SAVE_BAR_SPACE : 0);
 
     let body: React.ReactNode;
     if (rows.length === 0 && browse.arriving) {
@@ -473,10 +485,10 @@ export default function HubScreen() {
 
     return (
         <>
-            <YStack flex={1} backgroundColor={palette.base}
+            <YStack {...STABLE_HOST} flex={1} backgroundColor={palette.base}
                     accessibilityElementsHidden={screenCovered}
                     importantForAccessibility={screenCovered ? "no-hide-descendants" : "auto"}>
-                <ScreenHeader title="CATALOGUE" count={rows.length}
+                <ScreenHeader title="XBLOOM CATALOGUE" count={rows.length}
                               onBack={() => router.back()}/>
                 <HubRail
                     browse={browse}
@@ -495,7 +507,7 @@ export default function HubScreen() {
                     count={chosen.size}
                     saving={save.saving}
                     progress={save.progress}
-                    paddingBottom={insets.bottom}
+                    paddingBottom={bottomInset}
                     onCancel={closeChoosing}
                     onSave={saveChosen}/>
             )}

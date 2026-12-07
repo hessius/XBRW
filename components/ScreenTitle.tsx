@@ -1,3 +1,4 @@
+import {useAppearance} from "@/hooks/useAppearance";
 import React from "react";
 import Animated, {
     useAnimatedStyle,
@@ -7,7 +8,7 @@ import Animated, {
 import {XStack} from "tamagui";
 
 import DotMatrixText from "@/components/DotMatrixText";
-import {palette} from "@/constants/colors";
+
 import {DURATION, EASING, useReducedMotion} from "@/constants/motion";
 
 /** The size a screen title uses when the header is at rest. */
@@ -31,7 +32,7 @@ type Props = {
     /** Prose, so this is Inter — never rendered in Doto. */
     title: string;
     /** Rendered as a small superscript. Hidden when absent or zero. */
-    count?: number;
+    count?: number | string;
     fontSize?: number;
     /**
      * Announces the title as a heading.
@@ -43,6 +44,13 @@ type Props = {
      * the count is a separate fact a reader may want on its own.
      */
     heading?: boolean;
+    /**
+     * How many lines the title may wrap to before it is cut short. One by
+     * default, which suits every fixed screen name. A screen titled with a
+     * recipe's name asks for more, because that name is somebody's prose and
+     * can run to most of a hundred characters.
+     */
+    lines?: number;
 };
 
 /**
@@ -57,8 +65,11 @@ type Props = {
  * the title would go straight through it.
  */
 export default function ScreenTitle({title, count, fontSize = TITLE_FONT_SIZE,
-                                     heading = false}: Props) {
-    const showCount = typeof count === "number" && count > 0;
+                                     heading = false, lines = 1}: Props) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
+    const showCount = typeof count === "string" ? count.length > 0
+        : typeof count === "number" && count > 0;
     const reduced = useReducedMotion();
 
     const size = useSharedValue(fontSize);
@@ -81,14 +92,15 @@ export default function ScreenTitle({title, count, fontSize = TITLE_FONT_SIZE,
             {/* Without flexShrink a long title keeps its full measured width
                 and pushes the count off the edge of the screen. */}
             <Animated.Text
-                numberOfLines={1}
+                testID="screen-title-text"
+                numberOfLines={lines}
                 style={[
                     {fontWeight: "700", color: palette.text, flexShrink: 1},
                     titleStyle
                 ]}>
                 {title}
             </Animated.Text>
-            {showCount && (
+            {showCount && count !== undefined && (
                 <Animated.View testID="screen-title-count-lift" style={countStyle}>
                     <DotMatrixText testID="screen-title-count" fontSize={11}
                                    weight="bold" color={palette.dim}>

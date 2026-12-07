@@ -4,6 +4,9 @@ import type {SortAxis, SortDirection} from './librarySort';
 import type {LibraryView} from './libraryView';
 import type {MachineModel} from './machine/machineModel';
 import type {HistorySort, HistorySortDirection} from './brew/historyQuery';
+import type {ThemeId, RecipeColourMode} from './appearance';
+import type {BagTrackerSetting} from './coffeeBag';
+import {ControlOperationError} from './machine/errors';
 
 /**
  * Every setting, with its default.
@@ -14,6 +17,10 @@ import type {HistorySort, HistorySortDirection} from './brew/historyQuery';
  */
 
 export const DEFAULTS = {
+    appearanceTheme: "original" as ThemeId,
+    recipeColourMode: "original" as RecipeColourMode,
+    /** Opt-in solid lettering for filled buttons and selected controls. */
+    solidControlLabels: false,
     /**
      * The `TEA` marker is always shown; `COFFEE` is redundant in a mostly-coffee
      * library, so it can be turned off.
@@ -26,15 +33,11 @@ export const DEFAULTS = {
      * is a matter of taste, so the quieter one is what arrives unasked for.
      */
     dotMatrixProfile: false,
-    /**
-     * Draw the picture a recipe arrived with, where there is one.
-     *
-     * Off by default, because this is here to find out whether a face or a pod
-     * photo helps at all. A 40 pt mark is a far smaller promise than the recipe
-     * images the roadmap deferred, and anything that will not load falls back
-     * to the accent mark without saying a word about it.
-     */
-    showRecipeAvatars: false,
+    /** Coffee, pod and author pictures in ABOUT only; retain the legacy key. */
+    showRecipeAvatars: true,
+    showRecipeCardPhotos: false,
+    showRecipeCardDetails: false,
+    showShelfPhotoPreviews: true,
     /**
      * Draw the one-line hint under every label on the BREW deck.
      *
@@ -79,6 +82,22 @@ export const DEFAULTS = {
      * dead button on every recipe would be worse than no button.
      */
     machineDeviceId: "",
+    /** A possible motor/water start on this phone; never portable or cleared by unpairing. */
+    machineControlRecovery: "",
+    /**
+     * Every machine the user has saved, in the order the app reaches for them.
+     *
+     * A JSON array of `SavedMachine` (`library/machine/savedMachines.ts`),
+     * stored as a string for the reason `hiddenShelves` is: this table holds
+     * strings, and `get` can only type-check primitives.
+     *
+     * Empty by default and empty on upgrade. The active machine is still
+     * `machineDeviceId` and the three keys after it, and the list is read
+     * through `resolveSavedMachines`, which lays those keys over it. Somebody
+     * upgrading with a paired machine therefore sees a list of one, their
+     * machine as the default, without anything being written.
+     */
+    savedMachines: "",
     /**
      * Which xBloom this phone is driving.
      *
@@ -266,17 +285,15 @@ export const DEFAULTS = {
     /**
      * Offer to send a finished brew to Beanconqueror.
      *
-     * Off until the reader is in Beanconqueror's own release. Before then the
-     * link opens their app only for it to say it does not recognise the URL,
-     * which reads as our bug in their app, so the action stays out of the way
-     * of anyone not deliberately testing it.
-     *
-     * A setting rather than the build-time constant this replaces, because
-     * that constant meant a tester needed a build of their own. Reached
-     * through LABS, so the switch is no easier to find by accident than the
-     * feature deserves, and it survives a relaunch like any other preference.
+     * Enabled by default as the integration is live.
      */
-    beanconquerorHandoff: false,
+    beanconquerorHandoff: true,
+    /** Device-local experiment: only the editor's WRITE flow may place and write. */
+    easyModeOneTapWrite: false,
+    /** Device-local opt-in; inventory survives when this is off. */
+    bagExperimentEnabled: false,
+    bagTracker: "auto" as BagTrackerSetting,
+    readyToBrewDismissedOn: "",
     /**
      * Whether the LABS section is visible in settings.
      *
@@ -327,6 +344,16 @@ export const DEFAULTS = {
      * tag starts as a tag and one tap promotes the ones that were not.
      */
     myShelves: "",
+    /** Feed keys the user has declined; carried in backups with their choices. */
+    roasterFeedOptOut: "",
+    /** Validated subscription records; carried in backups. */
+    roasterSubscriptions: "",
+    /** Cached feed bodies, refetched after restore rather than backed up. */
+    roasterCatalogue: "",
+    /** Alert bookkeeping for the cached feeds, also excluded from backups. */
+    roasterAlerts: "",
+    /** Imported brewing-content fingerprints, backed up with their recipes. */
+    importFingerprints: "",
     /**
      * Draw an auto shelf's tile the other way round: the accent fills the card
      * and the glyph's square takes the quiet background.
@@ -368,6 +395,14 @@ export type SettingKey = keyof typeof DEFAULTS;
  * machine that, as far as it is concerned, does not exist -- and it would have
  * displaced whatever pairing that phone had made for itself.
  *
+ * `savedMachines` is held out for the same reason: it is a list of those
+ * identifiers. The names the user gave them go with it, which is the price of
+ * not restoring a list of machines the new phone cannot reach.
+ *
+ * `machineControlRecovery` reserves a possible motor/water start on this
+ * phone. A backup must neither clear that uncertainty nor import another
+ * phone's peripheral identity as a new control reservation.
+ *
  * `labsUnlocked` is held out for a different reason: a backup file is not
  * private. It goes to the share sheet, and the whole point of the seven taps
  * is that an unfinished feature is off for everybody who has not deliberately
@@ -390,15 +425,18 @@ export type SettingKey = keyof typeof DEFAULTS;
  * in a backup or on this list, never quietly missing from both.
  */
 export type BackupExcluded =
-    "machineDeviceId" | "lastCardRead" | "labsUnlocked" | "beanconquerorHandoff" |
+    "machineControlRecovery" | "machineDeviceId" | "savedMachines" | "lastCardRead" | "labsUnlocked" | "beanconquerorHandoff" | "easyModeOneTapWrite" |
+    "bagExperimentEnabled" | "bagTracker" | "readyToBrewDismissedOn" |
     "machineModelString" | "machineName" | "ratingPromptDismissed" |
     "drawerHintLastShownAt" | "drawerHintShownCount" | "drawerHintManualOpens" |
-    "drawerHintSignature" | "drawerHintLastSeenAt";
+    "drawerHintSignature" | "drawerHintLastSeenAt" | "roasterCatalogue" | "roasterAlerts";
 export const NOT_IN_BACKUP: readonly SettingKey[] = [
-    "machineDeviceId", "lastCardRead", "labsUnlocked", "beanconquerorHandoff",
+    "machineControlRecovery",
+    "machineDeviceId", "savedMachines", "lastCardRead", "labsUnlocked", "beanconquerorHandoff", "easyModeOneTapWrite",
+    "bagExperimentEnabled", "bagTracker", "readyToBrewDismissedOn",
     "machineModelString", "machineName", "ratingPromptDismissed",
     "drawerHintLastShownAt", "drawerHintShownCount", "drawerHintManualOpens",
-    "drawerHintSignature", "drawerHintLastSeenAt"
+    "drawerHintSignature", "drawerHintLastSeenAt", "roasterCatalogue", "roasterAlerts"
 ];
 
 /**
@@ -458,6 +496,9 @@ export class Settings {
 
     constructor(storage: SettingsStorage = new SqliteSettingsStorage()) {
         this.storage = storage;
+        if (storage.read("showShelfPhotoPreviews") === null) {
+            this.set("showShelfPhotoPreviews", this.get("showRecipeAvatars"));
+        }
     }
 
     /**
@@ -500,10 +541,14 @@ export class Settings {
             // is an object or array needs a real shape check here rather than
             // this one.
             if (typeof parsed !== typeof DEFAULTS[key]) {
+                if (key === "machineControlRecovery") throw new Error("Invalid recovery storage.");
                 return DEFAULTS[key] as SettingValue<K>;
             }
             return parsed as SettingValue<K>;
         } catch {
+            if (key === "machineControlRecovery") {
+                throw new ControlOperationError("The machine control recovery storage is invalid. Machine use is blocked.");
+            }
             return DEFAULTS[key] as SettingValue<K>;
         }
     }

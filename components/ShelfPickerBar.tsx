@@ -1,9 +1,11 @@
+import {useAppearance} from "@/hooks/useAppearance";
 import React from "react";
 import {Pressable} from "react-native";
 import {Text, XStack, YStack} from "tamagui";
 
 import DotMatrixText from "@/components/DotMatrixText";
-import {onAccent, palette} from "@/constants/colors";
+import FillLabel from "@/components/FillLabel";
+
 
 /**
  * How tall the bar is above the safe-area inset.
@@ -39,7 +41,11 @@ export default function ShelfPickerBar({
     onDone: () => void;
     paddingBottom?: number;
 }) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
     const emptying = editing && count === 0;
+    const fill = emptying ? palette.danger : palette.text;
+    const onAccent = appearance.onFill(fill);
     // Creating a shelf with nobody on it is the one thing the bar refuses.
     // There would be nothing to name and nothing to put the name on.
     const blocked = !editing && count === 0;
@@ -87,11 +93,11 @@ export default function ShelfPickerBar({
                         // colour that says so. Nothing else in this bar is
                         // destructive, so the colour only ever appears when the
                         // button's meaning has actually changed.
-                        backgroundColor={emptying ? palette.danger : palette.text}>
-                    <DotMatrixText fontSize={12} weight="bold" letterSpacing={1.5}
-                                   color={onAccent.text}>
+                        backgroundColor={fill}>
+                    <FillLabel fontSize={12} letterSpacing={1.5}
+                               color={onAccent.text}>
                         {label}
-                    </DotMatrixText>
+                    </FillLabel>
                 </XStack>
             </XStack>
         </YStack>

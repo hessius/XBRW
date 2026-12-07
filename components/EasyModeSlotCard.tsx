@@ -1,12 +1,13 @@
 import React, {useState} from "react";
 import {View} from "react-native";
-import {Button, Switch, Text, XStack, YStack} from "tamagui";
+import {Button, Text, XStack, YStack} from "tamagui";
 import Recipe from "@/library/Recipe";
 import {resolveAccent} from "@/library/accent";
 import {SLOT_NAMES, type SlotIndex, type SlotSnapshot} from "@/library/slots/slotModel";
 import DotMatrixText from "@/components/DotMatrixText";
 import PourProfile, {PROFILE_BLEED} from "@/components/PourProfile";
-import {onAccent, palette} from "@/constants/colors";
+import XbrwSwitch from "@/components/XbrwSwitch";
+import {useAppearance} from "@/hooks/useAppearance";
 import {isTeaProbeSnapshot} from "@/library/slots/teaSlotCandidate";
 
 type Props = {
@@ -21,6 +22,7 @@ type Props = {
     onChange: () => void;
     onUpdate: () => void;
     onSetScaleEnabled?: (enabled: boolean) => boolean | void;
+    action?: {label: "ADD" | "REPLACE"; accessibilityLabel: string};
 };
 
 export function teaSlotFigures(recipe: Recipe, historicalProbe = false): string {
@@ -34,14 +36,19 @@ export function teaSlotFigures(recipe: Recipe, historicalProbe = false): string 
 
 export default function EasyModeSlotCard({
     index, snapshot, needsWrite, status, recovery, locked, updateProblem, changeRef, onChange, onUpdate,
-    onSetScaleEnabled
+    onSetScaleEnabled, action
 }: Props) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
     const [profileWidth, setProfileWidth] = useState(0);
     const name = SLOT_NAMES[index];
     const recipe = snapshot === null ? null : new Recipe(undefined, snapshot.recipeJSON);
     const probe = isTeaProbeSnapshot(snapshot);
-    const ink = recipe === null ? palette.text : onAccent.text;
-    const accent = recipe === null ? palette.text : resolveAccent(recipe);
+    const colour = recipe === null ? null : appearance.recipe(resolveAccent(recipe));
+    const ink = colour?.onAccent.text ?? palette.text;
+    const accent = colour?.fill ?? palette.raised;
+    const actionInk = colour?.keyInk.normal ?? palette.text;
+    const actionFill = colour?.onAccent.key ?? palette.base;
     const scaleEnabled = snapshot?.scaleEnabled === true;
     const scaleLocked = locked || onSetScaleEnabled === undefined;
     return (
@@ -69,7 +76,9 @@ export default function EasyModeSlotCard({
                 onLayout={event => setProfileWidth(event.nativeEvent.layout.width)}
                 style={{height: 45, marginHorizontal: -14, overflow: "hidden"}}>
                 {profileWidth > 0 && <View style={{position: "absolute", left: -PROFILE_BLEED, top: -PROFILE_BLEED}}>
-                    <PourProfile testID={`slot-${name}-profile`} pours={recipe.pours} width={profileWidth} height={45}/>
+                    <PourProfile testID={`slot-${name}-profile`} pours={recipe.pours} width={profileWidth} height={45}
+                        stroke={colour?.onAccent.profileStroke} fill={colour?.onAccent.profileFill}
+                        dot={colour?.onAccent.profileDot}/>
                 </View>}
             </View>}
             <XStack testID={`slot-${name}-footer`} alignItems="center" justifyContent="space-between"
@@ -79,32 +88,28 @@ export default function EasyModeSlotCard({
                     <DotMatrixText fontSize={11} weight="bold" color={ink}>
                         {scaleEnabled ? "SCALE ON" : "SCALE OFF"}
                     </DotMatrixText>
-                    <Switch accessibilityRole="switch" accessibilityLabel={`Scale for slot ${name}`}
+                    <XbrwSwitch accessibilityLabel={`Scale for slot ${name}`}
                         accessibilityHint="Automatically tares when this slot is started. Write to machine to apply."
-                        accessibilityState={{checked: scaleEnabled, disabled: scaleLocked}}
-                        checked={scaleEnabled} disabled={scaleLocked} size="$3"
+                        checked={scaleEnabled} disabled={scaleLocked} ground="accent" displayFill={accent}
                         // The 46 x 23pt switch needs only vertical slop; parent padding prevents clipping.
                         hitSlop={{top: 10.5, bottom: 10.5, left: 0, right: 0}}
-                        backgroundColor={scaleEnabled ? palette.base : palette.control}
-                        onCheckedChange={enabled => { if (!scaleLocked) onSetScaleEnabled?.(enabled); }}>
-                        <Switch.Thumb backgroundColor={palette.text}/>
-                    </Switch>
+                        onCheckedChange={enabled => { if (!scaleLocked) onSetScaleEnabled?.(enabled); }}/>
                 </XStack>}
                 {!locked && <Button ref={changeRef} height="auto" minHeight={44} paddingVertical="$2"
                     paddingHorizontal="$3" borderRadius={8}
-                    accessibilityLabel={`Change slot ${name} recipe`} onPress={onChange}
-                    backgroundColor={palette.base} color={accent}>
-                    <DotMatrixText fontSize={11} weight="bold" color={accent}>
-                        {snapshot === null ? "CHOOSE RECIPE" : "CHANGE"}
+                    accessibilityLabel={action?.accessibilityLabel ?? `Change slot ${name} recipe`} onPress={onChange}
+                    backgroundColor={actionFill} color={actionInk}>
+                    <DotMatrixText fontSize={11} weight="bold" color={actionInk}>
+                        {action?.label ?? (snapshot === null ? "CHOOSE RECIPE" : "CHANGE")}
                     </DotMatrixText>
                 </Button>}
             </XStack>
             {!probe && status === "edited" && <YStack gap="$2">
                 <DotMatrixText fontSize={11} weight="bold" color={ink}>RECIPE UPDATED</DotMatrixText>
-                {!locked && <Button height="auto" minHeight={44} paddingVertical="$3"
+                {!locked && action === undefined && <Button height="auto" minHeight={44} paddingVertical="$3"
                     accessibilityLabel={`Update slot ${name} from library`}
                     disabled={updateProblem !== null} onPress={onUpdate}
-                    backgroundColor={palette.base} color={accent}>USE UPDATED RECIPE</Button>}
+                    backgroundColor={actionFill} color={actionInk}>USE UPDATED RECIPE</Button>}
                 {updateProblem !== null && <Text color={ink}>{updateProblem}</Text>}
             </YStack>}
             {!probe && status === "removed" && <DotMatrixText fontSize={11} weight="bold" color={ink}>

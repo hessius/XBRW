@@ -1,19 +1,23 @@
 import React from "react";
-import {Pressable, View} from "react-native";
+import {Pressable, View, useWindowDimensions, type LayoutChangeEvent} from "react-native";
 import {XStack, YStack, Text} from "tamagui";
 
 import DigitRoll from "@/components/DigitRoll";
 import DotIcon from "@/components/DotIcon";
 import DotMatrixText, {DOTO_MAX_FONT_SCALE} from "@/components/DotMatrixText";
 import PourProfile, {PROFILE_BLEED} from "@/components/PourProfile";
+import {TILE_PHOTO_SIZE, PHOTO_GAP, metadataPhotoFits, type Rect} from "@/library/recipePictureLayout";
+import RecipePhoto from "@/components/RecipePhoto";
 import SlotMarker from "@/components/SlotMarker";
 import Recipe from "@/library/Recipe";
 import {evidenceLine, isSet, spokenEvidence} from "@/library/recipeEvidence";
 import type {RecipeEvidence} from "@/library/libraryQuery";
+import type {BagBadge} from "@/library/readyToBrew";
 import type {SlotMarkerValue} from "@/library/slots/slotModel";
 import {accentGroupFor, resolveAccent} from "@/library/accent";
 import {canWriteToCard} from "@/library/cardLimits";
-import {onAccent, palette} from "@/constants/colors";
+import {useAppearance} from "@/hooks/useAppearance";
+import {varietyProcessLine} from "@/library/coffeeDetails";
 import type {DotIconName} from "@/constants/dotIcons";
 
 const CARD_HEIGHT = 116;
@@ -29,6 +33,9 @@ const CARD_HEIGHT = 116;
 const PROFILE_OVERHANG = 2;
 const PROFILE_HEIGHT = 56;
 
+export const CARD_PHOTO_SIZE = TILE_PHOTO_SIZE;
+const BOTTOM_GAP = 16;
+
 /**
  * The smallest comfortable touch target, per the HIG. The action icons are 18px
  * and are padded out to this rather than given `hitSlop`, because hit slop on
@@ -40,6 +47,7 @@ const ACTION_ICON_SIZE = 18;
 const ACTION_PADDING = (TOUCH_TARGET - ACTION_ICON_SIZE) / 2;
 
 type StatProps = {
+    displayFill: string;
     label: string;
     value: number;
     suffix?: string;
@@ -56,7 +64,8 @@ type StatProps = {
     text?: string;
 };
 
-function Stat({label, value, suffix, text}: StatProps) {
+function Stat({label, value, suffix, text, displayFill}: StatProps) {
+    const onAccent = useAppearance().onFill(displayFill);
     return (
         <YStack gap="$0.5">
             <DotMatrixText fontSize={11} weight="bold" letterSpacing={1.2}
@@ -82,6 +91,7 @@ function Stat({label, value, suffix, text}: StatProps) {
 }
 
 type ActionProps = {
+    displayFill: string;
     label: string;
     icon: DotIconName;
     tone: string;
@@ -97,7 +107,8 @@ type ActionProps = {
  * point, indistinguishable from the card's own decoration — there was nothing
  * to suggest it could be pressed.
  */
-function Action({label, icon, tone, testID, onPress}: ActionProps) {
+function Action({label, icon, tone, testID, onPress, displayFill}: ActionProps) {
+    const onAccent = useAppearance().onFill(displayFill);
     return (
         <YStack accessible accessibilityRole="button" accessibilityLabel={label}
                 alignItems="center" justifyContent="center"
@@ -125,6 +136,9 @@ type Props = {
     showCoffeeMarker?: boolean;
     /** Fill the pour profile with a dot screen. Owned by the settings screen. */
     dottedProfile?: boolean;
+    /** Optional coffee/pod circle beside brew evidence, never at the name's expense. */
+    showPicture?: boolean;
+    showCoffeeDetails?: boolean;
     /** Called by the accessibility action that mirrors the swipe tray's BREW tile. */
     onBrew?: () => void;
     /** Called by the accessibility action that mirrors the swipe tray's TUNE tile. */
@@ -174,6 +188,7 @@ type Props = {
      * either.
      */
     evidence?: RecipeEvidence;
+    bagBadge?: BagBadge;
     slotMarker?: SlotMarkerValue;
     onEasyMode?: () => void;
 };
@@ -190,10 +205,13 @@ export default function RecipeCard({
     onPress,
     editing = false,
     evidence,
+    bagBadge,
     onDuplicate,
     onDelete,
     showCoffeeMarker = true,
     dottedProfile = false,
+    showPicture = false,
+    showCoffeeDetails = false,
     onBrew,
     onQuickEdit,
     onShare,
@@ -204,22 +222,54 @@ export default function RecipeCard({
     slotMarker,
     onEasyMode
 }: Props) {
-    const accent = resolveAccent(recipe);
+    const appearance = useAppearance();
+    const colour = appearance.recipe(resolveAccent(recipe));
+    const {fill: accent, onAccent} = colour;
     const isTea = accentGroupFor(recipe) === "tea";
     const marker = isTea ? "TEA" : "COFFEE";
     const showMarker = isTea || showCoffeeMarker;
+    const picture = showPicture ? recipe.imageURL ?? "" : "";
 
     // `accessible` groups the whole subtree into one element on iOS, so nothing
     // inside is announced on its own. Everything the card shows has to be in
     // this label or it is, to a screen reader, conveyed by the accent colour
     // alone -- which is the state the TEA/COFFEE marker exists to prevent.
     const hasNote = recipe.description.length > 0;
+    // Without a note, the second line says what the bean is ("Gesha · Washed"),
+    // so a card for a catalogue coffee is not left with a blank line.
+    const secondary = hasNote ? recipe.description
+        : showCoffeeDetails ? varietyProcessLine(recipe.coffee) : undefined;
+    const hasSecondary = secondary !== undefined;
 
-    const shownEvidence = evidenceLine(evidence);
+    const shownEvidence = [evidenceLine(evidence), bagBadge?.label].filter(Boolean).join(" · ") || null;
+    const {width, fontScale} = useWindowDimensions();
+    const signature = JSON.stringify([
+        recipe.uuid, recipe.displayName(), secondary, recipe.favourite, recipe.dosage,
+        recipe.ratio, recipe.grindSize, recipe.grinder, recipe.pours.map(pour => pour.volume),
+        isTea, showMarker, shownEvidence, slotMarker?.slots, editing,
+        !!onDuplicate, !!onDelete, picture, width, fontScale
+    ]);
+    const [regions, setRegions] = React.useState<Record<string, {key: string; rect: Rect}>>({});
+    const [failed, setFailed] = React.useState<string>();
+    const requested = picture.length > 0 && failed !== picture;
+    const surface = regions.surface?.key === signature ? regions.surface.rect : undefined;
+    const geometryKey = JSON.stringify([signature, surface?.width, surface?.height]);
+    const region = (id: string) => regions[id]?.key === geometryKey ? regions[id].rect : undefined;
+    const measure = (id: string) => !requested ? undefined : (event: LayoutChangeEvent) => {
+        const rect = event.nativeEvent.layout;
+        setRegions(was => ({...was, [id]: {key: id === "surface" ? signature : geometryKey, rect}}));
+    };
+    const bottom = region("bottom");
+    const figures = region("figures");
+    const end = region("end");
+    const metadataWidth = shownEvidence === null ? 0 : end?.width;
+    const showPhoto = requested && !editing
+        && !!bottom && !!figures
+        && metadataPhotoFits(bottom.width - figures.width - BOTTOM_GAP, metadataWidth);
 
     const summary = [
         recipe.displayName(),
-        hasNote ? recipe.description : undefined,
+        hasNote ? recipe.description : secondary?.replace(/ · /g, ", "),
         marker.toLowerCase(),
         recipe.favourite ? "starred" : undefined,
         slotMarker?.label,
@@ -233,7 +283,7 @@ export default function RecipeCard({
         // reader would otherwise have the figures conveyed by the glyphs
         // alone. Kept out of the editing case for the same reason the drawn
         // line is: it is not on screen then.
-        ...(editing ? [] : spokenEvidence(evidence))
+        ...(editing ? [] : [...spokenEvidence(evidence), bagBadge?.spoken])
     ].filter((part) => part !== undefined).join(", ");
 
     // The row actions are nested inside that same group, so VoiceOver cannot
@@ -338,7 +388,9 @@ export default function RecipeCard({
                 transform: [{scale: pressed ? 0.99 : 1}]
             })}>
             <YStack
+                key={signature}
                 testID="recipe-card-surface"
+                onLayout={requested ? measure("surface") : undefined}
                 // React Native does not promote a View to an accessibility element
                 // implicitly, and the label lives on the Pressable above; this stack
                 // is the card's paint.
@@ -361,12 +413,13 @@ export default function RecipeCard({
                           bottom:   -(PROFILE_BLEED + PROFILE_OVERHANG)
                       }}>
                     <PourProfile testID="recipe-card-profile" pours={recipe.pours}
+                                 stroke={onAccent.profileStroke} fill={onAccent.profileFill}
+                                 dot={onAccent.profileDot}
                                  width={200} height={PROFILE_HEIGHT} dotted={dottedProfile}/>
                 </View>
 
-                <XStack testID="recipe-card-title-row"
-                        justifyContent="space-between" alignItems="flex-start" gap="$2"
-                        paddingRight={0}>
+                <XStack key={`title-${geometryKey}`} testID="recipe-card-title-row"
+                        justifyContent="space-between" alignItems="flex-start" gap="$2">
                     {/* Bounded to the same scale Doto is, so the two halves of the
                         card grow together rather than the prose swamping the data.
 
@@ -380,22 +433,22 @@ export default function RecipeCard({
                         doing the note's job. */}
                     <YStack testID="recipe-card-prose" flex={1} gap="$1">
                         <Text fontSize={17} fontWeight="700"
-                              numberOfLines={hasNote ? 1 : 2}
+                              numberOfLines={hasSecondary ? 1 : 2}
                               maxFontSizeMultiplier={DOTO_MAX_FONT_SCALE}
                               color={recipe.hasName() ? onAccent.text : onAccent.label}>
                             {recipe.displayName()}
                         </Text>
-                        {hasNote && (
+                        {hasSecondary && (
                             // Out of the accessibility tree: it is already in
                             // the card's own label above, which is the single
                             // announced element here.
-                            <Text testID="recipe-card-note"
+                            <Text testID={hasNote ? "recipe-card-note" : "recipe-card-bean"}
                                   accessibilityElementsHidden
                                   importantForAccessibility="no-hide-descendants"
                                   fontSize={13} numberOfLines={1}
                                   maxFontSizeMultiplier={DOTO_MAX_FONT_SCALE}
                                   color={onAccent.label}>
-                                {recipe.description}
+                                {secondary}
                             </Text>
                         )}
                     </YStack>
@@ -407,7 +460,7 @@ export default function RecipeCard({
                             Hidden from accessibility on purpose: the word is
                             already in the card's own label above, and announcing
                             it twice is worse than not at all. */}
-                        <SlotMarker marker={slotMarker}/>
+                        <SlotMarker marker={slotMarker} color={onAccent.marker}/>
                         {recipe.favourite && (
                             <DotIcon testID="recipe-card-favourite" name="favourite"
                                      size={12} color={onAccent.marker}/>
@@ -421,49 +474,59 @@ export default function RecipeCard({
                     </XStack>
                 </XStack>
 
-                <XStack justifyContent="space-between" alignItems="flex-end" gap="$4">
-                    <XStack gap="$5" alignItems="flex-end">
-                        <Stat label="DOSE" value={recipe.dosage} suffix="g"/>
-                        <Stat label="RATIO" value={recipe.ratio}
+                <XStack key={`bottom-${geometryKey}`} testID="recipe-card-bottom-row" onLayout={measure("bottom")}
+                        justifyContent="space-between" alignItems="flex-end" gap={BOTTOM_GAP}
+                        flexWrap="wrap" rowGap={6}>
+                    <XStack testID="recipe-card-figures" onLayout={measure("figures")} gap="$5" alignItems="flex-end">
+                        <Stat displayFill={accent} label="DOSE" value={recipe.dosage} suffix="g"/>
+                        <Stat displayFill={accent} label="RATIO" value={recipe.ratio}
                               text={isSet(recipe.ratio) && !Number.isInteger(recipe.ratio)
                                   ? String(recipe.ratio) : undefined}/>
-                        {!isTea && <Stat label="GRIND" value={recipe.grindSize}
+                        {!isTea && <Stat displayFill={accent} label="GRIND" value={recipe.grindSize}
                                          text={recipe.grinder ? undefined : "OFF"}/>}
                     </XStack>
 
                     {/* Editing takes this end back for the actions. The two
                         cannot share it, and a destructive control has the
                         stronger claim on a row the user opened to manage. */}
-                    {!editing && shownEvidence !== null && (
-                        // The star is drawn rather than typed: the line is set
-                        // in Doto, which has no glyph for one, and the app's
-                        // star is a dot icon everywhere else it appears.
-                        <XStack testID="recipe-card-evidence"
-                                alignItems="center" gap={3}>
-                            {(evidence?.avgRating ?? 0) > 0 && (
-                                <DotIcon name="favourite" size={9}
-                                         testID="recipe-card-evidence-star"
-                                         color={onAccent.label}/>
-                            )}
-                            <DotMatrixText fontSize={11} weight="bold"
-                                           letterSpacing={1.2}
-                                           color={onAccent.label}>
-                                {shownEvidence}
-                            </DotMatrixText>
-                        </XStack>
-                    )}
+                    {!editing && <XStack testID="recipe-card-metadata" alignItems="center"
+                        gap={PHOTO_GAP} flexShrink={1} maxWidth="100%" marginLeft="auto">
+                        {shownEvidence !== null && (
+                            // Doto has no star glyph; use the app's dot icon.
+                            <XStack testID="recipe-card-evidence"
+                                    onLayout={measure("end")}
+                                    alignItems="center" gap={3} flexShrink={1}
+                                    backgroundColor={accent} borderRadius={12}
+                                    paddingHorizontal={6} paddingVertical={3}>
+                                {(evidence?.avgRating ?? 0) > 0 && (
+                                    <DotIcon name="favourite" size={9}
+                                             testID="recipe-card-evidence-star"
+                                             color={onAccent.label}/>
+                                )}
+                                <DotMatrixText fontSize={11} weight="bold"
+                                               letterSpacing={1.2}
+                                               style={{flexShrink: 1}}
+                                               color={onAccent.label}>
+                                    {shownEvidence}
+                                </DotMatrixText>
+                            </XStack>
+                        )}
+                        {showPhoto && <RecipePhoto testID="recipe-card-photo" uri={picture}
+                            size={CARD_PHOTO_SIZE} radius={CARD_PHOTO_SIZE / 2} backing={accent}
+                            onError={() => setFailed(picture)}/>}
+                    </XStack>}
 
                     {editing && (
-                        <XStack gap="$1">
+                        <XStack testID="recipe-card-actions" gap="$1" onLayout={measure("end")}>
                             {onDuplicate !== undefined && (
-                                <Action label="Duplicate recipe" icon="duplicate"
-                                        tone={palette.success}
+                                <Action displayFill={accent} label="Duplicate recipe" icon="duplicate"
+                                        tone={colour.keyInk.success}
                                         testID="recipe-card-duplicate"
                                         onPress={onDuplicate}/>
                             )}
                             {onDelete !== undefined && (
-                                <Action label="Delete recipe" icon="delete"
-                                        tone={palette.danger}
+                                <Action displayFill={accent} label="Delete recipe" icon="delete"
+                                        tone={colour.keyInk.danger}
                                         testID="recipe-card-delete" onPress={onDelete}/>
                             )}
                         </XStack>

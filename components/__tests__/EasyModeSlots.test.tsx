@@ -1,7 +1,7 @@
 import React from "react";
 import {act, fireEvent, screen, waitFor, within} from "@testing-library/react-native";
-import {AccessibilityInfo, Dimensions, StyleSheet} from "react-native";
-import {renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
+import {AccessibilityInfo, Dimensions, processColor, StyleSheet} from "react-native";
+import {renderWithProviders, Providers, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
 import EasyModeSlots from "@/components/EasyModeSlots";
 import EasyModeSlotCard from "@/components/EasyModeSlotCard";
 import {emptySlotRecord, prepareSet, snapshotRecipe} from "@/library/slots/slotModel";
@@ -12,12 +12,16 @@ import Pour from "@/library/Pour";
 import {createTestDatabase} from "@/test-utils/sqlite";
 import {SlotDatabase} from "@/library/slots/SlotDatabase";
 import {useEasyModeSlots} from "@/hooks/useEasyModeSlots";
-import {onAccent, palette} from "@/constants/colors";
+import {palette, resolveAppearance} from "@/constants/colors";
+import {DEFAULT_APPEARANCE, THEME_IDS} from "@/library/appearance";
 import {resolveAccent} from "@/library/accent";
 import * as motion from "@/constants/motion";
 import {restoreTeaSlotOriginal, writeTeaSlotProbe} from "@/library/slots/teaSlotProbe";
-import {PROFILE_BLEED} from "@/components/PourProfile";
+import {buildProfilePath, PROFILE_BLEED} from "@/components/PourProfile";
 import {DOTO_FAMILIES} from "@/components/DotMatrixText";
+import {subscribedCatalogues} from "@/library/roasterSearch";
+import {subscribe} from "@/library/roasterSync";
+import {FEED_URL, feedBody, memorySettings} from "@/test-utils/roasterFeed";
 
 const recipes = [coffee("Morning"), coffee("Evening")];
 const native = jest.requireActual<typeof import("react-native")>("react-native");
@@ -25,6 +29,49 @@ const props = () => ({
     record: emptySlotRecord(), recipes, deviceId: "one", connected: true,
     available: false, running: false, error: null,
     onAssign: jest.fn(), onWrite: jest.fn(), onRecover: jest.fn(), onCancel: jest.fn()
+});
+
+it.each(THEME_IDS)("keeps disabled write styling while theming enabled write in %s", async theme => {
+    const choice = {theme, recipeColours: "themed" as const};
+    const appearance = resolveAppearance(choice);
+    const options = props();
+    options.record.drafts = [
+        snapshotRecipe(recipes[0]), snapshotRecipe(recipes[0]), snapshotRecipe(recipes[0])
+    ];
+    const tree = (available: boolean) => (
+        <Providers appearance={choice}><EasyModeSlots {...options} available={available}/></Providers>
+    );
+    const view = await renderWithProviders(tree(false));
+    const disabled = screen.getByRole("button", {name: "Write all three slots"});
+    expect(disabled).toBeDisabled();
+    expect(disabled).toHaveStyle({backgroundColor: appearance.palette.text, opacity: 0.45});
+    expect(within(disabled).getByText("WRITE TO MACHINE"))
+        .toHaveStyle({color: appearance.onFill(appearance.palette.text).text});
+    await view.rerender(tree(true));
+    const enabled = screen.getByRole("button", {name: "Write all three slots"});
+    expect(enabled).toBeEnabled();
+    expect(enabled).toHaveStyle({backgroundColor: appearance.primary.fill});
+    expect(within(enabled).getByText("WRITE TO MACHINE"))
+        .toHaveStyle({color: appearance.primary.ink});
+});
+
+it.each(THEME_IDS.flatMap(theme => (["original", "themed"] as const).map(recipeColours =>
+    ({theme, recipeColours}))))("draws chooser silhouettes on their actual card ground: %j", async choice => {
+    const recipe = coffee("Sky");
+    recipe.accentIndex = 0;
+    const colour = resolveAppearance(choice).recipe(resolveAccent(recipe));
+    await renderWithProviders(<EasyModeSlots {...props()} recipes={[recipe]}/>, {
+        wrapper: ({children}: {children: React.ReactNode}) =>
+            <Providers appearance={choice}>{children}</Providers>
+    });
+    await fireEvent.press(screen.getByRole("button", {name: "Change slot C recipe"}));
+    const card = await screen.findByRole("button", {name: "Choose Sky"});
+    expect(within(card).getByTestId("recipe-choice-surface")).toHaveStyle({backgroundColor: colour.fill});
+    const profile = within(card).getByTestId("profile-wash", {includeHiddenElements: true});
+    expect(profile.props.fill).toEqual({type: 0, payload: processColor(colour.onAccent.profileFill)});
+    const line = within(card).getByTestId("profile-line", {includeHiddenElements: true});
+    expect(line.props.stroke).toEqual({type: 0, payload: processColor(colour.onAccent.profileStroke)});
+    expect(line.props.d).toBe(buildProfilePath(recipe.pours, 80, 24));
 });
 
 it.each([1, 3])("keeps the Scale hit target at least 44pt without changing its visual size at font scale %p",
@@ -258,7 +305,8 @@ it("uses accent slabs with a measured full-width profile band and wrapping share
     expect(controls.getByText("SCALE OFF")).toHaveStyle({fontSize: 11, fontFamily: DOTO_FAMILIES.bold});
     expect(controls.getByText("CHANGE")).toHaveStyle({fontSize: 11, fontFamily: DOTO_FAMILIES.bold});
     expect(controls.getByRole("button", {name: "Change slot A recipe"})).toHaveStyle({
-        height: "auto", minHeight: 44, backgroundColor: palette.base
+        height: "auto", minHeight: 44,
+        backgroundColor: resolveAppearance(DEFAULT_APPEARANCE).recipe(resolveAccent(recipe)).onAccent.key
     });
     const band = screen.getByTestId("slot-A-profile-band", {includeHiddenElements: true});
     expect(band).toHaveStyle({height: 45, marginHorizontal: -14, overflow: "hidden"});
@@ -280,7 +328,8 @@ it("uses accent slabs with a measured full-width profile band and wrapping share
     expect(profile.props.height).toBe(45 + 2 * PROFILE_BLEED);
     expect(screen.getByRole("button", {name: "About Easy Mode"})).toHaveStyle({backgroundColor: palette.none});
     expect(screen.getByRole("button", {name: "Write all three slots"})).toHaveStyle({
-        backgroundColor: palette.text, color: onAccent.text
+        backgroundColor: resolveAppearance(DEFAULT_APPEARANCE).primary.fill,
+        color: resolveAppearance(DEFAULT_APPEARANCE).primary.ink
     });
 });
 
@@ -290,7 +339,8 @@ it("gives interruption its own scrollable recovery stage instead of stacking it 
     const recovery = within(screen.getByTestId("easy-mode-recovery"));
     expect(recovery.getByText("Writing stopped at B.")).toBeOnTheScreen();
     expect(recovery.getByText("A: received")).toBeOnTheScreen();
-    expect(recovery.getByRole("button", {name: "Retry slot write"})).toHaveStyle({backgroundColor: palette.text});
+    expect(recovery.getByRole("button", {name: "Retry slot write"}))
+        .toHaveStyle({backgroundColor: resolveAppearance(DEFAULT_APPEARANCE).primary.fill});
     expect(recovery.getByRole("button", {name: "Cancel slot write"})).toHaveStyle({backgroundColor: palette.raised});
     expect(recovery.getByText(/Your recipes are kept.*saving animation usually clears/)).toBeOnTheScreen();
 });
@@ -505,6 +555,138 @@ it("keeps the picker selection on storage failure and searches the full supplied
     expect(screen.queryByRole("button", {name: "Write all three slots"})).toBeNull();
 });
 
+describe("FROM YOUR ROASTERS", () => {
+    function roasterCatalogues() {
+        const settings = memorySettings();
+        const {feed, body} = feedBody([{id: "kenya", name: "Kenya Nyeri", sizes: ["18g"]}], "Hill Roasters");
+        subscribe(settings, FEED_URL, feed, body, 1000);
+        return subscribedCatalogues(settings);
+    }
+
+    it("lists matching roaster recipes under the library's and assigns the picked one", async () => {
+        const options = props();
+        const onAssignRoaster = jest.fn().mockResolvedValue({ok: true});
+        await renderWithProviders(<EasyModeSlots {...options} roasterCatalogues={roasterCatalogues()}
+            onAssignRoaster={onAssignRoaster}/>);
+        await fireEvent.press(screen.getByRole("button", {name: "Change slot B recipe"}));
+        expect(screen.queryByText("FROM YOUR ROASTERS")).toBeNull();
+        await fireEvent.changeText(await screen.findByLabelText("Search recipes"), "kenya");
+        expect(screen.getByText("No matching recipes.")).toBeOnTheScreen();
+        expect(screen.getByText("FROM YOUR ROASTERS")).toBeOnTheScreen();
+        expect(screen.getByText("Hill Roasters · Light roast")).toBeOnTheScreen();
+        await waitFor(async () => {
+            if (onAssignRoaster.mock.calls.length === 0) {
+                await fireEvent.press(screen.getByRole("button", {name: "Choose Kenya Nyeri - 18g from Hill Roasters"}));
+            }
+            expect(onAssignRoaster).toHaveBeenCalledWith(1, expect.objectContaining({
+                name: "Kenya Nyeri - 18g", size: "18g", roaster: "Hill Roasters"
+            }), expect.any(AbortSignal));
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        await waitFor(() => expect(screen.queryByText("FROM YOUR ROASTERS")).toBeNull());
+    });
+
+    it("keeps the picker open and says why when the recipe cannot be loaded", async () => {
+        const options = props();
+        const onAssignRoaster = jest.fn().mockResolvedValue({ok: false, message: "Couldn't load that recipe."});
+        await renderWithProviders(<EasyModeSlots {...options} roasterCatalogues={roasterCatalogues()}
+            onAssignRoaster={onAssignRoaster}/>);
+        await fireEvent.press(screen.getByRole("button", {name: "Change slot A recipe"}));
+        await fireEvent.changeText(await screen.findByLabelText("Search recipes"), "hill");
+        await waitFor(async () => {
+            if (onAssignRoaster.mock.calls.length === 0) {
+                await fireEvent.press(screen.getByRole("button", {name: "Choose Kenya Nyeri - 18g from Hill Roasters"}));
+            }
+            expect(await screen.findByText("Couldn't load that recipe.")).toBeOnTheScreen();
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        expect(screen.getByText("FROM YOUR ROASTERS")).toBeOnTheScreen();
+        expect(options.onAssign).not.toHaveBeenCalled();
+    });
+
+    it.each(["hill", "kenya"])("keeps a saved coffee discoverable when searching %s", async term => {
+        const held = coffee("Kenya Nyeri - 18g");
+        held.shareId = "kenya-18g";
+        const options = props();
+        const onAssignRoaster = jest.fn().mockResolvedValue({ok: true});
+        await renderWithProviders(<EasyModeSlots {...options} recipes={[held]}
+            roasterCatalogues={roasterCatalogues()} onAssignRoaster={onAssignRoaster}/>);
+        await fireEvent.press(screen.getByRole("button", {name: "Change slot A recipe"}));
+        await fireEvent.changeText(await screen.findByLabelText("Search recipes"), term);
+        if (term === "hill") {
+            await waitFor(async () => {
+                if (onAssignRoaster.mock.calls.length === 0) {
+                    await fireEvent.press(screen.getByRole("button", {
+                        name: "Choose Kenya Nyeri - 18g from Hill Roasters"
+                    }));
+                }
+                expect(onAssignRoaster).toHaveBeenCalledWith(0, expect.objectContaining({
+                    name: "Kenya Nyeri - 18g"
+                }), expect.any(AbortSignal));
+            }, {timeout: SHEET_PRESS_TIMEOUT});
+        } else {
+            expect(screen.getByRole("button", {name: "Choose Kenya Nyeri - 18g"})).toBeOnTheScreen();
+            expect(screen.queryByRole("button", {
+                name: "Choose Kenya Nyeri - 18g from Hill Roasters"
+            })).toBeNull();
+        }
+    });
+
+    it("shows no roaster section without a handler", async () => {
+        await renderWithProviders(<EasyModeSlots {...props()} roasterCatalogues={roasterCatalogues()}/>);
+        await fireEvent.press(screen.getByRole("button", {name: "Change slot A recipe"}));
+        await fireEvent.changeText(await screen.findByLabelText("Search recipes"), "kenya");
+        expect(screen.queryByText("FROM YOUR ROASTERS")).toBeNull();
+    });
+
+    it.each(["close", "library", "device", "model", "unmount"] as const)(
+        "cancels the owned lookup on %s and never updates a later picker",
+        async action => {
+            const options = props();
+            let signal: AbortSignal | undefined;
+            let finish: (value: {ok: true}) => void = () => { throw new Error("Lookup not started"); };
+            const onAssignRoaster = jest.fn((_index: number, _choice: unknown, owner?: AbortSignal) =>
+                new Promise<{ok: true} | {ok: false; message: string}>(resolve => {
+                    signal = owner;
+                    finish = resolve;
+                    owner?.addEventListener("abort", () => resolve({
+                        ok: false, message: "Abandoned lookup"
+                    }), {once: true});
+                }));
+            const catalogues = roasterCatalogues();
+            const tree = (deviceId = "one", machineModel: "studio" | "original" = "studio") =>
+                <EasyModeSlots {...options} deviceId={deviceId} machineModel={machineModel}
+                    roasterCatalogues={catalogues} onAssignRoaster={onAssignRoaster}/>;
+            const view = await renderWithProviders(tree());
+            await fireEvent.press(screen.getByRole("button", {name: "Change slot A recipe"}));
+            await fireEvent.changeText(await screen.findByLabelText("Search recipes"), "kenya");
+            await waitFor(async () => {
+                if (onAssignRoaster.mock.calls.length === 0) {
+                    await fireEvent.press(screen.getByRole("button", {name: "Choose Kenya Nyeri - 18g from Hill Roasters"}));
+                }
+                expect(onAssignRoaster).toHaveBeenCalledTimes(1);
+            }, {timeout: SHEET_PRESS_TIMEOUT});
+            if (action === "close") {
+                await fireEvent.press(screen.getByRole("button", {name: "Close"}));
+            } else if (action === "library") {
+                await fireEvent.changeText(screen.getByLabelText("Search recipes"), "");
+                await fireEvent.press(screen.getByRole("button", {name: "Choose Morning"}));
+            } else if (action === "device") {
+                await view.rerender(tree("two"));
+            } else if (action === "model") {
+                await view.rerender(tree("one", "original"));
+            } else {
+                await view.unmount();
+            }
+            expect(signal?.aborted).toBe(true);
+            if (action === "unmount") return;
+            await fireEvent.press(await screen.findByRole("button", {name: "Change slot B recipe"}));
+            expect(await screen.findByLabelText("Search recipes")).toBeTruthy();
+            await act(async () => finish({ok: true}));
+            expect(screen.getByLabelText("Search recipes")).toBeTruthy();
+            expect(screen.queryByText("Abandoned lookup")).toBeNull();
+        }
+    );
+});
+
 it.each([null, 1] as const)("offers deliberate still-saving recovery for B boundary %p", async (inFlight) => {
     const options = props();
     const saved = snapshotRecipe(recipes[0]);
@@ -552,6 +734,32 @@ it("keeps applicable automatic protection limitations visible next to WRITE", as
         .getByText(/Stored slots do not run.*automatic pause protection/)).toBeOnTheScreen();
 });
 
+it.each(["incoming", "another draft", "none"])(
+    "shows applicable automatic protection limitations before placement: %s", async source => {
+        const options = props();
+        const incoming = coffee("Incoming");
+        const draft = coffee("Another draft");
+        const protectedRecipe = source === "incoming" ? incoming : draft;
+        if (source !== "none") {
+            protectedRecipe.cupType = CUP_TYPE.OTHER;
+            protectedRecipe.overflowProtection = {retainedGrams: 60, checkSeconds: 15};
+        }
+        const saved = snapshotRecipe(draft);
+        options.record.drafts = [saved, saved, saved];
+        const onPlace = jest.fn();
+        await renderWithProviders(<EasyModeSlots {...options} available incoming={incoming}
+            placing={{pending: false, connecting: false, onPlace}}/>);
+        const panel = within(screen.getByTestId("easy-mode-placing"));
+        const warning = /Stored slots do not run.*automatic pause protection/;
+        if (source === "none") expect(panel.queryByText(warning)).toBeNull();
+        else expect(panel.getByText(warning)).toBeOnTheScreen();
+        expect(screen.queryByTestId("easy-mode-actions")).toBeNull();
+        expect(onPlace).not.toHaveBeenCalled();
+        await fireEvent.press(screen.getByRole("button", {name: "Put Incoming in slot B"}));
+        expect(onPlace).toHaveBeenCalledWith(1);
+        expect(options.onWrite).not.toHaveBeenCalled();
+    });
+
 it("validates library updates instead of altering an invalid edited recipe", async () => {
     const options = props();
     const original = coffee("Saved snapshot");
@@ -562,6 +770,31 @@ it("validates library updates instead of altering an invalid edited recipe", asy
     expect(screen.getByRole("button", {name: "Update slot A from library"})).toBeDisabled();
     expect(screen.getByText(/Recipes with bypass are not supported/)).toBeOnTheScreen();
     expect(options.onAssign).not.toHaveBeenCalled();
+});
+
+it("names the empty slots before the first write and says one change is enough after it", async () => {
+    const options = props();
+    options.record.drafts = [snapshotRecipe(recipes[0]), null, null];
+    await renderWithProviders(<EasyModeSlots {...options} available/>);
+    expect(screen.getByText("Choose a recipe for slots B and C before writing. The first write needs all three. "
+        + "After that you can change one at a time.")).toBeOnTheScreen();
+    expect(screen.getByRole("button", {name: "Write all three slots"})).toBeDisabled();
+    await fireEvent.press(screen.getByRole("button", {name: "About Easy Mode"}));
+    expect(await screen.findByText(
+        "Choose all three recipes the first time. After that, change any one and the other two are sent again."
+    )).toBeOnTheScreen();
+});
+
+it("reconnects a slot from an unsaved catalogue recipe to the library's copy of its link", async () => {
+    const options = props();
+    const fetched = coffee("Kenya - 18g");
+    fetched.shareId = "share-kenya";
+    options.record.drafts = [snapshotRecipe(fetched), null, null];
+    const saved = coffee("Kenya - 18g");
+    saved.shareId = "share-kenya";
+    await renderWithProviders(<EasyModeSlots {...options} recipes={[...recipes, saved]}/>);
+    expect(screen.queryByText("REMOVED FROM LIBRARY")).toBeNull();
+    expect(screen.queryByText("RECIPE UPDATED")).toBeNull();
 });
 
 it("shows only the highest-priority availability reason, not a warning stack", async () => {

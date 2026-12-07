@@ -2,6 +2,7 @@ import {useLocalSearchParams} from "expo-router";
 import router from "@/hooks/steadyRouter";
 import React, {useState} from "react";
 import {PixelRatio, ScrollView, useWindowDimensions} from "react-native";
+import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {Text, XStack, YStack} from "tamagui";
 
 import BrewJudgement from "@/components/BrewJudgement";
@@ -13,10 +14,12 @@ import CompareWithSheet from "@/components/CompareWithSheet";
 import StageDetail from "@/components/StageDetail";
 import TeaStageDetail from "@/components/TeaStageDetail";
 import DotMatrixText from "@/components/DotMatrixText";
+import HistoricalColourNotice from "@/components/HistoricalColourNotice";
+import {historicalAccent} from "@/library/brew/historicalColour";
 
 import ExportButton from "@/components/ExportButton";
 import ScreenHeader from "@/components/ScreenHeader";
-import {palette} from "@/constants/colors";
+import {useAppearance} from "@/hooks/useAppearance";
 import {useBrewExport} from "@/hooks/useBrewExport";
 import {useBrewRecordHandoff} from "@/hooks/useBrewRecordHandoff";
 import {useLiveBrew} from "@/hooks/useLiveBrew";
@@ -56,6 +59,7 @@ import {RECORD_ACTION_GAP, SCREEN_PADDING} from "@/constants/layout";
 import type {StoredBrew} from "@/library/BrewDatabase";
 import {HANDOFF_ALREADY_SENT, ENDED_ON_MACHINE_NOTE, pausedNote, pauseReasonsNote}
     from "@/constants/brewCopy";
+import {STABLE_HOST} from "@/constants/views";
 
 /** Minimal interface for looking up a recipe. Injected by tests. */
 export type RecipeLookup = {getRecipe: (uuid: string) => Recipe | null};
@@ -169,8 +173,10 @@ type Props = {
  * a short note; figures and trace remain.
  */
 export default function BrewRecord({recipeLookup}: Props) {
+    const {palette} = useAppearance();
     const {id, latest} = useLocalSearchParams<{id?: string; latest?: string}>();
     const {width} = useWindowDimensions();
+    const insets = useSafeAreaInsets();
 
     const {open, brews} = useBrewHistory();
 
@@ -203,7 +209,6 @@ export default function BrewRecord({recipeLookup}: Props) {
     const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
     const [recordHeight, setRecordHeight] = useState(0);
 
-    const [handoffEnabled] = useSetting("beanconquerorHandoff");
     const [storyCardHidden, setStoryCardHidden] = useSetting("storyCardHidden");
     const {ratingNoteOpen} = useLiveBrew();
 
@@ -254,7 +259,7 @@ export default function BrewRecord({recipeLookup}: Props) {
                                color={palette.dim}>
                     BREW NOT FOUND
                 </DotMatrixText>
-                <Text color={palette.muted} fontSize={13} textAlign="center">
+                <Text color={palette.dim} fontSize={13} textAlign="center">
                     That brew is no longer here.
                 </Text>
                 </YStack>
@@ -266,8 +271,8 @@ export default function BrewRecord({recipeLookup}: Props) {
     // The record screen renders the first target only; adding a second target
     // means revisiting this selection rather than assuming it appears here.
     const [handoffTarget] = HANDOFF_TARGETS;
-    const showHandoff = handoffEnabled && canHandOff(record);
-    const accent = record.accent;
+    const showHandoff = canHandOff(record);
+    const accent = historicalAccent(record.accent);
 
     // Measured from the first drop, because that is where the sample stream is
     // zeroed. From `startedAt` the axis would also carry waking and grinding,
@@ -497,7 +502,7 @@ export default function BrewRecord({recipeLookup}: Props) {
                 nothing on its own, so the screen underneath stays reachable
                 unless it is hidden from here. The sheet sits outside this
                 subtree so it never hides itself. */}
-            <YStack flex={1} gap="$2" testID="brew-record-content"
+            <YStack {...STABLE_HOST} flex={1} gap="$2" testID="brew-record-content"
                     accessibilityElementsHidden={screenCovered}
                     importantForAccessibility={screenCovered ? "no-hide-descendants" : "auto"}>
             {/* Titled "Brew", not with the recipe's name: `BrewSummary` draws
@@ -510,6 +515,7 @@ export default function BrewRecord({recipeLookup}: Props) {
                 meta={`${formatBrewDate(record.startedAt)} · ${formatBrewTime(record.startedAt)}`}
                 onBack={() => router.back()}
             />
+            <HistoricalColourNotice accent={record.accent}/>
             {/* BrewSummary owns its own background and padding because the
                 story card still captures the same subtree at a different
                 ratio. */}
@@ -528,7 +534,11 @@ export default function BrewRecord({recipeLookup}: Props) {
                         // A tap on a star while the keyboard is up rates the
                         // brew rather than being eaten by the dismiss.
                         keyboardShouldPersistTaps="handled"
-                        contentContainerStyle={{paddingBottom: 24, gap: 8}}>
+                        // Plus the inset: the screen runs to the bottom of the
+                        // display, and on Android that is under the navigation
+                        // bar, which hid the end of the record. The mini bar
+                        // that clears it elsewhere is silent on this route.
+                        contentContainerStyle={{paddingBottom: 24 + insets.bottom, gap: 8}}>
             {watched ? (
                 <BrewSummary
                     {...summary}
@@ -546,7 +556,7 @@ export default function BrewRecord({recipeLookup}: Props) {
                     </DotMatrixText>
                     <DotMatrixText testID="record-not-watched" fontSize={13}
                                    weight="bold" letterSpacing={1.6}
-                                   color={palette.muted}>
+                                   color={palette.dim}>
                         NOT WATCHED
                     </DotMatrixText>
                 </YStack>
@@ -620,7 +630,8 @@ export default function BrewRecord({recipeLookup}: Props) {
             </YStack>
 
             <BeanNameSheet open={handoff.namingBean} onOpenChange={handoff.setNamingBean}
-                           suggestion={beanNameFromRecipe(record.recipeName) ?? ""}
+                           requireName={record.bag !== undefined}
+                           suggestion={record.bag?.bagName ?? beanNameFromRecipe(record.recipeName) ?? ""}
                            onConfirm={(name) => void handoff.sendNow(name)} />
             <BrewNoteSheet
                 open={handoff.ratingBeforeSend}
@@ -648,6 +659,7 @@ export default function BrewRecord({recipeLookup}: Props) {
                 }/>
             <BrewStorySheet open={storyOpen} onOpenChange={setStoryOpen}
                             shotRef={story.shotRef} busy={story.busy}
+                            captureChoice={story.captureChoice}
                             onShare={() => void story.shareImage()}
                             layout={(cardWidth) => {
                                 const storyFontScale = PixelRatio.getFontScale();

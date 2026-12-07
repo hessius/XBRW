@@ -6,9 +6,10 @@ import {Text, XStack, YStack} from "tamagui";
 import DotIcon from "@/components/DotIcon";
 import DotMatrixText from "@/components/DotMatrixText";
 import RecipeShelfTile from "@/components/RecipeShelfTile";
+import type {BagBadge} from "@/library/readyToBrew";
 import type {RecipeEvidence} from "@/library/libraryQuery";
 import type {SlotMarkerValue} from "@/library/slots/slotModel";
-import {onAccent, palette} from "@/constants/colors";
+import {useAppearance} from "@/hooks/useAppearance";
 import type Recipe from "@/library/Recipe";
 import {UNCLIPPED_LIST} from "@/constants/lists";
 
@@ -76,7 +77,7 @@ export type RoomRecipeActions = {
 export default function ShelfRoom({
     label, recipes, onBack, actionsFor, evidence = {}, namedByUser = false,
     showCoffeeMarker = true, dottedProfile = false, onScroll, paddingBottom = 0,
-    editing = false
+    editing = false, showPicture = false, bagBadges = {}
 }: {
     /** The shelf's name, drawn as the room's heading. */
     label: string;
@@ -103,6 +104,7 @@ export default function ShelfRoom({
      * same brews.
      */
     evidence?: Readonly<Record<string, RecipeEvidence>>;
+    bagBadges?: Readonly<Record<string, BagBadge>>;
     /**
      * True for any shelf whose name is a word the user typed, which is both a
      * shelf they made and a tag not yet promoted into one. It draws in a plain
@@ -117,10 +119,13 @@ export default function ShelfRoom({
     namedByUser?: boolean;
     showCoffeeMarker?: boolean;
     dottedProfile?: boolean;
+    /** `showRecipeAvatars`, forwarded to every tile. */
+    showPicture?: boolean;
     /** Drives the screen's collapsing header. */
     onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
     paddingBottom?: number;
 }) {
+    const {palette} = useAppearance();
     const rows: Recipe[][] = [];
     for (let i = 0; i < recipes.length; i += COLUMNS) {
         rows.push(recipes.slice(i, i + COLUMNS) as Recipe[]);
@@ -132,7 +137,7 @@ export default function ShelfRoom({
         <XStack alignItems="center" gap="$3" paddingBottom="$2">
             <Pressable accessibilityRole="button" accessibilityLabel="Back to shelves"
                        testID="shelf-room-back" onPress={onBack} hitSlop={12}>
-                <YStack backgroundColor={onAccent.key} borderRadius="$3"
+                <YStack backgroundColor={palette.control} borderRadius="$3"
                         width={KEY_SIZE} height={KEY_SIZE}
                         alignItems="center" justifyContent="center">
                     <DotIcon name="back" size={16} color={palette.text}/>
@@ -191,7 +196,9 @@ export default function ShelfRoom({
                                     onLongPress={acts.onLongPress}
                                     showCoffeeMarker={showCoffeeMarker}
                                     dottedProfile={dottedProfile}
+                                    showPicture={showPicture}
                                     evidence={evidence[recipe.uuid]}
+                                    bagBadge={bagBadges[recipe.uuid]}
                                     onBrew={acts.onBrew}
                                     onShare={acts.onShare}
                                     onWrite={acts.onWrite}

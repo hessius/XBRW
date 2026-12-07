@@ -1,3 +1,4 @@
+import {useAppearance} from "@/hooks/useAppearance";
 import * as Application from "expo-application";
 import router from "@/hooks/steadyRouter";
 import React, {useState} from "react";
@@ -12,11 +13,13 @@ import ScreenHeader from "@/components/ScreenHeader";
 import {SUPPORT_URL} from "@/components/SupportTile";
 import Wordmark from "@/components/Wordmark";
 import {notify} from "@/components/XbrwToast";
-import {palette} from "@/constants/colors";
+
 import {LICENCES} from "@/constants/licences";
 import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {useSetting} from "@/hooks/useSetting";
+import {useScrollEndPadding} from "@/hooks/useBottomInset";
 import type {Settings} from "@/library/Settings";
+import {STABLE_HOST} from "@/constants/views";
 
 type Props = {
     /** Injected by tests. The route renders with the shared store. */
@@ -86,7 +89,7 @@ const BUILD = Application.nativeBuildVersion ?? "unknown";
 /**
  * About.
  *
- * Reached from the identity row at the top of settings. Every block here is
+ * Reached from the final row in Settings. Every block here is
  * something a user or a reviewer needed and could not find: which build they are
  * running, whose app this is and whose it is not, what leaves the phone, why a
  * blank card will not take a recipe, and where to report a fault.
@@ -96,6 +99,11 @@ const BUILD = Application.nativeBuildVersion ?? "unknown";
  * anywhere.
  */
 export default function AboutScreen({settings}: Props = {}) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
+    // The end of the scroll clears whatever is under the screen: the
+    // navigation bar on Android, the home indicator on iOS.
+    const scrollEnd = useScrollEndPadding(48);
     const [labsUnlocked, setLabsUnlocked] = useSetting("labsUnlocked", settings);
     const [taps, setTaps] = useState(0);
     const {ratingNoteOpen} = useLiveBrew();
@@ -134,11 +142,11 @@ export default function AboutScreen({settings}: Props = {}) {
     }
 
     return (
-        <YStack flex={1} backgroundColor={palette.base}
+        <YStack {...STABLE_HOST} flex={1} backgroundColor={palette.base}
                 accessibilityElementsHidden={ratingNoteOpen}
                 importantForAccessibility={ratingNoteOpen ? "no-hide-descendants" : "auto"}>
             <ScreenHeader title="About" onBack={() => router.back()}/>
-            <ScrollView contentContainerStyle={{padding: 16, paddingBottom: 48}}>
+            <ScrollView contentContainerStyle={{padding: 16, paddingBottom: scrollEnd}}>
                 {/* The mark, the wordmark and the ticker read as one object, so
                     they sit on a card of their own rather than floating on the
                     page above a stack of sections. */}
@@ -279,6 +287,8 @@ export default function AboutScreen({settings}: Props = {}) {
  * is the one screen in the app that is allowed to be about the app.
  */
 function AboutSection({title, children}: {title: string; children: React.ReactNode}) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
     return (
         <YStack gap="$2" paddingTop="$4">
             <DotMatrixText fontSize={11} weight="bold" letterSpacing={2}
@@ -295,6 +305,8 @@ function AboutSection({title, children}: {title: string; children: React.ReactNo
 
 /** Body copy. At module scope; see the note in every other component here. */
 function AboutParagraph({children}: {children: React.ReactNode}) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
     return (
         <Text fontSize={14} lineHeight={21} color={palette.dim} paddingBottom="$2">
             {children}

@@ -4,7 +4,8 @@ import {Input, XStack} from "tamagui";
 
 import DotIcon from "@/components/DotIcon";
 import DotMatrixText from "@/components/DotMatrixText";
-import {palette} from "@/constants/colors";
+import {useAppearance} from "@/hooks/useAppearance";
+import {snapNumericLadder, stepNumericLadder} from "@/library/numericLadder";
 
 /** Delay before a held button starts repeating, and the fastest it repeats. */
 const REPEAT_START_MS = 200;
@@ -86,7 +87,9 @@ type Props = {
      * from `min`, `max` and `step` as before.
      */
     values?: readonly number[];
-    /** Draw the number in the recipe's accent. For dose and ratio. */
+    /** Opt in to an inclusive ladder anchored at min; ordinary recipe fields retain clamping. */
+    snapToStep?: boolean;
+    /** Canonical recipe accent, resolved to readable ink on app chrome. */
     accent?: string;
     /** Appended to the spoken value, e.g. "g". */
     unit?: string;
@@ -111,8 +114,12 @@ type Props = {
  * must not become "9" the moment it is entered.
  */
 export default function Stepper({
-    label, value, min, max, step, values, accent, unit, formatValue, signedInput, onChange
+    label, value, min, max, step, values, snapToStep, accent, unit, formatValue, signedInput, onChange
 }: Props) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
+    const ink = accent === undefined ? palette.text : appearance.recipe(accent).ink;
+    const activeStepStyle = {...stepStyle, backgroundColor: palette.control, borderColor: palette.line};
     // null means the Doto readout is showing; a string means the field is
     // open and holds the in-progress text.
     const [draft, setDraft] = useState<string | null>(null);
@@ -143,6 +150,7 @@ export default function Stepper({
     function nudge(direction: 1 | -1) {
         const next = values
             ? steppedThrough(value, values, direction)
+            : snapToStep ? stepNumericLadder(value, direction, {min, max, step})
             : stepped(value, step, direction, min, max);
         if (next !== value) onChange(next);
     }
@@ -153,6 +161,7 @@ export default function Stepper({
             const current = latestValue.current;
             const next = values
                 ? steppedThrough(current, values, direction)
+                : snapToStep ? stepNumericLadder(current, direction, {min, max, step})
                 : stepped(current, step, direction, min, max);
             if (next === current) return;
             onChange(next);
@@ -176,6 +185,7 @@ export default function Stepper({
         if (draft.trim() === "" || Number.isNaN(parsed)) return;
         const next = values
             ? snapThrough(parsed, values)
+            : snapToStep ? snapNumericLadder(parsed, {min, max, step})
             : clamp(parsed, min, max);
         if (next !== value) onChange(next);
     }
@@ -207,7 +217,7 @@ export default function Stepper({
                        // stopRepeating on a plain tap is intentional and safe —
                        // it is a no-op when no repeat timer is pending.
                        onPressOut={stopRepeating}
-                       style={stepStyle}>
+                       style={activeStepStyle}>
                 <DotIcon name="minus" size={16} color={palette.dim}/>
             </Pressable>
 
@@ -239,13 +249,13 @@ export default function Stepper({
                            onBlur={commit}
                            onSubmitEditing={commit}
                            textAlign="center" minWidth={54} fontSize={20}
-                           color={accent ?? palette.text}/>
+                           color={ink}/>
                 ) : (
                     <Pressable accessibilityRole="button"
                                accessibilityLabel={`Edit ${label}`}
                                onPress={() => setDraft(String(value))}>
                         <DotMatrixText testID="stepper-value" fontSize={22}
-                                       weight="extrabold" color={accent ?? palette.text}
+                                       weight="extrabold" color={ink}
                                        style={{minWidth: 54, textAlign: "center"}}>
                             {shownValue}
                         </DotMatrixText>
@@ -257,7 +267,7 @@ export default function Stepper({
                        onPress={() => nudge(1)}
                        onLongPress={() => startRepeating(1)}
                        onPressOut={stopRepeating}
-                       style={stepStyle}>
+                       style={activeStepStyle}>
                 <DotIcon name="plus" size={16} color={palette.dim}/>
             </Pressable>
         </XStack>
@@ -275,7 +285,5 @@ const stepStyle = {
     // and the glyphs read as a stray dash and a stray cross rather than as two
     // buttons. The hairline is the other half of that: an edge is what says a
     // thing is a separate object you can press.
-    backgroundColor: palette.control,
-    borderWidth:     1,
-    borderColor:     palette.line
+    borderWidth:     1
 };

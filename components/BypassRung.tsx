@@ -1,3 +1,4 @@
+import {useAppearance} from "@/hooks/useAppearance";
 import React from "react";
 import {Pressable, View} from "react-native";
 import {Pressable as GesturePressable} from "react-native-gesture-handler";
@@ -7,7 +8,7 @@ import Collapsible from "@/components/Collapsible";
 import DotIcon from "@/components/DotIcon";
 import DotMatrixText from "@/components/DotMatrixText";
 import {StageRow, StageValue} from "@/components/StageTile";
-import {palette} from "@/constants/colors";
+
 import {RECIPE_HELP} from "@/constants/recipeHelp";
 import type {BypassField} from "@/hooks/useRecipeEditor";
 import {BYPASS_VOLUME} from "@/library/bypassLimits";
@@ -25,6 +26,7 @@ type Props = {
     /** Draw the long explanation inside the fold. The card note ignores this. */
     showHint: boolean;
     temperatureUnit: TemperatureUnit;
+    doseNotice?: string | null;
     onToggle: () => void;
     onEnabledChange: (on: boolean) => void;
     onChange: (field: BypassField, value: number) => void;
@@ -50,10 +52,12 @@ type Props = {
  * one inside the fold stays live while invisible.
  */
 export default function BypassRung({
-    recipe, open, isTea = false, showHint, temperatureUnit,
+    recipe, open, isTea = false, showHint, temperatureUnit, doseNotice,
     onToggle, onEnabledChange, onChange
 }: Props) {
     "use no memo";
+    const appearance = useAppearance();
+    const {palette} = appearance;
 
     // The model is mutated in place, so the compiler cannot see that a value
     // moved and would serve a cached render.
@@ -129,6 +133,13 @@ export default function BypassRung({
                     leaves it out.
                 </Text>
             </XStack>
+
+            {doseNotice && (
+                <Text testID="bypass-dose-notice" fontSize={12} lineHeight={17}
+                      color={palette.warn}>
+                    {doseNotice}
+                </Text>
+            )}
 
             <Collapsible open={open}>
                 <YStack gap="$2" paddingTop="$3">

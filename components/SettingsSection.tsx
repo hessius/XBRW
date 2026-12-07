@@ -1,14 +1,32 @@
+import {useAppearance} from "@/hooks/useAppearance";
 import React from "react";
 import {YStack} from "tamagui";
 
 import DotMatrixText from "@/components/DotMatrixText";
-import {palette} from "@/constants/colors";
+
 
 type Props = {
     /** Omitted by the identity section, which needs no label above the app's name. */
     title?: string;
     children: React.ReactNode;
 };
+
+/**
+ * A section heading on its own, for a group that draws its own cards.
+ *
+ * Settings → Machines is one card per machine rather than rows in one card,
+ * and it still needs the same heading as every other section.
+ */
+export function SettingsSectionTitle({title}: {title: string}) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
+    return (
+        <DotMatrixText testID="settings-section-title" fontSize={11}
+                       weight="bold" letterSpacing={1.6} color={palette.dim}>
+            {title.toUpperCase()}
+        </DotMatrixText>
+    );
+}
 
 /**
  * A group of settings rows under a heading.
@@ -32,6 +50,8 @@ type Props = {
  * the same corner.
  */
 export default function SettingsSection({title, children}: Props) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
     // The divider lives here rather than on each row so that the first row has
     // nothing above it and the last nothing below it — the rounded corners stay
     // clean. `toArray` drops the `false`/`null` a conditional row leaves behind,
@@ -40,12 +60,7 @@ export default function SettingsSection({title, children}: Props) {
 
     return (
         <YStack gap="$2" paddingTop="$4">
-            {title !== undefined && (
-                <DotMatrixText testID="settings-section-title" fontSize={11}
-                               weight="bold" letterSpacing={1.6} color={palette.dim}>
-                    {title.toUpperCase()}
-                </DotMatrixText>
-            )}
+            {title !== undefined && <SettingsSectionTitle title={title}/>}
             <YStack backgroundColor={palette.surface} borderRadius="$5" overflow="hidden">
                 {rows.map((row, index) => (
                     // Keyed by index, honestly. `toArray` hands out positional

@@ -1,14 +1,29 @@
 import * as Application from "expo-application";
 import React from "react";
+import {StyleSheet} from "react-native";
+import {SafeAreaProvider} from "react-native-safe-area-context";
 import {screen, fireEvent, act, within, waitFor} from "@testing-library/react-native";
 import type {ReactTestRendererJSON} from "react-test-renderer";
 
 import SettingsScreen from "@/app/settings";
+import {AppearanceProvider} from "@/hooks/useAppearance";
+import {createTestDatabase} from "@/test-utils/sqlite";
+import * as databaseModule from "@/library/appDatabase";
 import {SUPPORT_TITLE} from "@/components/SupportTile";
 import {palette} from "@/constants/colors";
 import Recipe from "@/library/Recipe";
-import {DEFAULTS, NOT_IN_BACKUP, Settings, type SettingKey, type SettingsStorage} from "@/library/Settings";
-import {renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
+import {feedKey, serialiseFeedOptOut} from "@/library/roasterFeed";
+import {serialiseSubscriptions} from "@/library/roasterSubscription";
+import {buildBackup, parseBackup} from "@/library/backup";
+import CoffeeBagDatabase from "@/library/CoffeeBagDatabase";
+import {BagAttributionError} from "@/library/BrewDatabase";
+import {bagFixture} from "@/test-utils/bags";
+import type {BagInventoryBackup} from "@/library/bagBackup";
+import {brew} from "@/library/brew/handoff/__tests__/fixtures";
+import {DEFAULTS, NOT_IN_BACKUP, Settings, SqliteSettingsStorage, type SettingKey, type SettingsStorage} from "@/library/Settings";
+import {
+    renderWithProviders, SHEET_PRESS_TIMEOUT, THREE_BUTTON_METRICS
+} from "@/test-utils/render";
 
 /**
  * The rendered text of a `toJSON()` tree, in document order.
@@ -120,7 +135,10 @@ jest.mock("@/hooks/useMachine", () => {
         error:      null,
         remembered: "",
         connect:    jest.fn(),
-        forget:     jest.fn()
+        forget:     jest.fn(),
+        forgetMachine: jest.fn(async () => true),
+        changeBlocker: null,
+        machines:   []
     };
     return {__esModule: true, default: () => link, useMachine: () => link};
 });
@@ -146,6 +164,7 @@ function backupOf(
                 settings,
                 skipped: 0,
                 skippedBrews,
+                skippedBags: 0, skippedBagRows: 0, bagWarnings: [],
                 appVersion: "2.6.0",
                 exportedAt: "2026-08-26T21:00:00.000Z"
             }
@@ -188,8 +207,214 @@ async function settleSheet(): Promise<void> {
 }
 
 describe("SettingsScreen", () => {
+    function sqlSettings() {
+        const db = createTestDatabase();
+        jest.spyOn(databaseModule, "appDatabase").mockReturnValue(
+            db as unknown as ReturnType<typeof databaseModule.appDatabase>);
+        return {db, settings: new Settings(new SqliteSettingsStorage())};
+    }
+
+    async function renderAppearanceSettings(settings: Settings) {
+        return renderWithProviders(
+            <AppearanceProvider settings={settings} onInvalidPreferences={mockNotify}>
+                <SettingsScreen settings={settings}/>
+            </AppearanceProvider>);
+    }
+
+    async function openAppearance() {
+        expect(screen.getAllByRole("button", {name: /^Appearance,/})).toHaveLength(1);
+        await fireEvent.press(screen.getByRole("button", {name: /^Appearance,/}));
+        await waitFor(() => expect(screen.getByRole("radio", {name: "Offline Blue"})).toBeTruthy());
+    }
+
+    async function pressRadio(name: string, selected: () => void) {
+        await waitFor(async () => {
+            await fireEvent.press(screen.getByRole("radio", {name}));
+            selected();
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+    }
+
+    it("persists the opt-in solid label switch in Appearance and retains it after reopening", async () => {
+        const {settings, db} = sqlSettings();
+        await renderAppearanceSettings(settings);
+        await openAppearance();
+        expect(screen.getByRole("switch", {name: "Solid button labels"})).not.toBeChecked();
+        await waitFor(async () => {
+            await fireEvent.press(screen.getByRole("switch", {name: "Solid button labels"}));
+            expect(settings.get("solidControlLabels")).toBe(true);
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        expect(db.getFirstSync("SELECT value FROM settings WHERE key = ?", ["solidControlLabels"]))
+            .toEqual({value: "true"});
+        await fireEvent.press(screen.getByRole("button", {name: "Close"}));
+        await openAppearance();
+        expect(screen.getByRole("switch", {name: "Solid button labels"})).toBeChecked();
+        await waitFor(async () => {
+            await fireEvent.press(screen.getByRole("switch", {name: "Solid button labels"}));
+            expect(settings.get("solidControlLabels")).toBe(false);
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        expect(new Settings(new SqliteSettingsStorage()).get("solidControlLabels")).toBe(false);
+    });
+
+    it("reports a failed label preference write and keeps the previous choice", async () => {
+        const {settings, db} = sqlSettings();
+        settings.set("solidControlLabels", false);
+        db.execSync(`CREATE TRIGGER reject_labels BEFORE UPDATE ON settings
+            WHEN NEW.key = 'solidControlLabels'
+            BEGIN SELECT RAISE(FAIL, 'disk full'); END;`);
+        await renderAppearanceSettings(settings);
+        await openAppearance();
+        await waitFor(async () => {
+            await fireEvent.press(screen.getByRole("switch", {name: "Solid button labels"}));
+            expect(mockNotify).toHaveBeenCalledWith({
+                tone: "error", message: "Could not save button labels. Please try again."
+            });
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        expect(screen.getByRole("switch", {name: "Solid button labels"})).not.toBeChecked();
+        expect(new Settings(new SqliteSettingsStorage()).get("solidControlLabels")).toBe(false);
+    });
+
+    it.each([
+        [{solidControlLabels: true}, true, false],
+        [{solidControlLabels: false}, false, false],
+        [{}, true, false],
+        [{solidControlLabels: "true"}, true, true]
+    ] as const)("restores solid labels from %j without resetting an absent or invalid preference", async (incoming, expected, warning) => {
+        const {settings} = sqlSettings();
+        settings.set("solidControlLabels", true);
+        mockPickBackup.mockResolvedValue(backupOf([], incoming));
+        mockApplyRestore.mockReturnValue({status: "restored", added: 0});
+        await renderAppearanceSettings(settings);
+        await fireEvent.press(screen.getByRole("button", {name: /^Restore from a backup,/}));
+        await settleSheet();
+        await fireEvent(screen.getByLabelText(/settings from this backup/i), "checkedChange", true);
+        await waitFor(async () => {
+            await fireEvent.press(screen.getByRole("button", {name: "Take the settings"}));
+            expect(mockApplyRestore).toHaveBeenCalled();
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        expect(new Settings(new SqliteSettingsStorage()).get("solidControlLabels")).toBe(expected);
+        const notice = {tone: "error", message: "Some appearance preferences were not restored."};
+        if (warning) expect(mockNotify).toHaveBeenCalledWith(notice);
+        else expect(mockNotify).not.toHaveBeenCalledWith(notice);
+    });
+
+    it("immediately persists independent appearance choices without Apply, retaining them after close", async () => {
+        const {settings, db} = sqlSettings();
+        await renderAppearanceSettings(settings);
+        await openAppearance();
+        expect(screen.queryByRole("button", {name: /apply/i})).toBeNull();
+        expect(screen.getByTestId("settings-screen", {includeHiddenElements: true})).toHaveProp("accessibilityElementsHidden", true);
+        expect(screen.getByTestId("settings-screen", {includeHiddenElements: true})).toHaveProp("importantForAccessibility", "no-hide-descendants");
+        await pressRadio("Themed", () =>
+            expect(screen.getByRole("radio", {name: "Themed"})).toBeChecked());
+        // Original Dark deliberately has the same visuals in either recipe mode.
+        expect(settings.get("appearanceTheme")).toBe("original");
+        await pressRadio("Light", () =>
+            expect(screen.getByRole("radio", {name: "Light"})).toBeChecked());
+        expect(db.getFirstSync("SELECT value FROM settings WHERE key = ?", ["appearanceTheme"]))
+            .toEqual({value: '"light"'});
+        expect(db.getFirstSync("SELECT value FROM settings WHERE key = ?", ["recipeColourMode"]))
+            .toEqual({value: '"themed"'});
+        await fireEvent.press(screen.getByRole("button", {name: "Close"}));
+        await openAppearance();
+        expect(screen.getByRole("radio", {name: "Light"})).toBeChecked();
+        expect(screen.getByRole("radio", {name: "Themed"})).toBeChecked();
+    });
+
+    it("keeps the last persisted selection and explicitly reports either failed appearance write", async () => {
+        const {settings, db} = sqlSettings();
+        settings.set("appearanceTheme", "blue");
+        settings.set("recipeColourMode", "themed");
+        db.execSync(`CREATE TRIGGER reject_appearance BEFORE UPDATE ON settings
+            WHEN NEW.key IN ('appearanceTheme', 'recipeColourMode')
+            BEGIN SELECT RAISE(FAIL, 'disk full'); END;`);
+        await renderAppearanceSettings(settings);
+        await openAppearance();
+        await pressRadio("Light", () => expect(mockNotify).toHaveBeenCalledWith({
+            tone: "error", message: "Could not save this appearance. Please try again."
+        }));
+        await pressRadio("Original", () => expect(mockNotify).toHaveBeenCalledWith({
+            tone: "error", message: "Could not save recipe colours. Please try again."
+        }));
+        expect(screen.getByRole("radio", {name: "Offline Blue"})).toBeChecked();
+        expect(screen.getByRole("radio", {name: "Themed"})).toBeChecked();
+        expect(new Settings(new SqliteSettingsStorage()).get("appearanceTheme")).toBe("blue");
+        expect(new Settings(new SqliteSettingsStorage()).get("recipeColourMode")).toBe("themed");
+    });
+
+    it("shows validated fallbacks in the sheet rather than selecting unknown stored enum strings", async () => {
+        const {settings, db} = sqlSettings();
+        db.runSync("INSERT INTO settings (key, value) VALUES (?, ?)", ["appearanceTheme", '"future"']);
+        db.runSync("INSERT INTO settings (key, value) VALUES (?, ?)", ["recipeColourMode", '"future"']);
+        await renderAppearanceSettings(settings);
+        await openAppearance();
+        expect(screen.getByRole("radio", {name: "Original Dark"})).toBeChecked();
+        expect(screen.getByRole("radio", {name: "Original"})).toBeChecked();
+        expect(screen.getAllByRole("radio", {checked: true})).toHaveLength(2);
+    });
+
+    it.each([
+        [{appearanceTheme: "light", recipeColourMode: "themed"}, "light", "themed", false],
+        [{}, "blue", "original", false],
+        [{appearanceTheme: 9, recipeColourMode: "themed"}, "blue", "themed", true],
+        [{appearanceTheme: "magenta", recipeColourMode: false}, "magenta", "original", true],
+        [{appearanceTheme: "future", recipeColourMode: "themed"}, "blue", "themed", true],
+        [{appearanceTheme: "light", recipeColourMode: "future"}, "light", "original", true],
+        [{appearanceTheme: "future", recipeColourMode: "future"}, "blue", "original", true]
+    ] as const)("restores appearance preferences independently from %j using real SQL", async (incoming, theme, mode, warning) => {
+        const {settings} = sqlSettings();
+        settings.set("appearanceTheme", "blue");
+        mockPickBackup.mockResolvedValue(backupOf([], incoming));
+        mockApplyRestore.mockReturnValue({status: "restored", added: 0});
+        await renderAppearanceSettings(settings);
+        await fireEvent.press(screen.getByRole("button", {name: /^Restore from a backup,/}));
+        await settleSheet();
+        await fireEvent(screen.getByLabelText(/settings from this backup/i), "checkedChange", true);
+        await waitFor(async () => {
+            await fireEvent.press(screen.getByRole("button", {name: "Take the settings"}));
+            expect(mockApplyRestore).toHaveBeenCalled();
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        const reopened = new Settings(new SqliteSettingsStorage());
+        expect(reopened.get("appearanceTheme")).toBe(theme);
+        expect(reopened.get("recipeColourMode")).toBe(mode);
+        const notice = {tone: "error", message: "Some appearance preferences were not restored."};
+        if (warning) expect(mockNotify).toHaveBeenCalledWith(notice);
+        else expect(mockNotify).not.toHaveBeenCalledWith(notice);
+    });
+
+    it("reports rejected SQL during restore without claiming success", async () => {
+        const {settings, db} = sqlSettings();
+        settings.set("appearanceTheme", "blue");
+        db.execSync(`CREATE TRIGGER reject_restore BEFORE UPDATE ON settings
+            WHEN NEW.key = 'appearanceTheme' BEGIN SELECT RAISE(FAIL, 'disk full'); END;`);
+        mockPickBackup.mockResolvedValue(backupOf([], {appearanceTheme: "light"}));
+        mockApplyRestore.mockReturnValue({status: "restored", added: 0});
+        await renderAppearanceSettings(settings);
+        await fireEvent.press(screen.getByRole("button", {name: /^Restore from a backup,/}));
+        await settleSheet();
+        await fireEvent(screen.getByLabelText(/settings from this backup/i), "checkedChange", true);
+        await waitFor(async () => {
+            await fireEvent.press(screen.getByRole("button", {name: "Take the settings"}));
+            expect(mockNotify).toHaveBeenCalledWith({
+                tone: "error", message: "The restore could not be completed. Some settings could not be saved."
+            });
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        expect(mockNotify).not.toHaveBeenCalledWith(expect.objectContaining({tone: "success"}));
+        expect(new Settings(new SqliteSettingsStorage()).get("appearanceTheme")).toBe("blue");
+    });
+
+    it("keeps feed management reachable with no subscriptions", async () => {
+        const settings = new Settings(memoryStorage());
+        await renderWithProviders(<SettingsScreen settings={settings}/>);
+        await fireEvent.press(screen.getByRole("button", {
+            name: "Roaster feeds, Manage subscriptions and declined offers."
+        }));
+        expect(mockPush).toHaveBeenCalledWith("/subscriptions");
+    });
+
     beforeEach(() => {
         jest.clearAllMocks();
+        jest.spyOn(databaseModule, "appDatabase").mockReturnValue(
+            createTestDatabase() as ReturnType<typeof databaseModule.appDatabase>);
         mockLibraryRecipes = [];
         mockUnreadableCount = 0;
         mockAllRecipesThrows = false;
@@ -203,22 +428,59 @@ describe("SettingsScreen", () => {
         mockBrewStore.restore.mockReturnValue(0);
     });
 
+    afterEach(() => jest.restoreAllMocks());
+
     it("groups app brew preferences separately and preserves their settings", async () => {
         const settings = new Settings(memoryStorage());
         const rendered = await renderWithProviders(<SettingsScreen settings={settings}/>);
         const order = renderOrder(rendered.toJSON());
         const brewing = order.indexOf("BREWING");
-        expect(brewing).toBeGreaterThan(order.indexOf("MACHINE"));
-        for (const label of ["Animate the brew chart", "Ask how a brew was", "Brew detail storage"]) {
+        expect(brewing).toBeGreaterThan(order.indexOf("MACHINES"));
+        for (const label of ["Start brewing automatically", "Animate the brew chart", "Ask how a brew was", "Brew detail storage"]) {
             expect(order.indexOf(label)).toBeGreaterThan(brewing);
             expect(order.indexOf(label)).toBeLessThan(order.indexOf("XBLOOM ACCOUNT"));
         }
+        expect(screen.getAllByRole("switch", {name: "Start brewing automatically"})).toHaveLength(1);
+        await fireEvent.press(screen.getByRole("switch", {name: "Start brewing automatically"}));
+        expect(settings.get("machineAutoStart")).toBe(true);
         await fireEvent.press(screen.getByRole("switch", {name: "Animate the brew chart"}));
         expect(settings.get("animateBrewChart")).toBe(false);
         await fireEvent.press(screen.getByRole("switch", {name: "Ask how a brew was"}));
         expect(settings.get("askForRatings")).toBe(false);
         await fireEvent.press(screen.getByRole("radio", {name: "50 MB"}));
         expect(settings.get("brewTraceBudgetMB")).toBe(50);
+    });
+
+    it("lets the last settings scroll clear of a three-button navigation bar", async () => {
+        // The screen is drawn under Android's 48 point navigation bar. With the
+        // old fixed 48 point end, the storage control at the bottom could
+        // scroll no further than the bar's top edge.
+        await renderWithProviders(
+            <SafeAreaProvider initialMetrics={THREE_BUTTON_METRICS}>
+                <SettingsScreen settings={new Settings(memoryStorage())}/>
+            </SafeAreaProvider>
+        );
+        const content = StyleSheet.flatten(
+            screen.getByTestId("settings-scroll").props.contentContainerStyle
+        );
+
+        expect(content.paddingBottom).toBe(48 + 24);
+    });
+
+    it("keeps its designed scroll end on a gesture navigation bar", async () => {
+        // A gesture bar is a thin strip with a handle on it, so the end the
+        // screen was designed with already clears it. No extra gap.
+        const gesture = {...THREE_BUTTON_METRICS, insets: {...THREE_BUTTON_METRICS.insets, bottom: 16}};
+        await renderWithProviders(
+            <SafeAreaProvider initialMetrics={gesture}>
+                <SettingsScreen settings={new Settings(memoryStorage())}/>
+            </SafeAreaProvider>
+        );
+        const content = StyleSheet.flatten(
+            screen.getByTestId("settings-scroll").props.contentContainerStyle
+        );
+
+        expect(content.paddingBottom).toBe(48);
     });
 
     it("shows the coffee marker toggle in its stored state", async () => {
@@ -229,6 +491,18 @@ describe("SettingsScreen", () => {
 
         expect(screen.getByLabelText("Show the COFFEE marker").props.accessibilityState.checked)
             .toBe(false);
+    });
+
+    it("keeps coffee details on cards off by default and persists both choices", async () => {
+        const storage = memoryStorage();
+        const settings = new Settings(storage);
+        await renderWithProviders(<SettingsScreen settings={settings}/>);
+        const toggle = () => screen.getByLabelText("Coffee details on cards");
+        expect(toggle().props.accessibilityState.checked).toBe(false);
+        await fireEvent(toggle(), "checkedChange", true);
+        expect(new Settings(storage).get("showRecipeCardDetails")).toBe(true);
+        await fireEvent(toggle(), "checkedChange", false);
+        expect(new Settings(storage).get("showRecipeCardDetails")).toBe(false);
     });
 
     it("persists a change to the toggle", async () => {
@@ -261,22 +535,51 @@ describe("SettingsScreen", () => {
         expect(new Settings(storage).get("dotMatrixProfile")).toBe(true);
     });
 
-    it("offers recipe pictures, off until someone asks for them", async () => {
-        // Off by default on purpose: the setting exists to find out whether a
-        // pod photo or a sharer's picture helps at all.
+    it("offers recipe pictures, on until someone turns them off", async () => {
+        // On by default: most recipes now arrive with a pod photo, a sharer's
+        // picture or a coffee photo, and a picture that will not load falls
+        // back to the accent mark.
         await renderWithProviders(<SettingsScreen settings={new Settings(memoryStorage())}/>);
 
-        expect(screen.getByLabelText("Show recipe pictures")
-            .props.accessibilityState.checked).toBe(false);
+        expect(screen.getByLabelText("Pictures in ABOUT")
+            .props.accessibilityState.checked).toBe(true);
+        expect(screen.getByLabelText("Recipe card photos").props.accessibilityState.checked).toBe(false);
+        expect(screen.getByLabelText("Shelf photo previews").props.accessibilityState.checked).toBe(true);
+        expect(screen.getByText("Show coffee photos in your own shelves, tag shelves and eligible auto shelves.")).toBeTruthy();
     });
 
-    it("persists recipe pictures", async () => {
+    it("changes each picture surface independently", async () => {
+        const settings = new Settings(memoryStorage());
+        await renderWithProviders(<SettingsScreen settings={settings}/>);
+        await fireEvent(screen.getByLabelText("Pictures in ABOUT"), "checkedChange", false);
+        expect(settings.get("showShelfPhotoPreviews")).toBe(true);
+        expect(settings.get("showRecipeCardPhotos")).toBe(false);
+        await fireEvent(screen.getByLabelText("Recipe card photos"), "checkedChange", true);
+        await fireEvent(screen.getByLabelText("Shelf photo previews"), "checkedChange", false);
+        expect(settings.get("showRecipeAvatars")).toBe(false);
+        expect(settings.get("showRecipeCardPhotos")).toBe(true);
+        expect(settings.get("showShelfPhotoPreviews")).toBe(false);
+    });
+
+    it("persists recipe pictures turned off", async () => {
         const storage = memoryStorage();
 
         await renderWithProviders(<SettingsScreen settings={new Settings(storage)}/>);
-        await fireEvent(screen.getByLabelText("Show recipe pictures"), "checkedChange", true);
+        await fireEvent(screen.getByLabelText("Pictures in ABOUT"), "checkedChange", false);
 
-        expect(new Settings(storage).get("showRecipeAvatars")).toBe(true);
+        expect(new Settings(storage).get("showRecipeAvatars")).toBe(false);
+    });
+
+    it("shows recipe pictures off for someone who turned them off", async () => {
+        // The default moved, the choice did not: a stored false is a row, and
+        // a row wins over the default.
+        const settings = new Settings(memoryStorage());
+        settings.set("showRecipeAvatars", false);
+
+        await renderWithProviders(<SettingsScreen settings={settings}/>);
+
+        expect(screen.getByLabelText("Pictures in ABOUT")
+            .props.accessibilityState.checked).toBe(false);
     });
 
     it("does not offer the one-line hints", async () => {
@@ -323,6 +626,33 @@ describe("SettingsScreen", () => {
         expect(screen.getByText(/card always stores/i)).toBeTruthy();
     });
 
+    it("keeps roaster feeds reachable before the first subscription", async () => {
+        await renderWithProviders(<SettingsScreen settings={new Settings(memoryStorage())}/>);
+        await fireEvent.press(screen.getByRole("button", {
+            name: "Roaster feeds, Manage subscriptions and declined offers."
+        }));
+        expect(mockPush).toHaveBeenCalledWith("/subscriptions");
+    });
+
+    it("shows roaster subscriptions once there is a subscription", async () => {
+        const settings = new Settings(memoryStorage());
+        settings.set("roasterSubscriptions", serialiseSubscriptions([{
+            feed: "https://roaster.example/feed.json", roaster: "Example Roasters",
+            lastSync: 0, lastAttempt: 0, paused: false
+        }]));
+        await renderWithProviders(<SettingsScreen settings={settings}/>);
+        expect(screen.getByText("Roaster feeds")).toBeTruthy();
+        expect(screen.getByText("Manage subscriptions and declined offers.")).toBeTruthy();
+    });
+
+    it("shows roaster subscriptions when only a don't-ask-again is left to undo", async () => {
+        const settings = new Settings(memoryStorage());
+        settings.set("roasterFeedOptOut", serialiseFeedOptOut([feedKey("https://roaster.example/feed.json") ?? ""]));
+        await renderWithProviders(<SettingsScreen settings={settings}/>);
+        expect(screen.getByText("Roaster feeds")).toBeTruthy();
+        expect(screen.getByText("Manage subscriptions and declined offers.")).toBeTruthy();
+    });
+
     it("offers backup and restore", async () => {
         await renderWithProviders(<SettingsScreen settings={new Settings(memoryStorage())}/>);
 
@@ -362,6 +692,19 @@ describe("SettingsScreen", () => {
         );
     });
 
+    it("refuses a backup that would silently drop unreadable historical bag attribution", async () => {
+        mockBrewStore.all.mockImplementationOnce(() => { throw new BagAttributionError("brew-a"); });
+        mockExportBackup.mockResolvedValue({ok: true});
+        await renderWithProviders(<SettingsScreen settings={new Settings(memoryStorage())}/>);
+        await fireEvent.press(screen.getByRole("button",
+            {name: "Back up my recipes, Writes a file and hands it to the share sheet."}));
+        expect(mockExportBackup).not.toHaveBeenCalled();
+        expect(mockNotify).toHaveBeenCalledWith(expect.objectContaining({
+            tone: "error",
+            message: "A brew's saved bag could not be read, so the backup was not made."
+        }));
+    });
+
     it("hands the whole library and the live settings to the exporter", async () => {
         // Rewiring this row to onRestore, or passing the wrong arguments, used
         // to leave every test green because none of them pressed it.
@@ -387,6 +730,115 @@ describe("SettingsScreen", () => {
         expect(Object.keys(snapshot).sort()).toEqual(
             Object.keys(DEFAULTS).filter(key => !NOT_IN_BACKUP.includes(key as SettingKey)).sort()
         );
+    });
+
+    it("backs up existing bags even with the experiment disabled", async () => {
+        const db = createTestDatabase();
+        jest.spyOn(databaseModule, "appDatabase").mockReturnValue(
+            db as ReturnType<typeof databaseModule.appDatabase>);
+        const bags = new CoffeeBagDatabase();
+        bags.create(bagFixture());
+        bags.correct("bag-a", 100);
+        const settings = new Settings(memoryStorage());
+        expect(settings.get("bagExperimentEnabled")).toBe(false);
+        mockExportBackup.mockResolvedValue({ok: true});
+        await renderWithProviders(<SettingsScreen settings={settings}/>);
+        await fireEvent.press(screen.getByRole("button", {name: /^Back up my recipes,/}));
+        expect(mockExportBackup.mock.calls[0][4]).toEqual(bags.exportInventory());
+        expect(mockExportBackup.mock.calls[0][1]).not.toHaveProperty("bagExperimentEnabled");
+        expect(mockExportBackup.mock.calls[0][1]).not.toHaveProperty("bagTracker");
+    });
+
+    it("discovers legacy-only inventory for backup without requiring an opt-in", async () => {
+        const db = createTestDatabase();
+        jest.spyOn(databaseModule, "appDatabase").mockReturnValue(
+            db as ReturnType<typeof databaseModule.appDatabase>);
+        const old = {id: "legacy", recipeUuid: "missing", sizeGrams: 250,
+            boughtOn: "2026-10-01", addedAt: 10, countedFrom: 100, gramsAtCount: 120};
+        db.execSync(`CREATE TABLE coffee_bags (id TEXT PRIMARY KEY, recipeUuid TEXT,
+            countedFrom INTEGER, finishedAt INTEGER DEFAULT 0, bag TEXT);`);
+        db.runSync("INSERT INTO coffee_bags VALUES (?, ?, ?, 0, ?);",
+            [old.id, old.recipeUuid, old.countedFrom, JSON.stringify(old)]);
+        mockExportBackup.mockResolvedValue({ok: true});
+        await renderWithProviders(<SettingsScreen settings={new Settings(memoryStorage())}/>);
+        await fireEvent.press(screen.getByRole("button", {name: /^Back up my recipes,/}));
+        expect(mockExportBackup.mock.calls[0][4]?.bags[0])
+            .toMatchObject({bag: {id: "legacy"}, baselineGrams: 120, needsCheck: true});
+    });
+
+    it("refuses to make an incomplete backup when existing inventory is unreadable", async () => {
+        const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+        const db = createTestDatabase();
+        jest.spyOn(databaseModule, "appDatabase").mockReturnValue(
+            db as ReturnType<typeof databaseModule.appDatabase>);
+        new CoffeeBagDatabase().create(bagFixture());
+        db.runSync("UPDATE coffee_bags_v2 SET bag = '{}';");
+        await renderWithProviders(<SettingsScreen settings={new Settings(memoryStorage())}/>);
+        await fireEvent.press(screen.getByRole("button", {name: /^Back up my recipes,/}));
+        expect(mockExportBackup).not.toHaveBeenCalled();
+        expect(mockNotify).toHaveBeenCalledWith({
+            tone: "error", message: "Your coffee bags could not be read, so the backup was not made."
+        });
+        expect(warn).toHaveBeenCalled();
+    });
+
+    it.each([false, true])(
+        "restores independent bags with local opt-in unchanged, even when bag writes fail: %s",
+        async fail => {
+            const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+            const db = createTestDatabase();
+            jest.spyOn(databaseModule, "appDatabase").mockReturnValue(
+                db as ReturnType<typeof databaseModule.appDatabase>);
+            new CoffeeBagDatabase();
+            if (fail) db.execSync(`CREATE TRIGGER reject_bags BEFORE INSERT ON coffee_bags_v2
+                BEGIN SELECT RAISE(FAIL, 'disk full'); END;`);
+            const inventory: BagInventoryBackup = {version: 2, bags: [{
+                bag: bagFixture(), baselineGrams: 100, needsCheck: false,
+                linkedRecipeUuids: [], runs: []
+            }], selections: []};
+            const incoming = backupOf([], {bagExperimentEnabled: true, bagTracker: "beanconqueror"});
+            mockPickBackup.mockResolvedValue({
+                ...incoming,
+                result: {...incoming.result, payload: {...incoming.result.payload, bagInventory: inventory}}
+            });
+            mockApplyRestore.mockReturnValue({status: "restored", added: 0});
+            const settings = new Settings(memoryStorage());
+            settings.set("bagTracker", "xbrw");
+            await renderWithProviders(<SettingsScreen settings={settings}/>);
+            await fireEvent.press(screen.getByRole("button", {name: /^Restore from a backup,/}));
+            await fireEvent(screen.getByLabelText(/settings from this backup/i), "checkedChange", true);
+            await waitFor(async () => {
+                await fireEvent.press(screen.getByRole("button", {name: /Restore.*bags/}));
+                expect(mockNotify).toHaveBeenCalledWith(fail
+                    ? {tone: "error", message: "Recipes were restored, but coffee bags could not be restored."}
+                    : {tone: "success", message: "1 coffee bag restored"});
+            }, {timeout: SHEET_PRESS_TIMEOUT});
+            expect(settings.get("bagExperimentEnabled")).toBe(false);
+            expect(settings.get("bagTracker")).toBe("xbrw");
+            expect(new CoffeeBagDatabase().get("bag-a") === null).toBe(fail);
+            expect(warn.mock.calls.length > 0).toBe(fail);
+        }
+    );
+
+    it("reports bag damage even if the only successful work was restoring settings", async () => {
+        const incoming = backupOf([], {temperatureUnit: "F"});
+        mockPickBackup.mockResolvedValue({
+            ...incoming, result: {...incoming.result, payload: {
+                ...incoming.result.payload, skippedBags: 1,
+                bagWarnings: ["This bag inventory version is not supported."]
+            }}
+        });
+        mockApplyRestore.mockReturnValue({status: "restored", added: 0});
+        await renderWithProviders(<SettingsScreen settings={new Settings(memoryStorage())}/>);
+        await fireEvent.press(screen.getByRole("button", {name: /^Restore from a backup,/}));
+        await fireEvent(screen.getByLabelText(/settings from this backup/i), "checkedChange", true);
+        await waitFor(async () => {
+            await fireEvent.press(screen.getByRole("button", {name: "Take the settings"}));
+            expect(mockNotify).toHaveBeenCalledWith({
+                tone: "error",
+                message: "Some coffee bag data could not be restored. Check affected quantities and choices."
+            });
+        }, {timeout: SHEET_PRESS_TIMEOUT});
     });
 
     it("no longer carries the retired rail hint in a backup", async () => {
@@ -416,6 +868,9 @@ describe("SettingsScreen", () => {
         const storage = memoryStorage();
         const settings = new Settings(storage);
         settings.set("machineDeviceId", "a-peripheral-on-this-phone-only");
+        settings.set("machineControlRecovery", JSON.stringify({
+            version: 1, deviceId: "mine", serial: null, tool: "grind"
+        }));
         await renderWithProviders(<SettingsScreen settings={settings}/>);
 
         await fireEvent.press(screen.getByRole("button",
@@ -423,6 +878,7 @@ describe("SettingsScreen", () => {
 
         const snapshot = mockExportBackup.mock.calls[0][1] as Record<string, unknown>;
         expect(snapshot).not.toHaveProperty("machineDeviceId");
+        expect(snapshot).not.toHaveProperty("machineControlRecovery");
     });
 
     it("ignores a machine identifier a backup carries anyway", async () => {
@@ -432,7 +888,11 @@ describe("SettingsScreen", () => {
         const storage = memoryStorage();
         const settings = new Settings(storage);
         settings.set("machineDeviceId", "mine");
-        mockPickBackup.mockResolvedValue(backupOf([recipeNamed("A", "u1")], {machineDeviceId: "theirs"}));
+        const marker = JSON.stringify({version: 1, deviceId: "mine", serial: null, tool: "grind"});
+        settings.set("machineControlRecovery", marker);
+        mockPickBackup.mockResolvedValue(backupOf([recipeNamed("A", "u1")], {
+            machineDeviceId: "theirs", machineControlRecovery: "untrusted marker"
+        }));
         mockApplyRestore.mockReturnValue({status: "restored", added: 1});
         await renderWithProviders(<SettingsScreen settings={settings}/>);
 
@@ -444,6 +904,7 @@ describe("SettingsScreen", () => {
         await fireEvent.press(screen.getByRole("button", {name: /add to my library/i}));
 
         expect(new Settings(storage).get("machineDeviceId")).toBe("mine");
+        expect(new Settings(storage).get("machineControlRecovery")).toBe(marker);
     });
 
     it("shows the brew detail storage budget and stores a choice of 25 MB", async () => {
@@ -487,6 +948,38 @@ describe("SettingsScreen", () => {
         expect(mockNotify).not.toHaveBeenCalledWith(expect.objectContaining({tone: "error"}));
     });
 
+    it("refetches restored catalogues while retaining paused subscriptions and import choices", async () => {
+        const storage = memoryStorage();
+        const feed = "https://roaster.example/feed.json";
+        const subscriptions = JSON.stringify([{
+            feed, roaster: "Roaster", paused: true, lastSync: 1000, lastAttempt: 2000, pinnedAt: 123
+        }]);
+        const prints = JSON.stringify({u1: "brewing content"});
+        mockPickBackup.mockResolvedValue(backupOf([recipeNamed("A", "u1")], {
+            roasterSubscriptions: subscriptions,
+            roasterFeedOptOut: JSON.stringify([feed]),
+            importFingerprints: prints,
+            roasterCatalogue: "untrusted cache",
+            roasterAlerts: "untrusted alerts"
+        }));
+        mockApplyRestore.mockReturnValue({status: "restored", added: 1});
+        await renderWithProviders(<SettingsScreen settings={new Settings(storage)}/>);
+        await fireEvent.press(screen.getByRole("button",
+            {name: "Restore from a backup, Adds anything your library does not already have."}));
+        await settleSheet();
+        await fireEvent(screen.getByLabelText(/settings from this backup/i), "checkedChange", true);
+        await fireEvent.press(screen.getByRole("button", {name: /add to my library/i}));
+
+        const restored = new Settings(storage);
+        expect(JSON.parse(restored.get("roasterSubscriptions"))).toEqual([{
+            feed, roaster: "Roaster", paused: true, lastSync: 0, lastAttempt: 0, pinnedAt: 123
+        }]);
+        expect(restored.get("roasterFeedOptOut")).toBe(JSON.stringify([feed]));
+        expect(restored.get("importFingerprints")).toBe(prints);
+        expect(restored.get("roasterCatalogue")).toBe("");
+        expect(restored.get("roasterAlerts")).toBe("");
+    });
+
     it("restores every setting a backup carries, not a subset of them", async () => {
         // The other half of the same omission: a key can be in the snapshot and
         // still be dropped on the way back in, which loses the preference at the
@@ -515,6 +1008,24 @@ describe("SettingsScreen", () => {
         }
     });
 
+    it.each([false, true])("restores legacy picture %s over newer independent settings", async legacy => {
+        const storage = memoryStorage();
+        const settings = new Settings(storage);
+        settings.set("showRecipeCardPhotos", true);
+        settings.set("showShelfPhotoPreviews", !legacy);
+        mockPickBackup.mockResolvedValue(backupOf([recipeNamed("A", "u1")], {showRecipeAvatars: legacy}));
+        mockApplyRestore.mockReturnValue({status: "restored", added: 1});
+        await renderWithProviders(<SettingsScreen settings={settings}/>);
+        await fireEvent.press(screen.getByRole("button",
+            {name: "Restore from a backup, Adds anything your library does not already have."}));
+        await settleSheet();
+        await fireEvent(screen.getByLabelText(/settings from this backup/i), "checkedChange", true);
+        await fireEvent.press(screen.getByRole("button", {name: /add to my library/i}));
+        expect(settings.get("showRecipeAvatars")).toBe(legacy);
+        expect(settings.get("showRecipeCardPhotos")).toBe(false);
+        expect(settings.get("showShelfPhotoPreviews")).toBe(legacy);
+    });
+
     it("restores which machine you own, not just the default", async () => {
         // The generic restore test flips booleans, so a string setting round-trips
         // its own default through it and proves nothing. This one names a value
@@ -535,6 +1046,41 @@ describe("SettingsScreen", () => {
         await fireEvent.press(screen.getByRole("button", {name: /add to my library/i}));
 
         expect(new Settings(storage).get("machineModel")).toBe("original");
+    });
+
+    it("restores recipe pictures turned off, though the default is on", async () => {
+        // A backup's false is somebody's answer, or at least the value they
+        // had. It must land as a stored false, not be read as "unset" and come
+        // back on under the new default.
+        const storage = memoryStorage();
+        mockPickBackup.mockResolvedValue(
+            backupOf([recipeNamed("A", "u1")], {showRecipeAvatars: false})
+        );
+        mockApplyRestore.mockReturnValue({status: "restored", added: 1});
+        await renderWithProviders(<SettingsScreen settings={new Settings(storage)}/>);
+
+        await fireEvent.press(screen.getByRole("button",
+            {name: "Restore from a backup, Adds anything your library does not already have."}));
+        await settleSheet();
+        await fireEvent(screen.getByLabelText(/settings from this backup/i),
+                        "checkedChange", true);
+        await fireEvent.press(screen.getByRole("button", {name: /add to my library/i}));
+
+        expect(new Settings(storage).get("showRecipeAvatars")).toBe(false);
+    });
+
+    it("backs up recipe pictures turned off as off", async () => {
+        const settings = new Settings(memoryStorage());
+        settings.set("showRecipeAvatars", false);
+        mockExportBackup.mockResolvedValue({ok: true});
+        await renderWithProviders(<SettingsScreen settings={settings}/>);
+
+        await fireEvent.press(screen.getByRole("button",
+            {name: "Back up my recipes, Writes a file and hands it to the share sheet."}));
+
+        expect(mockExportBackup).toHaveBeenCalledWith(expect.anything(),
+            expect.objectContaining({showRecipeAvatars: false}),
+            expect.any(String), expect.any(Array));
     });
 
     it("reports a backup that could not be shared", async () => {
@@ -738,6 +1284,27 @@ describe("SettingsScreen", () => {
         }));
     });
 
+    it.each(["", "not-a-colour"])(
+        "reports a backup's invalid brew accent %j instead of silently restoring it", async accent => {
+            mockLibraryRecipes = [];
+            mockPickBackup.mockResolvedValue({
+                cancelled: false,
+                result: parseBackup(buildBackup([recipeNamed("A", "u1")], {}, "2.2.0", [brew({accent})]))
+            });
+            mockApplyRestore.mockReturnValue({status: "restored", added: 1});
+            mockBrewStore.restore.mockReturnValue(0);
+            await renderWithProviders(<SettingsScreen settings={new Settings(memoryStorage())}/>);
+            await fireEvent.press(screen.getByRole("button",
+                {name: "Restore from a backup, Adds anything your library does not already have."}));
+            await settleSheet();
+            await fireEvent.press(screen.getByRole("button", {name: /add to my library/i}));
+            expect(mockBrewStore.restore).toHaveBeenCalledWith([]);
+            expect(mockNotify).toHaveBeenCalledWith(expect.objectContaining({
+                tone: "error", message: "One brew in that backup could not be read."
+            }));
+        }
+    );
+
     it("says so when part of a history could not be read", async () => {
         // A short history is not a failed restore, but a user told only what
         // landed has no way to know something did not.
@@ -854,6 +1421,100 @@ describe("SettingsScreen", () => {
             .queryByText(/deletes 1 recipe/i)).toBeNull();
     });
 
+    describe("forgetting a machine", () => {
+        // Owner report, 2026-10-19: Forget acted on the tap, and a machine was
+        // forgotten by accident. It now asks first, in a sheet the screen owns.
+        type Link = {
+            remembered: string; status: string; changeBlocker: string | null;
+            machines: unknown[]; forget: jest.Mock; forgetMachine: jest.Mock;
+        };
+        const link = (): Link => jest.requireMock("@/hooks/useMachine").useMachine() as Link;
+        const saved = {id: "WORK", label: "Work", model: "studio", modelString: "",
+                       advertisedName: "", serial: ""};
+
+        function machineSettings(): Settings {
+            const settings = new Settings(memoryStorage());
+            settings.set("savedMachines", JSON.stringify([saved]));
+            settings.set("machineDeviceId", saved.id);
+            return settings;
+        }
+
+        async function openManagement(): Promise<void> {
+            await fireEvent.press(screen.getByRole("button", {name: /^Work, /}));
+            await fireEvent.press(screen.getByRole("button", {name: /^Manage machine/}));
+            await settleSheet();
+        }
+
+        async function askToForget(): Promise<void> {
+            await openManagement();
+            await waitFor(async () => {
+                await fireEvent.press(screen.getByRole("button", {name: /^Forget this machine/}));
+                expect(screen.getByText("Forget Work?")).toBeTruthy();
+            }, {timeout: SHEET_PRESS_TIMEOUT});
+            await settleSheet();
+        }
+
+        beforeEach(() => {
+            Object.assign(link(), {
+                remembered: "WORK", status: "disconnected", changeBlocker: null, machines: [saved]
+            });
+            link().forget.mockClear();
+            link().forgetMachine.mockClear();
+        });
+        afterEach(() => {
+            Object.assign(link(), {
+                remembered: "", status: "disconnected", changeBlocker: null, machines: []
+            });
+        });
+
+        it("asks first, and forgets nothing until the answer is Forget", async () => {
+            await renderWithProviders(<SettingsScreen settings={machineSettings()}/>);
+            await askToForget();
+
+            expect(screen.getByText("Forget Work?")).toBeTruthy();
+            expect(screen.getByTestId("settings-screen", {includeHiddenElements: true})
+                .props.accessibilityElementsHidden).toBe(true);
+            expect(screen.getByText(
+                "It comes off your list. To use it again, switch it on nearby and add it again."
+            )).toBeTruthy();
+            expect(link().forgetMachine).not.toHaveBeenCalled();
+            expect(link().forget).not.toHaveBeenCalled();
+
+            await fireEvent.press(screen.getByRole("button", {name: "Forget Work"}));
+
+            expect(link().forgetMachine).toHaveBeenCalledWith("WORK");
+        });
+
+        it("keeps the machine when the answer is Keep it", async () => {
+            await renderWithProviders(<SettingsScreen settings={machineSettings()}/>);
+            await askToForget();
+            await fireEvent.press(screen.getByRole("button", {name: "Keep Work"}));
+            await settleSheet();
+
+            expect(link().forgetMachine).not.toHaveBeenCalled();
+            expect(link().forget).not.toHaveBeenCalled();
+            expect(screen.getByTestId("settings-screen").props.accessibilityElementsHidden)
+                .toBe(false);
+            expect(screen.getByText("Manage machine")).toBeTruthy();
+        });
+
+        it("disables forgetting in management while a brew holds the link", async () => {
+            link().changeBlocker = "A brew is running. Stop it or let it finish before changing machines.";
+            await renderWithProviders(<SettingsScreen settings={machineSettings()}/>);
+            await openManagement();
+
+            const forget = screen.getByRole("button", {name: /^Forget this machine/});
+            expect(forget).toBeDisabled();
+            expect(forget.props.accessibilityLabel).toContain(link().changeBlocker);
+            await fireEvent.press(forget);
+            await settleSheet();
+
+            expect(screen.queryByText("Forget Work?")).toBeNull();
+            expect(link().forget).not.toHaveBeenCalled();
+            expect(link().forgetMachine).not.toHaveBeenCalled();
+        });
+    });
+
     it("deletes the whole library, on the real count, only after confirming", async () => {
         mockLibraryRecipes = [
             recipeNamed("A", "u1"), recipeNamed("B", "u2"), recipeNamed("C", "u3")
@@ -915,7 +1576,7 @@ describe("SettingsScreen", () => {
         expect(screen.getByText(/cannot be undone/i)).toBeTruthy();
     });
 
-    it("opens About from the top of the screen, not the bottom", async () => {
+    it("opens About from the final row after the ordered preference groups", async () => {
         await renderWithProviders(<SettingsScreen settings={accountOn()}/>);
 
         // SettingsActionRow folds its label and detail into one accessible
@@ -929,32 +1590,24 @@ describe("SettingsScreen", () => {
 
         expect(mockPush).toHaveBeenCalledWith("/about");
 
-        // The name only proves the row exists and works; it says nothing about
-        // where it sits. Moving About to the bottom — the regression this test
-        // is named for — would leave the assertion above green, so position is
-        // checked directly against every other section, including the two
-        // this task adds.
         const order = renderOrder(screen.toJSON());
         const indexOf = (text: string) => order.indexOf(text);
-        expect(indexOf("About XBRW++")).toBeGreaterThanOrEqual(0);
-        expect(indexOf("About XBRW++")).toBeLessThan(indexOf("RECIPE LIST"));
-        expect(indexOf("RECIPE LIST")).toBeLessThan(indexOf("UNITS"));
-        expect(indexOf("UNITS")).toBeLessThan(indexOf("XBLOOM ACCOUNT"));
-        expect(indexOf("XBLOOM ACCOUNT")).toBeLessThan(indexOf("LIBRARY"));
+        const headings = ["MACHINES", "BREWING", "UNITS", "RECIPE LIST",
+                          "XBLOOM ACCOUNT", "LIBRARY", "About XBRW++"];
+        expect(indexOf(headings[0])).toBeGreaterThanOrEqual(0);
+        for (let index = 1; index < headings.length; index++) {
+            expect(indexOf(headings[index])).toBeGreaterThan(indexOf(headings[index - 1]));
+        }
+        expect(screen.queryByText("Brew history")).toBeNull();
+        expect(screen.queryByText("What leaves this device")).toBeNull();
     });
 
-    // Placement is the whole argument for the tile. Put it down with About and
-    // it is a row almost nobody scrolls to; the point of it is that it sits
-    // among the things people actually open Settings for.
-    it("puts the tip jar above the preferences, not down with About", async () => {
+    it("keeps support in the fixed header rather than the preferences scroll", async () => {
         await renderWithProviders(<SettingsScreen settings={accountOn()}/>);
 
-        expect(screen.getByTestId("support-tile")).toBeTruthy();
-
-        const order = renderOrder(screen.toJSON());
-        const indexOf = (text: string) => order.indexOf(text);
-        expect(indexOf(SUPPORT_TITLE)).toBeGreaterThan(indexOf("Brew history"));
-        expect(indexOf(SUPPORT_TITLE)).toBeLessThan(indexOf("RECIPE LIST"));
+        expect(screen.queryByTestId("support-tile")).toBeNull();
+        expect(screen.getByRole("link", {name: `${SUPPORT_TITLE}. Opens in your browser.`})).toBeTruthy();
+        expect(within(screen.getByTestId("settings-scroll")).queryByText(SUPPORT_TITLE)).toBeNull();
     });
 
     // It unlocks nothing, so it stores nothing. A key added here would also
@@ -1067,6 +1720,7 @@ describe("SettingsScreen", () => {
             expect(screen.queryByText("LABS")).toBeNull();
             expect(screen.queryByText("CARD DIAGNOSTICS")).toBeNull();
             expect(screen.queryByRole("button", {name: /^Machine console/})).toBeNull();
+            expect(screen.queryByRole("switch", {name: "Write Easy Mode slots on selection"})).toBeNull();
         });
 
         it("offers card diagnostics and the guarded console from Labs", async () => {
@@ -1075,6 +1729,7 @@ describe("SettingsScreen", () => {
             const rendered = await renderWithProviders(<SettingsScreen settings={settings}/>);
             const order = renderOrder(rendered.toJSON());
             expect(order.indexOf("CARD DIAGNOSTICS")).toBeGreaterThan(order.indexOf("LABS"));
+            expect(order.indexOf("About XBRW++")).toBeGreaterThan(order.indexOf("CARD DIAGNOSTICS"));
             await fireEvent.press(screen.getByRole("button", {name: /^Machine console/}));
             expect(mockPush).toHaveBeenCalledWith("/machine");
             expect(settings.get("machineConsoleAcknowledged")).toBe(false);
@@ -1091,20 +1746,121 @@ describe("SettingsScreen", () => {
                 {name: "Hide Labs, Anything you switched on here stays on."})).toBeTruthy();
         });
 
-        it("switches the Beanconqueror handoff on from Labs", async () => {
+        it("offers one-tap Easy Mode writing only as a default-off Labs opt-in", async () => {
+            const storage = memoryStorage();
+            const settings = new Settings(storage);
+            settings.set("labsUnlocked", true);
+            await renderWithProviders(<SettingsScreen settings={settings}/>);
+            expect(screen.getByRole("switch", {name: "Write Easy Mode slots on selection"})).not.toBeChecked();
+            expect(screen.getByText(/choosing a slot writes all three slot drafts/i)).toBeTruthy();
+            await fireEvent.press(screen.getByRole("switch", {name: "Write Easy Mode slots on selection"}));
+            expect(new Settings(storage).get("easyModeOneTapWrite")).toBe(true);
+            mockExportBackup.mockResolvedValue({ok: true});
+            await fireEvent.press(screen.getByRole("button", {name: /^Back up my recipes,/}));
+            expect(mockExportBackup.mock.calls[0][1]).not.toHaveProperty("easyModeOneTapWrite");
+            await fireEvent.press(screen.getByRole("button",
+                {name: "Hide Labs, Anything you switched on here stays on."}));
+            expect(settings.get("easyModeOneTapWrite")).toBe(true);
+        });
+
+        it("reports a refused one-tap preference write without enabling the experiment", async () => {
+            const {settings, db} = sqlSettings();
+            settings.set("labsUnlocked", true);
+            settings.set("easyModeOneTapWrite", false);
+            db.execSync(`CREATE TRIGGER reject_one_tap BEFORE UPDATE ON settings
+                WHEN NEW.key = 'easyModeOneTapWrite'
+                BEGIN SELECT RAISE(FAIL, 'disk full'); END;`);
+            const warning = jest.spyOn(console, "warn").mockImplementation(() => {});
+            try {
+                await renderWithProviders(<SettingsScreen settings={settings}/>);
+                await fireEvent.press(screen.getByRole("switch", {name: "Write Easy Mode slots on selection"}));
+                expect(mockNotify).toHaveBeenCalledWith({
+                    tone: "error", message: "Could not change Easy Mode writing. Your setting has not changed."
+                });
+                expect(screen.getByRole("switch", {name: "Write Easy Mode slots on selection"})).not.toBeChecked();
+                expect(settings.get("easyModeOneTapWrite")).toBe(false);
+                expect(warning).toHaveBeenCalledWith("Could not change Easy Mode writing.",
+                    expect.objectContaining({message: "disk full"}));
+            } finally {
+                warning.mockRestore();
+            }
+        });
+
+        it("no longer offers a Beanconqueror toggle in Labs as it is enabled by default", async () => {
             const settings = new Settings(memoryStorage());
             settings.set("labsUnlocked", true);
 
             await renderWithProviders(<SettingsScreen settings={settings}/>);
 
-            // Named in terms of what goes wrong, because the failure lands in
-            // somebody else's app where it reads as our bug.
-            expect(screen.getByText(/can read the link/)).toBeTruthy();
+            expect(screen.queryByRole("switch", {name: "Send brews to Beanconqueror"})).toBeNull();
+            expect(screen.queryByText(/can read the link/)).toBeNull();
+        });
 
-            await fireEvent.press(screen.getByRole("switch",
-                {name: "Send brews to Beanconqueror"}));
+        it("offers one default-off coffee bag experiment and marks old estimates before enabling", async () => {
+            const settings = new Settings(memoryStorage());
+            settings.set("labsUnlocked", true);
+            const bags = new CoffeeBagDatabase();
+            bags.create(bagFixture());
+            expect(settings.get("bagExperimentEnabled")).toBe(false);
+            await renderWithProviders(<SettingsScreen settings={settings}/>);
+            await fireEvent.press(screen.getByRole("switch", {name: "Coffee bags"}));
+            expect(settings.get("bagExperimentEnabled")).toBe(true);
+            expect(bags.balance("bag-a", 18, "xbrw")).toEqual({kind: "needsCheck"});
+            await fireEvent.press(screen.getByRole("button", {name: /^Hide Labs,/}));
+            expect(settings.get("bagExperimentEnabled")).toBe(true);
+        });
 
-            expect(settings.get("beanconquerorHandoff")).toBe(true);
+        it("does not claim the experiment is enabled when the baseline warning cannot be saved", async () => {
+            jest.spyOn(console, "warn").mockImplementation(() => {});
+            jest.spyOn(CoffeeBagDatabase.prototype, "markAllNeedsCheck").mockImplementation(() => {
+                throw new Error("disk full");
+            });
+            const settings = new Settings(memoryStorage());
+            settings.set("labsUnlocked", true);
+            await renderWithProviders(<SettingsScreen settings={settings}/>);
+            await fireEvent.press(screen.getByRole("switch", {name: "Coffee bags"}));
+            expect(settings.get("bagExperimentEnabled")).toBe(false);
+            expect(mockNotify).toHaveBeenCalledWith(expect.objectContaining({tone: "error"}));
+        });
+
+        it("can disable the experiment even if inventory access is broken", async () => {
+            const access = jest.spyOn(CoffeeBagDatabase.prototype, "markAllNeedsCheck")
+                .mockImplementation(() => { throw new Error("disk full"); });
+            const settings = new Settings(memoryStorage());
+            settings.set("labsUnlocked", true);
+            settings.set("bagExperimentEnabled", true);
+            await renderWithProviders(<SettingsScreen settings={settings}/>);
+            await fireEvent.press(screen.getByRole("switch", {name: "Coffee bags"}));
+            expect(settings.get("bagExperimentEnabled")).toBe(false);
+            expect(access).not.toHaveBeenCalled();
+        });
+
+        it.each(["explicit", "auto"] as const)("requires a check when %s tracking returns to this app", async (mode) => {
+            const settings = new Settings(memoryStorage());
+            settings.set("labsUnlocked", true);
+            settings.set("bagExperimentEnabled", true);
+            settings.set("bagTracker", mode === "explicit" ? "beanconqueror" : "auto");
+            const bags = new CoffeeBagDatabase();
+            bags.create(bagFixture());
+            await renderWithProviders(<SettingsScreen settings={settings}/>);
+            await fireEvent.press(screen.getByText("XBRW++"));
+            expect(bags.balance("bag-a", 18, "xbrw")).toEqual({kind: "needsCheck"});
+            expect(settings.get("bagTracker")).toBe("xbrw");
+        });
+
+        it.each(["explicit", "auto"] as const)("retains %s ownership if its required check cannot be saved", async (mode) => {
+            jest.spyOn(console, "warn").mockImplementation(() => {});
+            jest.spyOn(CoffeeBagDatabase.prototype, "markAllNeedsCheck").mockImplementation(() => {
+                throw new Error("disk full");
+            });
+            const settings = new Settings(memoryStorage());
+            settings.set("labsUnlocked", true);
+            settings.set("bagExperimentEnabled", true);
+            settings.set("bagTracker", mode === "explicit" ? "beanconqueror" : "auto");
+            await renderWithProviders(<SettingsScreen settings={settings}/>);
+            await fireEvent.press(screen.getByText("XBRW++"));
+            expect(settings.get("bagTracker")).toBe(mode === "explicit" ? "beanconqueror" : "auto");
+            expect(mockNotify).toHaveBeenCalledWith(expect.objectContaining({tone: "error"}));
         });
 
         it("closes Labs from inside it, and leaves the rest of settings alone", async () => {
@@ -1135,7 +1891,8 @@ describe("SettingsScreen", () => {
             const storage = memoryStorage();
             mockPickBackup.mockResolvedValue(backupOf(
                 [recipeNamed("A", "u1")],
-                {labsUnlocked: true, beanconquerorHandoff: true,
+                {labsUnlocked: true, beanconquerorHandoff: true, easyModeOneTapWrite: true,
+                 bagExperimentEnabled: true, bagTracker: "beanconqueror", readyToBrewDismissedOn: "2026-10-23",
                  dotMatrixProfile: true}
             ));
             mockApplyRestore.mockReturnValue({status: "restored", added: 1});
@@ -1150,7 +1907,11 @@ describe("SettingsScreen", () => {
 
             const restored = new Settings(storage);
             expect(restored.get("labsUnlocked")).toBe(false);
-            expect(restored.get("beanconquerorHandoff")).toBe(false);
+            expect(restored.get("beanconquerorHandoff")).toBe(true);
+            expect(restored.get("easyModeOneTapWrite")).toBe(false);
+            expect(restored.get("bagExperimentEnabled")).toBe(false);
+            expect(restored.get("bagTracker")).toBe("auto");
+            expect(restored.get("readyToBrewDismissedOn")).toBe("");
             // The rest of the block still landed, so this is the Labs keys
             // being refused and not the restore quietly failing.
             expect(restored.get("dotMatrixProfile")).toBe(true);

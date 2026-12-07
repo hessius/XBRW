@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { palette } from "../constants/colors.ts";
+import { palette } from "../constants/colourValues.ts";
 
 const landing = new URL("../public/landing/", import.meta.url);
 mkdirSync(landing, { recursive: true });

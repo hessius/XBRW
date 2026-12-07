@@ -9,10 +9,26 @@ import {SlotOperationError} from "@/library/machine/errors";
 import type {Notification} from "@/library/machine/protocol";
 import Pour from "@/library/Pour";
 import Recipe from "@/library/Recipe";
+import {AppearanceProvider, useAppearance} from "@/hooks/useAppearance";
+import {Settings, SqliteSettingsStorage} from "@/library/Settings";
+import * as databaseModule from "@/library/appDatabase";
+import {createTestDatabase} from "@/test-utils/sqlite";
+import {renderWithProviders} from "@/test-utils/render";
+import {THEME_IDS} from "@/library/appearance";
+import {resolveAccent} from "@/library/accent";
+import {bagFixture} from "@/test-utils/bags";
+import {INITIAL_BAG_PROGRESS} from "@/library/bagRun";
+import CoffeeBagDatabase from "@/library/CoffeeBagDatabase";
+import BrewDatabase from "@/library/BrewDatabase";
+import RecipeDatabase from "@/library/RecipeDatabase";
 
+let mockBagEnabled = false;
 jest.mock("@/hooks/useSetting", () => ({
     ...jest.requireActual("@/hooks/useSetting"),
-    sharedSettings: () => ({get: () => 10})
+    sharedSettings: () => ({
+        get: (key: string) => key === "bagExperimentEnabled" ? mockBagEnabled
+            : key === "bagTracker" ? "xbrw" : 10
+    })
 }));
 
 const appStateDescriptor = Object.getOwnPropertyDescriptor(AppState, "currentState")!;
@@ -26,7 +42,7 @@ declare global {
         & {machine: import("@/library/brew/BrewRecorder").RecorderMachine
             & {phase: BrewPhase}
             & Pick<import("@/library/machine/Machine").default, "pauseBrew" | "resumeBrew">
-            & {info?: {grindSize: number} | null;
+            & {info?: {grindSize: number} | null; infoAt?: number;
                askHowItIsDoing?: () => Promise<boolean>}};
 }
 
@@ -91,7 +107,284 @@ function harness() {
 }
 
 describe("LiveBrewProvider", () => {
+    it("keeps a real SQLite allocation spent after disable, post-pour cancellation and history deletion", async () => {
+        const h = harness();
+        const db = createTestDatabase();
+        jest.spyOn(databaseModule, "appDatabase").mockReturnValue(
+            db as unknown as ReturnType<typeof databaseModule.appDatabase>);
+        const first = recipe();
+        first.uuid = "a";
+        first.dosage = 21;
+        new RecipeDatabase().insertRecipes([first]);
+        const bags = new CoffeeBagDatabase();
+        const history = new BrewDatabase();
+        bags.create(bagFixture());
+        bags.select("a", "bag-a", 1);
+        mockBagEnabled = true;
+        let live!: ReturnType<typeof useLiveBrew>;
+        function Read() { live = useLiveBrew(); return null; }
+        await renderWithProviders(
+            <LiveBrewProvider bagStore={bags} store={{
+                insert: (record, samples) => history.insert(record, samples),
+                sweepWhenReady: h.store.sweepWhenReady
+            }}><Read/></LiveBrewProvider>
+        );
+        await act(async () => live.start(first));
+        await h.setPhase({name: "sending"});
+        await h.setPhase({name: "pouring", pour: 1, pours: 2});
+        await h.water(40);
+        mockBagEnabled = false;
+        await h.setPhase({name: "cancelled"});
+        expect(history.all()).toHaveLength(1);
+        const saved = history.all()[0];
+        expect(saved).toMatchObject({
+            outcome: "cancelled", bag: {bagId: "bag-a", recipeUuid: "a", dose: 21}
+        });
+        expect(bags.balance("bag-a", 21, "xbrw")).toMatchObject({remainingGrams: 229});
+        history.remove(saved.id);
+        expect(new CoffeeBagDatabase().balance("bag-a", 21, "xbrw"))
+            .toMatchObject({remainingGrams: 229});
+    });
+
+    function bagStore() {
+        const bag = bagFixture();
+        return {
+            get: jest.fn(() => bag),
+            linked: jest.fn(() => [bag]),
+            selection: jest.fn(() => ({recipeUuid: "a", bagId: bag.id, selectedAt: 1})),
+            beginRun: jest.fn(() => ({...INITIAL_BAG_PROGRESS})),
+            updateRun: jest.fn()
+        };
+    }
+
+    it("freezes bag A when a second start requests recipe B", async () => {
+        const h = harness();
+        const bags = bagStore();
+        const first = recipe();
+        first.uuid = "a";
+        first.dosage = 21;
+        const second = recipe();
+        second.uuid = "b";
+        mockBagEnabled = true;
+        let live!: ReturnType<typeof useLiveBrew>;
+        function Read() { live = useLiveBrew(); return null; }
+        await renderWithProviders(
+            <LiveBrewProvider store={h.store} bagStore={bags}><Read/></LiveBrewProvider>
+        );
+        await act(async () => live.start(first));
+        const listeners = h.listenerCounts();
+        await h.setPhase({name: "sending"});
+        await h.setPhase({name: "pouring", pour: 1, pours: 2});
+        await act(async () => live.start(second, undefined, {kind: "explicit", bagId: "bag-b"}));
+        expect(live.run?.recipe.uuid).toBe("a");
+        expect(live.run?.bag).toMatchObject({bagId: "bag-a", recipeUuid: "a", dose: 21});
+        expect(bags.beginRun).toHaveBeenCalledTimes(1);
+        expect(bags.beginRun).toHaveBeenCalledWith(expect.objectContaining({
+            recipeUuid: "a", bagId: "bag-a", dose: 21
+        }));
+        expect(global.__brewer.brew).toHaveBeenCalledTimes(1);
+        expect(h.listenerCounts()).toEqual(listeners);
+        bags.get().name = "Renamed during run";
+        mockBagEnabled = false;
+        await h.setPhase({name: "cancelled"});
+        expect(live.run?.bag?.bagName).toBe(bagFixture().name);
+        expect(h.written[0].record.bag).toEqual(live.run?.bag);
+        expect(bags.updateRun).toHaveBeenLastCalledWith(expect.any(String), {
+            consumption: "used", possible: true, closed: true
+        });
+    });
+
+    it("creates no phantom allocation for a superseded same-tick start", async () => {
+        const h = harness();
+        const bags = bagStore();
+        mockBagEnabled = true;
+        let live!: ReturnType<typeof useLiveBrew>;
+        function Read() { live = useLiveBrew(); return null; }
+        await renderWithProviders(
+            <LiveBrewProvider store={h.store} bagStore={bags}><Read/></LiveBrewProvider>
+        );
+        const first = recipe();
+        first.uuid = "a";
+        const second = recipe();
+        second.uuid = "b";
+        await act(async () => { live.start(first); live.start(second); });
+        expect(bags.beginRun).toHaveBeenCalledTimes(1);
+        expect(bags.beginRun).toHaveBeenCalledWith(expect.objectContaining({recipeUuid: "b"}));
+        expect(global.__brewer.brew).toHaveBeenCalledTimes(1);
+    });
+
+    it("uses no bag store when the experiment is off", async () => {
+        const h = harness();
+        const bags = bagStore();
+        let live!: ReturnType<typeof useLiveBrew>;
+        function Read() { live = useLiveBrew(); return null; }
+        await renderWithProviders(
+            <LiveBrewProvider store={h.store} bagStore={bags}><Read/></LiveBrewProvider>
+        );
+        await act(async () => live.start(recipe()));
+        await h.setPhase({name: "sending"});
+        await h.setPhase({name: "pouring", pour: 1, pours: 2});
+        expect(bags.selection).not.toHaveBeenCalled();
+        expect(bags.beginRun).not.toHaveBeenCalled();
+        expect(bags.updateRun).not.toHaveBeenCalled();
+    });
+
+    it("does not charge a new bag for old machine pouring before a confirmed refusal", async () => {
+        const h = harness();
+        const bags = bagStore();
+        mockBagEnabled = true;
+        let live!: ReturnType<typeof useLiveBrew>;
+        function Read() { live = useLiveBrew(); return null; }
+        await renderWithProviders(
+            <LiveBrewProvider store={h.store} bagStore={bags}><Read/></LiveBrewProvider>
+        );
+        await act(async () => live.start(recipe()));
+        await h.setPhase({name: "pouring", pour: 1, pours: 2});
+        await h.setPhase({name: "failed", reason: "blocked", block: "busy"});
+        expect(bags.updateRun).toHaveBeenCalledTimes(1);
+        expect(bags.updateRun).toHaveBeenLastCalledWith(expect.any(String), {
+            consumption: "unused", possible: false, closed: true
+        });
+    });
+
+    it("retains the allocation through an automatic preflight retry", async () => {
+        const h = harness();
+        const bags = bagStore();
+        mockBagEnabled = true;
+        let retry: (() => void) | undefined;
+        global.__brewer.brew = jest.fn(async (_recipe, beforeRetry) => { retry = beforeRetry; });
+        let live!: ReturnType<typeof useLiveBrew>;
+        function Read() { live = useLiveBrew(); return null; }
+        await renderWithProviders(
+            <LiveBrewProvider store={h.store} bagStore={bags}><Read/></LiveBrewProvider>
+        );
+        await act(async () => live.start(recipe()));
+        const allocation = live.run?.bag?.runId;
+        await h.setPhase({name: "failed", reason: "blocked", block: "notEnoughWater"});
+        await act(async () => { retry?.(); });
+        expect(bags.beginRun).toHaveBeenCalledTimes(1);
+        expect(bags.updateRun).toHaveBeenLastCalledWith(allocation, INITIAL_BAG_PROGRESS);
+        await h.setPhase({name: "sending"});
+        await h.setPhase({name: "pouring", pour: 1, pours: 2});
+        await h.setPhase({name: "done"});
+        expect(bags.updateRun).toHaveBeenLastCalledWith(allocation, {
+            consumption: "used", possible: true, closed: true
+        });
+    });
+
+    it("retains intended bag A on an explicit retry after the saved choice changes", async () => {
+        const h = harness();
+        const bags = bagStore();
+        const other = bagFixture({id: "bag-b", name: "Next bag"});
+        bags.linked.mockReturnValue([bags.get(), other]);
+        mockBagEnabled = true;
+        let live!: ReturnType<typeof useLiveBrew>;
+        function Read() { live = useLiveBrew(); return null; }
+        await renderWithProviders(
+            <LiveBrewProvider store={h.store} bagStore={bags}><Read/></LiveBrewProvider>
+        );
+        const first = recipe();
+        await act(async () => live.start(first));
+        const allocation = live.run?.bag?.runId;
+        await h.setPhase({name: "failed", reason: "blocked", block: "notEnoughWater"});
+        bags.selection.mockReturnValue({recipeUuid: first.uuid, bagId: "bag-b", selectedAt: 2});
+        await act(async () => live.startInPro(first));
+        expect(live.run?.bag).toMatchObject({bagId: "bag-a"});
+        expect(live.run?.bag?.runId).not.toBe(allocation);
+        expect(bags.beginRun).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps one run and continuous samples across eight persisted choices, navigation and a failed SQL write", async () => {
+        const h = harness();
+        const db = createTestDatabase();
+        jest.spyOn(databaseModule, "appDatabase").mockReturnValue(
+            db as unknown as ReturnType<typeof databaseModule.appDatabase>);
+        const settings = new Settings(new SqliteSettingsStorage());
+        const r = recipe();
+        const canonical = JSON.stringify(r);
+        const accent = resolveAccent(r);
+        let live!: ReturnType<typeof useLiveBrew>;
+        let appearance!: ReturnType<typeof useAppearance>;
+        const notice = jest.fn();
+        function Reader() {
+            live = useLiveBrew();
+            appearance = useAppearance();
+            return null;
+        }
+        function BrewScreen() {
+            const {start} = useLiveBrew();
+            React.useEffect(() => {
+                start(r);
+                // A route starts on mount, not when the provider publishes new controls.
+                // eslint-disable-next-line react-hooks/exhaustive-deps
+            }, []);
+            return null;
+        }
+        const tree = (show: boolean) =>
+            <AppearanceProvider settings={settings} onInvalidPreferences={notice}>
+                <LiveBrewProvider store={h.store}>
+                    {show && <BrewScreen/>}
+                    <Reader/>
+                </LiveBrewProvider>
+            </AppearanceProvider>;
+        const view = await renderWithProviders(tree(true));
+        await h.setPhase({name: "pouring", pour: 1, pours: 2});
+        const listeners = h.listenerCounts();
+        const startedAt = live.run?.startedAt;
+        let grams = 0;
+        const expectedWater: number[] = [];
+        for (const theme of THEME_IDS) {
+            for (const mode of ["original", "themed"] as const) {
+                await act(async () => {
+                    settings.set("appearanceTheme", theme);
+                    settings.set("recipeColourMode", mode);
+                });
+                expect(appearance.choice).toEqual({theme, recipeColours: mode});
+                await view.rerender(tree(false));
+                await h.water(grams += 10);
+                expectedWater.push(grams);
+                await act(async () => { jest.advanceTimersByTime(250); });
+                await view.rerender(tree(true));
+                expect(live.run?.startedAt).toBe(startedAt);
+                expect(h.listenerCounts()).toEqual(listeners);
+                expect(resolveAccent(r)).toBe(accent);
+                expect(JSON.stringify(r)).toBe(canonical);
+                expect(global.__brewer.brew).toHaveBeenCalledTimes(1);
+            }
+        }
+        db.execSync(`CREATE TRIGGER reject_appearance BEFORE UPDATE ON settings
+            WHEN NEW.key = 'appearanceTheme' BEGIN SELECT RAISE(FAIL, 'disk full'); END;`);
+        await act(async () => {
+            expect(() => settings.set("appearanceTheme", "light")).toThrow("disk full");
+        });
+        expect(appearance.choice).toEqual({theme: "magenta", recipeColours: "themed"});
+        await h.water(grams += 10);
+        expectedWater.push(grams);
+        await act(async () => { jest.advanceTimersByTime(250); await live.pauseBrew(); });
+        expect(global.__brewer.pauseBrew).toHaveBeenCalledTimes(1);
+        await h.setPhase({name: "paused", pour: 1, pours: 2,
+            was: {name: "pouring", pour: 1, pours: 2}});
+        await act(async () => { jest.advanceTimersByTime(500); await live.resumeBrew(); });
+        expect(global.__brewer.resumeBrew).toHaveBeenCalledTimes(1);
+        await h.setPhase({name: "pouring", pour: 2, pours: 2});
+        await h.water(200);
+        grams = 200;
+        expectedWater.push(grams);
+        await act(async () => { jest.advanceTimersByTime(250); });
+        await h.setPhase({name: "done"});
+        await h.setPhase({name: "done"});
+        expect(h.written).toHaveLength(1);
+        expect(h.written[0].record.outcome).toBe("done");
+        expect(h.written[0].record.accent).toBe(accent);
+        expect(h.written[0].samples.map(sample => sample.water)).toEqual(expectedWater);
+        const times = h.written[0].samples.map(sample => sample.at);
+        expect(times).toEqual([...times].sort((a, b) => a - b));
+        expect(global.__brewer.brew).toHaveBeenCalledTimes(1);
+        expect(notice).not.toHaveBeenCalled();
+    });
+
     beforeEach(() => {
+        mockBagEnabled = false;
         jest.useFakeTimers();
         Object.defineProperty(AppState, "currentState", {configurable: true, value: "active"});
     });

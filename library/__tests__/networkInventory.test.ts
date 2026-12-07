@@ -6,6 +6,12 @@ import {SHARE_API_URL} from "@/constants/share";
 
 const ROOT = path.join(__dirname, "..", "..");
 
+it("discloses the explicit add-bean transport and does not describe opening it as creation", () => {
+    const capability = SILENT_CAPABILITIES.find(row => row.id === "beanconqueror");
+    expect(capability?.detail).toContain("beanconqueror://ADD_USER_BEAN");
+    expect(capability?.detail).toContain("opening the form does not prove the bag was added");
+});
+
 /**
  * What the walk does not enter.
  *
@@ -139,22 +145,27 @@ function callSites(): Map<string, number> {
  * to come back here and say what it now carries.
  */
 const EXPECTED_CALLS: Record<string, number> = {
+    "api/_lib/collective.ts":      1,
+    "api/_lib/importLookup.ts":    1,
     "api/_lib/store.ts":           2,
     "api/_lib/xbloom.ts":          1,
-    "app/hubRecipe.tsx":           1,
     // The WebView's `source={{uri}}`. One site, but unlike every other line
     // here it opens a page rather than making a request, so the count bounds
     // where the browser starts and says nothing about where it then goes. The
     // inventory entry carries that caveat in words.
     "components/BrewMindBrowser.tsx": 1,
+    "components/CatalogueParts.tsx": 2,
+    "components/RoasterCoffeeRow.tsx": 1,
     "components/FromSection.tsx":  1,
     "components/HubRow.tsx":       1,
     "components/ImportResult.tsx": 1,
     "components/PodSection.tsx":   1,
+    "components/RecipePhoto.tsx":  1,
     "hooks/useShareRecipe.ts":     1,
     "library/XBloomRecipe.ts":     1,
     "library/cloud/transport.ts":  1,
-    "library/hub/hubApi.ts":       1
+    "library/hub/hubApi.ts":       1,
+    "library/roasterFeed.ts":      1
 };
 
 const listed = new Set(OUTBOUND_CALLS.flatMap((call) => call.source));
@@ -222,6 +233,19 @@ describe("the outbound inventory", () => {
         expect(share!.host).toBe(new URL(SHARE_API_URL).host);
         expect(share!.hostPinned)
             .toBe(process.env.EXPO_PUBLIC_SHARE_API_URL === undefined);
+    });
+
+    it.each(["Recipe card photos", "Shelf photo previews", "Pictures in ABOUT"])(
+        "names %s in the library's photo exception", preference => {
+            const detail = SILENT_CAPABILITIES.find(entry => entry.id === "library")?.detail;
+            expect(detail).toContain(preference);
+            expect(detail).not.toContain("Show recipe pictures");
+        }
+    );
+
+    it("discloses shelf requests even with card photos disabled", () => {
+        const detail = SILENT_CAPABILITIES.find(entry => entry.id === "library")?.detail;
+        expect(detail).toContain("Shelf previews can fetch photos even with card photos off.");
     });
 
     it("says something about every entry", () => {

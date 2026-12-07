@@ -6,7 +6,7 @@ import {Text, XStack, YStack} from "tamagui";
 import DotIcon from "@/components/DotIcon";
 import DotMatrixText from "@/components/DotMatrixText";
 import XbrwSheet from "@/components/XbrwSheet";
-import {palette} from "@/constants/colors";
+import {useAppearance} from "@/hooks/useAppearance";
 import type {DotIconName} from "@/constants/dotIcons";
 
 /**
@@ -82,6 +82,7 @@ export default function RecipeOverflowSheet({
     onShare, onDuplicate, onRefreshName, onRevert, onDelete,
     onBrew, onWrite, onToggleFavourite, favourite = false, onEasyMode
 }: Props) {
+    const {palette} = useAppearance();
     function pick(action: () => void) {
         onOpenChange(false);
         action();
@@ -91,8 +92,8 @@ export default function RecipeOverflowSheet({
     // does not become a new type on every render.
     const row = (
         label: string, icon: DotIconName, action: () => void,
-        {tone = palette.text, testID, caption, hint}: {
-            tone?: string; testID?: string; caption?: string; hint?: string;
+        {tone = palette.text, testID, caption, hint, detail}: {
+            tone?: string; testID?: string; caption?: string; hint?: string; detail?: string;
         } = {}
     ) => (
         <Pressable accessibilityRole="button" accessibilityLabel={label}
@@ -102,10 +103,13 @@ export default function RecipeOverflowSheet({
                     paddingHorizontal="$3" backgroundColor={palette.raised}
                     borderRadius="$4">
                 <DotIcon name={icon} size={16} color={tone}/>
-                <DotMatrixText testID={testID} fontSize={11} weight="bold"
-                               letterSpacing={1.8} color={tone}>
-                    {(caption ?? label).toUpperCase()}
-                </DotMatrixText>
+                <YStack flex={1} gap="$1">
+                    <DotMatrixText testID={testID} fontSize={11} weight="bold"
+                                   letterSpacing={1.8} color={tone}>
+                        {(caption ?? label).toUpperCase()}
+                    </DotMatrixText>
+                    {detail && <Text fontSize={13} color={palette.dim}>{detail}</Text>}
+                </YStack>
             </XStack>
         </Pressable>
     );
@@ -162,7 +166,10 @@ export default function RecipeOverflowSheet({
                 {onWrite && row("Write recipe to card", "write", onWrite, {
                     caption: "Write to card"
                 })}
-                {onEasyMode && row("Assign to Easy Mode", "brew", onEasyMode)}
+                {onEasyMode && row("Assign to Easy Mode", "brew", onEasyMode, {
+                    detail: "Unsaved recipes are saved to your library first.",
+                    hint: "Unsaved recipes are saved to your library first."
+                })}
 
                 {row("Share", "share", onShare, {
                     testID: "overflow-share-label",

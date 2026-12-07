@@ -17,6 +17,9 @@ found, tuned or were sent can be put on a card and brewed.
   are on — and keeps every brew, which you can export as a picture or as
   JSON.
 * Backs the whole library up to a file and restores it again.
+* Follows coffee roasters who publish their recipes: browse their range, see
+  what is new or back in stock, and buy a bag from their shop. Roasters can
+  start with [docs/roaster-guide.md](docs/roaster-guide.md).
 
 ### Brew history
 
@@ -88,8 +91,10 @@ builds above already on the device.
 
 This project uses Continuous Native Generation — `ios/` and `android/` are
 generated and not committed. Never hand-edit them: change `app.json` and re-run
-`npx expo prebuild --clean`. Because `runtimeVersion.policy` is `appVersion`, a
-native-affecting change needs `expo.version` raised too.
+`npx expo prebuild --clean`. The `fingerprint` runtime policy derives native
+compatibility from the project's native inputs, independently of the marketing
+version. Native-affecting changes still require a new native build and device
+qualification; never publish them as an update to an older runtime.
 
 ### Checks
 

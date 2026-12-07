@@ -8,13 +8,13 @@
  * range a stage may use is not a thing the hardware can do.
  */
 
-import {TEMPERATURE, type Range} from "@/library/cardLimits";
+import {CELSIUS_RANGE} from "./units";
 
 /** 1 ml because zero water with bypass on is bypass off wearing a hat. */
-export const BYPASS_VOLUME: Range = {min: 1, max: 500};
+export const BYPASS_VOLUME = {min: 1, max: 500};
 
 /** The range the temperature control offers. Shared with the stage tiles. */
-export const BYPASS_TEMPERATURE: Range = TEMPERATURE;
+export const BYPASS_TEMPERATURE = CELSIUS_RANGE;
 
 /**
  * What a freshly enabled bypass starts at.
@@ -33,6 +33,32 @@ export const BYPASS_DEFAULT_TEMPERATURE = 85;
 
 export function clampBypassVolume(value: number): number {
     return Math.min(Math.max(Math.round(value), BYPASS_VOLUME.min), BYPASS_VOLUME.max);
+}
+
+export type BypassDoseScale =
+    | {ok: true; volume: number; limited: boolean}
+    | {ok: false; problem: string};
+
+export function scaleBypassForDose(
+    volume: number, fromDose: number, toDose: number
+): BypassDoseScale {
+    const raw = volume * toDose / fromDose;
+    if (![volume, fromDose, toDose, raw].every(Number.isFinite)
+        || fromDose <= 0 || toDose <= 0
+        || volume < BYPASS_VOLUME.min || volume > BYPASS_VOLUME.max) {
+        return {ok: false, problem: "Check the starting dose and bypass amount before resizing."};
+    }
+    return {
+        ok: true,
+        volume: clampBypassVolume(raw),
+        limited: raw < BYPASS_VOLUME.min || raw > BYPASS_VOLUME.max
+    };
+}
+
+export function describeBypassDoseScale(result: BypassDoseScale): string | null {
+    return result.ok
+        ? result.limited ? `Bypass limited to ${result.volume} ml.` : null
+        : result.problem;
 }
 
 /**

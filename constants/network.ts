@@ -84,7 +84,7 @@ export const OUTBOUND_CALLS: OutboundCall[] = [
     {
         id:      "import",
         title:   "Look up a shared recipe",
-        trigger: "You paste an xBloom link or a pod code, or share a link into the app.",
+        trigger: "You paste an xBloom link or a pod code, share a link into the app, or open, brew or add a coffee in a roaster's catalogue.",
         host:    "client-api.xbloom.com",
         hostPinned: true,
         owner:   "xBloom",
@@ -95,6 +95,42 @@ export const OUTBOUND_CALLS: OutboundCall[] = [
             "Nothing about you, and nothing from your library."
         ],
         source:  ["library/XBloomRecipe.ts", "library/importInput.ts"]
+    },
+    {
+        id:      "browserImport",
+        title:   "Read a recipe in the browser",
+        trigger: "You open a browser import link, once the implemented page is deployed. No app launch or installation happens automatically.",
+        host:    "client-api.xbloom.com",
+        hostPinned: true,
+        owner:   "xBloom",
+        carries: [
+            "The browser page server sends xBloom only the share ID or pod code, with the fixed interface version and skey. Pod lookup also sends a language, client version, refresh flag and Studio fallback model.",
+            "An explicit Original recipe stays Original; its grind scale is not converted.",
+            "The complete import URL, including producer coffee metadata, reaches the XBRW++ page host through your browser. That metadata is not sent to xBloom by this lookup.",
+            "No account, password or library contents. This is a read-only recipe lookup, not creation.",
+            "The page may load public HTTPS photos directly from their named hosts, which see your IP address and the picture address. The page sends no referrer URL."
+        ],
+        source:  ["api/import.ts", "api/_lib/importLookup.ts"],
+        unverifiable: "The lookup happens on the page server, not this phone. Its source is linked here. The page returns complete HTML without JavaScript, private/no-store cache headers and explicit app/download links; it does not provide a post-install handoff."
+    },
+    {
+        id:      "roasterFeed",
+        title:   "Check a roaster's list of coffees",
+        trigger: "You subscribe through a roaster's import link or explicitly turn on a configured built-in feed in Roaster feeds. The app checks subscribed lists when you open the app, at most once every 12 hours, and whenever you tap Refresh. Pausing or ending a subscription stops it. Built-in feeds start off.",
+        host:    "whichever host the import link or configured built-in feed names",
+        hostPinned: false,
+        owner:   "The feed's publisher",
+        carries: [
+            "Nothing but the request itself: your IP address, and the address of the list.",
+            "No recipe, no account and nothing from your library. XBRW++ drops any address that is not https.",
+            "Only while the app is open. There is no background fetch.",
+            "Checking the list never asks xBloom anything and never changes your library. A coffee's recipe is fetched from xBloom only when you open, brew or add it.",
+            "When enabled, the xBloom Collective list comes from an XBRW++ service, not from xBloom. The service reads both machine partitions of xBloom's public recipe catalogue and serves a shared cached copy. It does not read shop products or infer who roasted a coffee. Your feed request goes to that service, not to xBloom."
+        ],
+        source:  [
+            "library/roasterFeed.ts", "library/roasterSync.ts", "hooks/useRoasterOffer.ts",
+            "library/builtInFeeds.ts", "api/feeds/xbloom.ts", "api/_lib/collective.ts"
+        ]
     },
     {
         id:      "brewMind",
@@ -181,7 +217,7 @@ export const OUTBOUND_CALLS: OutboundCall[] = [
             "api/_lib/store.ts"
         ],
         unverifiable:
-            "This is the one request you cannot follow to the end from your own phone. " +
+            "This request cannot be followed to the end from your own phone. " +
             "The recipe goes to a small service run by XBRW++, which adds it to an xBloom " +
             "account belonging to XBRW++ and hands back a link. That service keeps a count " +
             "of recent links against a salted hash of your IP address so it cannot be abused, " +
@@ -195,24 +231,26 @@ export const OUTBOUND_CALLS: OutboundCall[] = [
     {
         id:      "images",
         title:   "Load a photo",
-        trigger: "You open the hub, an import preview, or a saved recipe that carries a pod photo or the avatar of whoever shared it.",
-        host:    "whichever host xBloom named in its own reply",
+        trigger: "You open the hub, a roaster's catalogue, an import preview, or a saved recipe that carries a pod photo or the avatar of whoever shared it. Recipe card photos includes Ready to brew. Recipe card photos, Shelf photo previews and Pictures in ABOUT control their respective placements.",
+        host:    "whichever host xBloom or the roaster named",
         hostPinned: false,
-        owner:   "xBloom, or whoever xBloom points at",
+        owner:   "xBloom, the roaster, or whoever they point at",
         carries: [
             "Nothing but the request itself: your IP address, and the address of the picture.",
             "No recipe, no account and nothing you have typed.",
-            "The address comes from xBloom's reply rather than from this app, so it is not a fixed one. XBRW++ drops any address that is not https, and sends it nothing.",
+            "The address comes from xBloom's reply or the roaster's feed rather than from this app, so it is not a fixed one. XBRW++ drops any address that is not https, and sends it nothing.",
             "This is the one request that can happen while you are only looking at your own library, because a recipe imported from xBloom remembers the photo that came with it."
         ],
         source:  [
             "library/podCoffee.ts",
             "library/hub/hubRow.ts",
             "components/PodSection.tsx",
+            "components/RecipePhoto.tsx",
             "components/FromSection.tsx",
             "components/HubRow.tsx",
             "components/ImportResult.tsx",
-            "app/hubRecipe.tsx"
+            "components/CatalogueParts.tsx",
+            "components/RoasterCoffeeRow.tsx"
         ]
     }
 ];
@@ -233,6 +271,11 @@ export type SilentCapability = {
  */
 export const SILENT_CAPABILITIES: SilentCapability[] = [
     {
+        id: "beanconqueror",
+        title: "Send to Beanconqueror",
+        detail: "Only when you ask, a link opens Beanconqueror on this device with a brew or an add-bean form. The bean link starts with beanconqueror://ADD_USER_BEAN and carries the confirmed name, bag size, dates, price and any known coffee details. It sends nothing to a server. Saving a bag never opens another app, and opening the form does not prove the bag was added."
+    },
+    {
         id:     "cards",
         title:  "Reading and writing cards",
         detail: "Card contents never leave this phone. Reading, editing and writing a card all work with the network off."
@@ -240,7 +283,7 @@ export const SILENT_CAPABILITIES: SilentCapability[] = [
     {
         id:     "library",
         title:  "Your library",
-        detail: "Recipes, tags, shelves and notes are stored in a database on this phone. There is no sync, no account of our own, and no server that holds a copy. The one exception is a photo: a recipe imported from xBloom remembers where its picture came from, and opening that recipe fetches it. The Load a photo entry below says what that carries."
+        detail: "Recipes, tags, shelves and notes are stored in a database on this phone. There is no sync, no account of our own, and no server that holds a copy. Photos are the exception: imported recipes remember their photo addresses. Recipe card photos, Shelf photo previews and Pictures in ABOUT control the respective placements. Shelf previews can fetch photos even with card photos off. The Load a photo entry below says what those requests carry."
     },
     {
         id:     "brewing",

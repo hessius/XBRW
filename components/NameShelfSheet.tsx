@@ -3,8 +3,9 @@ import {TextInput} from "react-native";
 import {Text, XStack, YStack} from "tamagui";
 
 import XbrwSheet from "@/components/XbrwSheet";
-import {onAccent, palette} from "@/constants/colors";
-import DotMatrixText, {dotMatrixTextProps} from "@/components/DotMatrixText";
+import {useAppearance} from "@/hooks/useAppearance";
+import {dotMatrixTextProps} from "@/components/DotMatrixText";
+import FillLabel from "@/components/FillLabel";
 
 /**
  * A tag longer than this is not a shelf name, it is a sentence.
@@ -46,6 +47,7 @@ export default function NameShelfSheet({
      */
     current?: string;
 }) {
+    const {palette, primary} = useAppearance();
     const renaming = current !== undefined;
     // The text is stored with the shelf it was typed for, and discarded at
     // render when the two no longer agree. Seeding a plain `useState` from
@@ -130,11 +132,13 @@ export default function NameShelfSheet({
                     opacity={trimmed.length === 0 ? 0.35 : 1}
                     height={48} alignItems="center" justifyContent="center"
                     borderRadius="$4"
-                    backgroundColor={palette.text}>
-                    <DotMatrixText fontSize={13} weight="bold" letterSpacing={1.5}
-                                   color={onAccent.text}>
+                    backgroundColor={primary.fill}
+                    pressStyle={trimmed.length === 0 ? undefined : {
+                        backgroundColor: primary.pressedFill, opacity: 1
+                    }}>
+                    <FillLabel fontSize={13} letterSpacing={1.5} color={primary.ink}>
                         {renaming ? "RENAME SHELF" : "CREATE SHELF"}
-                    </DotMatrixText>
+                    </FillLabel>
                 </XStack>
             </YStack>
         </XbrwSheet>

@@ -1,9 +1,11 @@
+import {useAppearance} from "@/hooks/useAppearance";
 import React from "react";
-import {ScrollView, Switch, Text, XStack, YStack} from "tamagui";
+import {ScrollView, Text, XStack, YStack} from "tamagui";
 
 import DotMatrixText from "@/components/DotMatrixText";
 import XbrwSheet from "@/components/XbrwSheet";
-import {onAccent, palette} from "@/constants/colors";
+import XbrwSwitch from "@/components/XbrwSwitch";
+
 import {beanFilterId, parseBeanFilterId} from "@/library/beanFilters";
 import {BEAN_FIELDS} from "@/library/brew/beanTags";
 import {PROFILE_FIELD_LABEL, type ProfileField} from "@/library/beanProfile";
@@ -55,6 +57,9 @@ function BeanFilterRow({
     ratedOnly: boolean;
     onChange: (ids: string[]) => void;
 }) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
+    const onAccent = appearance.onFill(palette.text);
     const active = selected.some((id) => sameValue(id, entry));
     const recipes = countLabel(entry.recipes);
     const label = `${entry.value}, ${recipes}`;
@@ -107,6 +112,8 @@ export default function BeanFilterSheet({
     onRatedOnlyChange,
     onChange
 }: Props) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
     const groups = groupedVocabulary(vocabulary);
 
     function setRatedOnly(next: boolean) {
@@ -126,15 +133,9 @@ export default function BeanFilterSheet({
                             Average 4★ or better.
                         </Text>
                     </YStack>
-                    <Switch accessibilityLabel="Highly rated only"
-                            accessibilityRole="switch"
-                            accessibilityState={{checked: ratedOnly}}
-                            checked={ratedOnly}
-                            onCheckedChange={setRatedOnly}
-                            size="$3"
-                            backgroundColor={ratedOnly ? palette.success : palette.control}>
-                        <Switch.Thumb backgroundColor={palette.text}/>
-                    </Switch>
+                    <XbrwSwitch accessibilityLabel="Highly rated only"
+                                checked={ratedOnly}
+                                onCheckedChange={setRatedOnly}/>
                 </XStack>
 
                 {groups.length === 0 ? (

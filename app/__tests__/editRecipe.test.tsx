@@ -1,17 +1,22 @@
 import React from "react";
-import {Share, StyleSheet, TextInput} from "react-native";
+import {Dimensions, Platform, Share, StyleSheet, TextInput} from "react-native";
+import {SafeAreaProvider} from "react-native-safe-area-context";
 import {act, fireEvent, screen, waitFor, within} from "@testing-library/react-native";
 
 import EditRecipe, {PROFILE_HEIGHT, stageScrollTarget} from "@/app/editRecipe";
-import {renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
+import {renderWithProviders, SHEET_PRESS_TIMEOUT, THREE_BUTTON_METRICS} from "@/test-utils/render";
 import {sharedSlotDatabase} from "@/hooks/useEasyModeSlots";
 
 import Pour, {POUR_PATTERN} from "@/library/Pour";
 import Recipe, {CUP_TYPE} from "@/library/Recipe";
-import {palette} from "@/constants/colors";
+import {palette, resolveAppearance} from "@/constants/colors";
+import {AppearanceProvider, AppearanceScope} from "@/hooks/useAppearance";
+import {Settings} from "@/library/Settings";
+import {THEME_IDS} from "@/library/appearance";
 import {RECIPE_HELP} from "@/constants/recipeHelp";
 import {resolveAccent} from "@/library/accent";
 import type {BeanProfile} from "@/library/beanProfile";
+import {serialiseSavedMachines} from "@/library/machine/savedMachines";
 
 // The words themselves are inventoried in docs/copy.md. These tests assert the
 // wiring, so they read the hint rather than restating it; `String` because the
@@ -107,6 +112,9 @@ jest.mock("@/hooks/useCardWriter", () => ({
 // because the real hook opens a database.)
 jest.mock("@/hooks/useSetting", () => ({
     useSetting: (key: string) => {
+        if (mockAppearanceSettings !== null) {
+            return jest.requireActual("@/hooks/useSetting").useSetting(key, mockAppearanceSettings);
+        }
         // A real store, not a constant: the caret's hints switch writes through
         // this hook and the deck reads back through it, so a setter that threw
         // the value away would leave that wiring untested.
@@ -144,6 +152,7 @@ let mockParams: Record<string, string> | null = null;
 
 /** Whatever the editor reads out of the settings store. */
 let mockSettings: Record<string, unknown> = {};
+let mockAppearanceSettings: Settings | null = null;
 
 /**
  * `mock`-prefixed so the hoisted `useSetting` factory is allowed to read it.
@@ -181,6 +190,7 @@ beforeEach(() => {
     RecipeDatabase.prototype.countRecipesByTag.mockReturnValue([{tag: "Morning", count: 3}]);
     mockRecipeJSON = JSON.stringify(fixture());
     mockSettings = {};
+    mockAppearanceSettings = null;
     mockParams = null;
     mockGoBack.mockClear();
     mockDispatch.mockClear();
@@ -223,6 +233,221 @@ async function renderEditor(overrides: Partial<Recipe> = {}) {
     return view;
 }
 
+it.each([
+    [500, "Bypass limited to 500 ml."],
+    [501, "Check the starting dose and bypass amount before resizing."]
+] as const)("shows the bypass dose notice on the active BREW deck for %s ml", async (volume, notice) => {
+    mockSettings = {showHints: false};
+    await renderEditor({bypassEnabled: true, bypassVolume: volume});
+    await fireEvent.press(screen.getByLabelText("Increase Dose"));
+
+    expect(within(screen.getByTestId("brew-deck")).getByText(notice)).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Stages, 3"));
+    expect(screen.getByTestId("bypass-dose-notice")).toHaveTextContent(notice);
+    if (volume === 500) {
+        await fireEvent.press(screen.getByLabelText("Brew settings"));
+        await fireEvent.press(screen.getByLabelText("Decrease Dose"));
+        expect(within(screen.getByTestId("brew-deck")).queryByText(notice)).toBeNull();
+    }
+});
+
+describe("experimental bag controls", () => {
+    afterEach(() => {
+        jest.requireMock("@/library/RecipeDatabase").default.prototype.getRecipe.mockReset();
+        jest.restoreAllMocks();
+    });
+
+    async function withBag() {
+        const {default: RealRecipes} = jest.requireActual("@/library/RecipeDatabase");
+        const {default: Bags} = jest.requireActual("@/library/CoffeeBagDatabase");
+        const {bagFixture} = jest.requireActual("@/test-utils/bags");
+        const recipe = fixture();
+        new RealRecipes().insertRecipes([recipe]);
+        const bags = new Bags();
+        bags.create(bagFixture());
+        bags.select(recipe.uuid, "bag-a", 1);
+        jest.requireMock("@/library/RecipeDatabase").default.prototype.getRecipe.mockReturnValue(recipe);
+        mockSettings = {bagExperimentEnabled: true, machineDeviceId: "machine"};
+        await renderEditor(recipe);
+        return {recipe, bags};
+    }
+
+    it("does not open a bag store while the experiment is off", async () => {
+        const module = jest.requireActual("@/library/CoffeeBagDatabase");
+        const open = jest.spyOn(module, "sharedBagDatabase");
+        await renderEditor();
+        expect(open).not.toHaveBeenCalled();
+        expect(screen.queryByTestId("selected-bag-row")).toBeNull();
+    });
+
+    it("keeps the same selected bag above the single brew action across all decks", async () => {
+        await withBag();
+        for (const label of ["About this recipe", "Stages, 3", "Brew settings"]) {
+            await fireEvent.press(screen.getByLabelText(label));
+            expect(screen.getByTestId("selected-bag-row")).toBeTruthy();
+            expect(screen.getAllByLabelText("Brew")).toHaveLength(1);
+        }
+    });
+
+    it("isolates the bag chooser from the editor and quick-edit layer", async () => {
+        await withBag();
+        await fireEvent.press(screen.getByLabelText("Quick edit brew"));
+        await fireEvent.press(screen.getByTestId("selected-bag-row"));
+        await waitFor(() => expect(screen.getByText("No bag")).toBeTruthy());
+        expect(screen.getByTestId("editor-content", {includeHiddenElements: true})
+            .props.importantForAccessibility).toBe("no-hide-descendants");
+        expect(screen.queryByLabelText("Increase Quick edit dose")).toBeNull();
+        expect(screen.queryByLabelText("Brew")).toBeNull();
+    });
+
+    it("passes the selected physical bag to the existing brew navigation", async () => {
+        const {recipe} = await withBag();
+        await fireEvent.press(screen.getByLabelText("Brew"));
+        await waitFor(() => expect(mockPush).toHaveBeenCalled());
+        expect(mockPush).toHaveBeenLastCalledWith(expect.objectContaining({
+            pathname: "/brew",
+            params: expect.objectContaining({
+                recipeJSON: JSON.stringify(recipe), bagSelection: JSON.stringify("bag-a")
+            })
+        }));
+    });
+
+    it("measures the entire bag and action stack for scroll and quick-edit clearance", async () => {
+        await withBag();
+        await fireEvent(screen.getByTestId("editor-actions"), "layout",
+            {nativeEvent: {layout: {height: 248, width: 320, x: 0, y: 0}}});
+        expect(screen.getByTestId("editor-scroll").props.contentContainerStyle.paddingBottom)
+            .toBeGreaterThanOrEqual(248);
+        await fireEvent.press(screen.getByLabelText("Quick edit brew"));
+        expect(StyleSheet.flatten(screen.getByLabelText("Quick edit").props.style).bottom)
+            .toBe(248);
+    });
+});
+
+it("recolours the editor header and already-open help without losing its draft", async () => {
+    mockRecipeJSON = JSON.stringify(Object.assign(fixture(), {name: "Kept draft", accentIndex: PINNED_ACCENT_INDEX}));
+    const view = await renderWithProviders(
+        <AppearanceScope choice={{theme: "original", recipeColours: "original"}}><EditRecipe/></AppearanceScope>
+    );
+    await fireEvent.press(screen.getByLabelText("Increase Ratio"));
+    await fireEvent.press(screen.getByLabelText("Help"));
+    const question = String(RECIPE_HELP.ratio.question);
+    await waitFor(() => expect(screen.getByText(question)).toBeTruthy());
+    await view.rerender(
+        <AppearanceScope choice={{theme: "light", recipeColours: "themed"}}><EditRecipe/></AppearanceScope>
+    );
+    const light = resolveAppearance({theme: "light", recipeColours: "themed"});
+    expect(screen.getByText(question)).toHaveStyle({color: light.palette.text});
+    expect(screen.getByTestId("hero-name", {includeHiddenElements: true}))
+        .toHaveTextContent("Kept draft");
+    expect(screen.getByTestId("recipe-hero", {includeHiddenElements: true}))
+        .toHaveStyle({backgroundColor: light.recipe(pinnedAccent()).fill});
+    expect(screen.getByTestId("editor-content", {includeHiddenElements: true}).props.accessibilityElementsHidden).toBe(true);
+    await waitFor(async () => {
+        await fireEvent.press(screen.getByLabelText("Close"));
+        expect(screen.getByTestId("editor-content").props.accessibilityElementsHidden).toBe(false);
+    }, {timeout: SHEET_PRESS_TIMEOUT});
+    expect(screen.getByLabelText("Ratio, 16.5")).toBeTruthy();
+});
+
+it("preserves unsaved notes, the active deck and visible quick edits through shared-store appearance writes", async () => {
+    const values = new Map<string, string>();
+    const settings = new Settings({
+        read: key => values.get(key) ?? null,
+        write: (key, value) => { values.set(key, value); }
+    });
+    settings.set("machineDeviceId", "AA:BB:CC:DD:EE:FF");
+    mockAppearanceSettings = settings;
+    await renderWithProviders(
+        <AppearanceProvider settings={settings} onInvalidPreferences={mockNotify}>
+            <EditRecipe/>
+        </AppearanceProvider>);
+    await openAbout();
+    await fireEvent.changeText(screen.getByTestId("note-field"), "My unsaved morning note");
+    await fireEvent.press(screen.getByLabelText("Quick edit brew"));
+    await fireEvent.press(screen.getByLabelText("Increase Quick edit dose"));
+    expect(screen.getByLabelText(/^Quick edit dose,/)).toHaveAccessibilityValue({now: 19});
+    const store = jest.requireMock("@/library/RecipeDatabase").default;
+    const writes = () => store.mock.instances.reduce(
+        (n: number, instance: {updateRecipe: {mock: {calls: unknown[]}}}) =>
+            n + instance.updateRecipe.mock.calls.length, 0);
+    const writesBefore = writes();
+    const historyBefore = mockRate.mock.calls.length;
+    for (const theme of THEME_IDS) {
+        for (const mode of ["original", "themed"] as const) {
+            await act(async () => {
+                settings.set("appearanceTheme", theme);
+                settings.set("recipeColourMode", mode);
+            });
+            expect(screen.getByLabelText(/^Quick edit dose,/)).toHaveAccessibilityValue({now: 19});
+            expect(screen.getByTestId("quick-edit-dose-baseline")).toHaveTextContent(/^(recipe )?18 g$/);
+            expect(screen.getByTestId("note-field", {includeHiddenElements: true}))
+                .toHaveDisplayValue("My unsaved morning note");
+            expect(screen.getByRole("tab", {name: /about/i, includeHiddenElements: true})).toBeSelected();
+            expect(screen.getByTestId("quick-edit-panel")).toHaveStyle({
+                backgroundColor: resolveAppearance({theme, recipeColours: mode}).palette.surface
+            });
+            expect(writes()).toBe(writesBefore);
+            expect(mockRate.mock.calls).toHaveLength(historyBefore);
+        }
+    }
+    await fireEvent.press(screen.getByLabelText("Close quick edit"));
+    expect(screen.getByTestId("note-field")).toHaveDisplayValue("My unsaved morning note");
+    expect(screen.getByRole("tab", {name: /about/i})).toBeSelected();
+    await fireEvent.press(screen.getByLabelText("Quick edit brew"));
+    expect(screen.getByLabelText(/^Quick edit dose,/)).toHaveAccessibilityValue({now: 18});
+    expect(screen.queryByTestId("quick-edit-dose-baseline")).toBeNull();
+    expect(writes()).toBe(writesBefore);
+    expect(mockPush).not.toHaveBeenCalled();
+});
+
+it("recolours editor parameters and an open rename sheet while retaining both drafts", async () => {
+    mockRecipeJSON = JSON.stringify(Object.assign(fixture(), {name: "Saved", accentIndex: PINNED_ACCENT_INDEX}));
+    const view = await renderWithProviders(
+        <AppearanceScope choice={{theme: "original", recipeColours: "original"}}><EditRecipe/></AppearanceScope>
+    );
+    await fireEvent.press(screen.getByLabelText("Increase Dose"));
+    await fireEvent.press(screen.getByTestId("hero-rename"));
+    await fireEvent.changeText(screen.getByTestId("rename-field"), "Unsaved new name");
+    await view.rerender(
+        <AppearanceScope choice={{theme: "light", recipeColours: "themed"}}><EditRecipe/></AppearanceScope>
+    );
+    const appearance = resolveAppearance({theme: "light", recipeColours: "themed"});
+    expect(screen.getByTestId("brew-target", {includeHiddenElements: true}))
+        .toHaveStyle({color: appearance.recipe(pinnedAccent()).ink});
+    expect(screen.getByTestId("rename-field")).toHaveDisplayValue("Unsaved new name");
+    expect(screen.getByTestId("rename-field")).toHaveStyle({color: appearance.palette.text});
+    expect(screen.getByTestId("editor-content", {includeHiddenElements: true}).props.accessibilityElementsHidden).toBe(true);
+    await waitFor(async () => {
+        await fireEvent.press(screen.getByTestId("rename-confirm"));
+        expect(screen.getByTestId("editor-content").props.accessibilityElementsHidden).toBe(false);
+    }, {timeout: SHEET_PRESS_TIMEOUT});
+    expect(screen.getByTestId("hero-name")).toHaveTextContent("Unsaved new name");
+    expect(screen.getByLabelText("Dose, 19 g")).toBeTruthy();
+});
+
+it("keeps the selected machine outside the scrolling recipe content", async () => {
+    mockSettings = {
+        machineDeviceId: "WORK",
+        savedMachines: serialiseSavedMachines(["Home", "Work"].map(label => ({
+            id: label.toUpperCase(), label, model: "studio" as const,
+            modelString: "", advertisedName: "", serial: ""
+        })))
+    };
+    await renderEditor();
+
+    expect(screen.getByLabelText("Machine, Work")).toBeTruthy();
+    expect(within(screen.getByTestId("editor-scroll")).queryByLabelText("Machine, Work")).toBeNull();
+});
+
+it.each([false, true])("keeps the editor header photo-free with ABOUT preference %s", async show => {
+    mockSettings = {showRecipeAvatars: show, showRecipeCardPhotos: true, showShelfPhotoPreviews: true};
+    await renderEditor({imageURL: "https://coffee.example/bag.jpg"});
+    expect(screen.queryByTestId("hero-photo", {includeHiddenElements: true})).toBeNull();
+    expect(screen.queryByTestId("photo-viewer")).toBeNull();
+    expect(screen.queryByRole("imagebutton", {name: "Coffee photo"})).toBeNull();
+});
+
 /**
  * Open the ABOUT deck, where a recipe's identity lives.
  *
@@ -246,6 +471,93 @@ it("opens Easy Mode with the editor's current recipe through the recipe menu", a
         expect(mockPush).toHaveBeenCalledWith({pathname: "/easyMode"});
     }, {timeout: SHEET_PRESS_TIMEOUT});
     expect(sharedSlotDatabase().read(deviceId).drafts[0]?.name).toBe("Current slot recipe");
+});
+
+it("saves an unsaved recipe before putting it in an Easy Mode slot, so the slot keeps its library link", async () => {
+    const deviceId = "slot-save-device";
+    mockSettings = {machineDeviceId: deviceId};
+    const RecipeDatabase = jest.requireMock("@/library/RecipeDatabase").default;
+    RecipeDatabase.mockClear();
+    RecipeDatabase.prototype.getRecipe.mockReturnValue(null);
+    RecipeDatabase.prototype.retrieveAllRecipes.mockReturnValue([]);
+    try {
+        await renderEditor({name: "Catalogue recipe"});
+        const recipeUuid = JSON.parse(mockRecipeJSON as string).uuid;
+        await fireEvent.press(screen.getByLabelText("More"));
+        await waitFor(async () => {
+            if (mockPush.mock.calls.length === 0) {
+                await fireEvent.press(screen.getByRole("button", {name: "Assign to Easy Mode"}));
+            }
+            expect(mockPush).toHaveBeenCalledWith({pathname: "/easyMode"});
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        const saves = RecipeDatabase.mock.instances.flatMap(
+            (store: {updateRecipe: {mock: {calls: unknown[][]}}}) => store.updateRecipe.mock.calls);
+        expect(saves.map((call: unknown[]) => call[0])).toContain(recipeUuid);
+        expect(mockNotify).toHaveBeenCalledWith({tone: "success", message: "Saved to your library."});
+        expect(sharedSlotDatabase().read(deviceId).drafts[0]?.sourceUuid).toBe(recipeUuid);
+    } finally {
+        RecipeDatabase.prototype.getRecipe.mockReset();
+        RecipeDatabase.prototype.retrieveAllRecipes.mockReset();
+    }
+});
+
+it("restores library backing if the recipe was deleted after the editor opened", async () => {
+    const deviceId = "slot-deleted-source";
+    mockSettings = {machineDeviceId: deviceId};
+    const RecipeDatabase = jest.requireMock("@/library/RecipeDatabase").default;
+    const held = fixture();
+    RecipeDatabase.mockClear();
+    RecipeDatabase.prototype.getRecipe.mockReturnValue(held);
+    RecipeDatabase.prototype.retrieveAllRecipes.mockReturnValue([]);
+    try {
+        await renderEditor({uuid: held.uuid});
+        RecipeDatabase.prototype.getRecipe.mockReturnValue(null);
+        await fireEvent.press(screen.getByLabelText("More"));
+        await waitFor(async () => {
+            if (mockPush.mock.calls.length === 0) {
+                await fireEvent.press(screen.getByRole("button", {name: "Assign to Easy Mode"}));
+            }
+            expect(mockPush).toHaveBeenCalledWith({pathname: "/easyMode"});
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        const saves = RecipeDatabase.mock.instances.flatMap(
+            (store: {updateRecipe: {mock: {calls: unknown[][]}}}) => store.updateRecipe.mock.calls);
+        expect(saves.map((call: unknown[]) => call[0])).toContain(held.uuid);
+        expect(sharedSlotDatabase().read(deviceId).drafts[0]?.sourceUuid).toBe(held.uuid);
+    } finally {
+        RecipeDatabase.prototype.getRecipe.mockReset();
+        RecipeDatabase.prototype.retrieveAllRecipes.mockReset();
+    }
+});
+
+it("keeps a note edited on an unsaved recipe instead of assigning a same-link library copy", async () => {
+    const deviceId = "slot-edited-copy";
+    mockSettings = {machineDeviceId: deviceId};
+    const RecipeDatabase = jest.requireMock("@/library/RecipeDatabase").default;
+    const held = fixture();
+    held.shareId = "same-coffee-link";
+    held.description = "The library note";
+    RecipeDatabase.prototype.getRecipe.mockReturnValue(null);
+    RecipeDatabase.prototype.retrieveAllRecipes.mockReturnValue([held]);
+    try {
+        await renderEditor({shareId: held.shareId});
+        const recipeUuid = JSON.parse(mockRecipeJSON as string).uuid;
+        await openAbout();
+        await fireEvent.changeText(screen.getByTestId("note-field"), "My assignment note");
+        await fireEvent.press(screen.getByLabelText("More"));
+        await waitFor(async () => {
+            if (mockPush.mock.calls.length === 0) {
+                await fireEvent.press(screen.getByRole("button", {name: "Assign to Easy Mode"}));
+            }
+            expect(mockPush).toHaveBeenCalledWith({pathname: "/easyMode"});
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        const slot = sharedSlotDatabase().read(deviceId).drafts[0];
+        expect(slot?.sourceUuid).toBe(recipeUuid);
+        expect(JSON.parse(slot?.recipeJSON ?? "{}").description).toBe("My assignment note");
+        expect(held.description).toBe("The library note");
+    } finally {
+        RecipeDatabase.prototype.getRecipe.mockReset();
+        RecipeDatabase.prototype.retrieveAllRecipes.mockReset();
+    }
 });
 
 async function openTheQuickEditPanel(): Promise<void> {
@@ -625,6 +937,41 @@ describe("the editor", () => {
         expect(screen.getAllByLabelText("Brew")).toHaveLength(1);
     });
 
+    it("bounds and scrolls quick edits above the sole BREW at short height and large text", async () => {
+        const window = Dimensions.get("window");
+        const display = Dimensions.get("screen");
+        await act(async () => {
+            const small = {...window, width: 320, height: 568, fontScale: 2};
+            Dimensions.set({window: small, screen: small});
+        });
+        try {
+            await openTheQuickEditPanel();
+            expect(screen.getByTestId("editor-quick-edit-frame")).toHaveStyle({maxHeight: "100%"});
+            expect(screen.getByTestId("editor-quick-edit-scroll").props.keyboardShouldPersistTaps)
+                .toBe("handled");
+            expect(screen.getByLabelText("Quick edit dose 20 grams")).toBeTruthy();
+            expect(screen.getByLabelText("Increase Temperature offset")).toBeTruthy();
+            expect(screen.getAllByLabelText("Brew")).toHaveLength(1);
+            expect(screen.queryByText(/SAVE AS/)).toBeNull();
+        } finally {
+            await act(async () => { Dimensions.set({window, screen: display}); });
+        }
+    });
+
+    it("brews a dose shortcut with proportional bypass without saving the source", async () => {
+        mockSettings = {machineDeviceId: "AA:BB:CC:DD:EE:FF"};
+        await renderEditor({bypassEnabled: true, bypassVolume: 30, bypassTemp: 81});
+        await fireEvent.press(screen.getByLabelText("Quick edit brew"));
+        await fireEvent.press(screen.getByLabelText("Quick edit dose 20 grams"));
+        expect(screen.getByTestId("quick-edit-explainer")).toHaveTextContent(/353 ml/);
+        await fireEvent.press(screen.getByLabelText("Brew"));
+        const route = mockPush.mock.calls[0][0];
+        expect(JSON.parse(route.params.recipeJSON)).toMatchObject({
+            dosage: 20, bypassVolume: 33, bypassTemp: 81
+        });
+        expect(JSON.parse(route.params.quickEditAdjustments)).toEqual({dose: 20});
+    });
+
     it("closes the panel from the arrow it opened with", async () => {
         await openTheQuickEditPanel();
         expect(await screen.findByTestId("quick-edit-panel")).toBeTruthy();
@@ -659,6 +1006,23 @@ describe("the editor", () => {
         expect(content().props.accessibilityElementsHidden).toBe(false);
         expect(deck().props.accessibilityElementsHidden).toBe(true);
         expect(deck().props.importantForAccessibility).toBe("no-hide-descendants");
+    });
+
+    it("keeps the deck in the same native parent while a sheet opens and closes", async () => {
+        await renderEditor();
+        const content = () => screen.getByTestId("editor-content", {includeHiddenElements: true});
+        const deck = () => screen.getByTestId("editor-deck", {includeHiddenElements: true});
+
+        // Hiding toggles a stacking context under Fabric. Without a fixed one,
+        // closing the more menu lifted the deck out of `editor-content` into
+        // the screen's host, which crashed Android on Duplicate.
+        expect(content().props.collapsable).toBe(false);
+        expect(deck().props.collapsable).toBe(false);
+
+        await fireEvent.press(screen.getByLabelText("More"));
+        expect(content().props.accessibilityElementsHidden).toBe(true);
+        expect(content().props.collapsable).toBe(false);
+        expect(deck().props.collapsable).toBe(false);
     });
 
     it("disables the quick edit brew action when the adjusted recipe is refused", async () => {
@@ -1106,13 +1470,65 @@ describe("renaming from the header", () => {
         jest.useRealTimers();
     });
 
-    it("seeds the field with the recipe's own name, not a borrowed one", async () => {
-        // A recipe following its pod has an empty `name` and a title it borrowed
-        // from `xbloomName`. Seeding with the borrowed one would turn the next
-        // save into a rename nobody asked for, freezing a string the pod can
-        // still change.
+    it("opens a recipe following its pod on the pod name, so there is something to edit", async () => {
+        // An empty field here meant retyping the whole name to change one word.
         jest.useFakeTimers();
         await renderEditor({name: "", xbloomName: "Kenya Nyeri"});
+
+        await openRename();
+
+        expect(screen.getByTestId("rename-field").props.value).toBe("Kenya Nyeri");
+        jest.useRealTimers();
+    });
+
+    it("keeps following the pod when the pod name is saved unchanged", async () => {
+        // Saving what the sheet offered is not a rename. Freezing a copy would
+        // stop a later change to the pod name reaching the recipe.
+        jest.useFakeTimers();
+        await renderEditor({name: "", xid: "CGL12", xbloomName: "Kenya Nyeri"});
+        await openRename();
+
+        await fireEvent.press(screen.getByTestId("rename-confirm"));
+        await act(async () => { jest.advanceTimersByTime(500); });
+        await openAbout();
+
+        expect(screen.getByTestId("pod-following")).toBeTruthy();
+        expect(screen.queryByTestId("pod-use-name")).toBeNull();
+        jest.useRealTimers();
+    });
+
+    it("gives the recipe its own name when the pod name is edited", async () => {
+        jest.useFakeTimers();
+        await renderEditor({name: "", xid: "CGL12", xbloomName: "Kenya Nyeri"});
+        await openRename();
+
+        await fireEvent.changeText(screen.getByTestId("rename-field"), "Kenya Nyeri light");
+        await fireEvent.press(screen.getByTestId("rename-confirm"));
+        await act(async () => { jest.advanceTimersByTime(500); });
+        await openAbout();
+
+        expect(screen.getAllByText("Kenya Nyeri light").length).toBeGreaterThan(0);
+        expect(screen.getByTestId("pod-use-name")).toBeTruthy();
+        jest.useRealTimers();
+    });
+
+    it("opens empty for a recipe with no name from anywhere", async () => {
+        // The header shows a generated placeholder, which is not a name anybody
+        // chose and must not become one by being saved.
+        jest.useFakeTimers();
+        await renderEditor({name: "", xid: "", xbloomName: ""});
+
+        await openRename();
+
+        expect(screen.getByTestId("rename-field").props.value).toBe("");
+        jest.useRealTimers();
+    });
+
+    it("opens empty for a recipe titled only by its Recipe ID", async () => {
+        // Only the pod name is offered. An ID is not a pod name, so the sheet's
+        // advice about following one would not fit a field that held it.
+        jest.useFakeTimers();
+        await renderEditor({name: "", xid: "CGL12", xbloomName: ""});
 
         await openRename();
 
@@ -1172,6 +1588,22 @@ describe("the stages deck", () => {
         expect(
             screen.getByTestId("editor-scroll").props.contentContainerStyle.paddingBottom
         ).toBeGreaterThanOrEqual(200);
+    });
+
+    it("keeps BREW, WRITE and SAVE clear of a three-button navigation bar", async () => {
+        // The bar is pinned to the bottom of a screen drawn under Android's
+        // navigation bar. It used to sink 5 points into the inset everywhere,
+        // which on a 48 point opaque bar hid the bottom of the buttons. iOS
+        // keeps the sink: there the inset is the home indicator.
+        mockRecipeJSON = JSON.stringify(fixture());
+        await renderWithProviders(
+            <SafeAreaProvider initialMetrics={THREE_BUTTON_METRICS}>
+                <EditRecipe key="editor"/>
+            </SafeAreaProvider>
+        );
+        const bar = StyleSheet.flatten(screen.getByTestId("editor-actions").props.style);
+
+        expect(bar.paddingBottom).toBe(Platform.OS === "ios" ? 48 - 5 : 48);
     });
 
     it("opens the stage whose part of the curve was tapped", async () => {
@@ -1573,6 +2005,9 @@ describe("grind-too-fine banner", () => {
  * which leaves `machineDeviceId` unset and falling back to its `""` default,
  * so no separate clear is needed.
  */
+/** WRITE's spoken name once a machine is remembered: it asks slot or card. */
+const MACHINE_WRITE = "Write to Easy Mode or card";
+
 function rememberMachine(id: string) {
     mockSettings = {...mockSettings, machineDeviceId: id};
 }
@@ -1590,7 +2025,7 @@ describe("the action bar", () => {
         rememberMachine("AA:BB");
         await renderEditor();
         expect(screen.getByLabelText("Brew")).toBeTruthy();
-        expect(screen.getByLabelText("Write card")).toBeTruthy();
+        expect(screen.getByLabelText(MACHINE_WRITE)).toBeTruthy();
     });
 
     it("tells its three buttons apart by fill, not by one step of grey", async () => {
@@ -1602,8 +2037,8 @@ describe("the action bar", () => {
 
         expect(inkOf("Brew", "BREW")).toBe(palette.muted);
         expect(fillOf("Brew")).toBe("transparent");
-        expect(inkOf("Write card", "WRITE")).toBe(palette.muted);
-        expect(fillOf("Write card")).toBe("transparent");
+        expect(inkOf(MACHINE_WRITE, "WRITE")).toBe(palette.muted);
+        expect(fillOf(MACHINE_WRITE)).toBe("transparent");
         // SAVE is never refused -- a half-finished recipe is still worth
         // keeping -- so it is the live neutral the other two are read against.
         expect(inkOf("Save", "SAVE")).toBe(palette.text);
@@ -1616,10 +2051,11 @@ describe("the action bar", () => {
 
         // BREW runs the recipe, so it wears the recipe's own colour.
         expect(fillOf("Brew")).toBe(pinnedAccent());
-        expect(inkOf("Brew", "BREW")).toBe(palette.base);
+        expect(inkOf("Brew", "BREW")).toBe(resolveAppearance({theme: "original", recipeColours: "original"})
+            .recipe(pinnedAccent()).onAccent.text);
         // WRITE and SAVE are live but secondary: filled, not accented.
-        expect(fillOf("Write card")).toBe(palette.raised);
-        expect(inkOf("Write card", "WRITE")).toBe(palette.text);
+        expect(fillOf(MACHINE_WRITE)).toBe(palette.raised);
+        expect(inkOf(MACHINE_WRITE, "WRITE")).toBe(palette.text);
     });
 
     it("hands the accent to WRITE when there is no machine to brew on", async () => {
@@ -1627,7 +2063,8 @@ describe("the action bar", () => {
         await renderEditor({accentIndex: PINNED_ACCENT_INDEX});
 
         expect(fillOf("Write card")).toBe(pinnedAccent());
-        expect(inkOf("Write card", "WRITE")).toBe(palette.base);
+        expect(inkOf("Write card", "WRITE")).toBe(resolveAppearance({theme: "original", recipeColours: "original"})
+            .recipe(pinnedAccent()).onAccent.text);
     });
 
     it("empties WRITE with no machine paired too", async () => {
@@ -1649,7 +2086,7 @@ describe("the action bar", () => {
         expect(brew.props.accessibilityState.disabled).toBe(true);
     });
 
-    it("brews a balanced half-ratio recipe while refusing to write it to a card", async () => {
+    it("lets a balanced half-ratio recipe reach Easy Mode but not the NFC destination", async () => {
         rememberMachine("AA:BB");
         await renderEditor({
             dosage: 20,
@@ -1662,10 +2099,120 @@ describe("the action bar", () => {
 
         expect(screen.getByLabelText("Brew").props.accessibilityState.disabled)
             .toBe(false);
-        expect(screen.getByLabelText("Write card").props.accessibilityState.disabled)
-            .toBe(true);
+        expect(screen.getByLabelText(MACHINE_WRITE).props.accessibilityState.disabled)
+            .toBe(false);
         expect(screen.getByText(/can still be saved and brewed over Bluetooth/i))
             .toBeTruthy();
+        await fireEvent.press(screen.getByLabelText(MACHINE_WRITE));
+        expect(screen.getByRole("button", {name: "NFC card"})).toBeDisabled();
+        expect(screen.getByRole("button", {name: "Easy Mode slot"})).toBeEnabled();
+    });
+});
+
+describe("WRITE with a machine remembered", () => {
+    it("offers explicit slot placement from WRITE only when the Labs opt-in is enabled", async () => {
+        const deviceId = "chooser-labs-placement";
+        mockSettings = {machineDeviceId: deviceId, easyModeOneTapWrite: true};
+        await renderEditor({name: "Choose my slot"});
+        const uuid = JSON.parse(mockRecipeJSON as string).uuid;
+        await fireEvent.press(screen.getByLabelText(MACHINE_WRITE));
+        expect(screen.getByRole("button", {name: "Easy Mode slot"}).props.accessibilityHint)
+            .toMatch(/writes all three slot drafts/);
+        await waitFor(async () => {
+            if (mockPush.mock.calls.length === 0) {
+                await fireEvent.press(screen.getByRole("button", {name: "Easy Mode slot"}));
+            }
+            expect(mockPush).toHaveBeenCalledWith({
+                pathname: "/easyMode",
+                params: {recipeJSON: expect.any(String), place: "1", placeDeviceId: deviceId}
+            });
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        expect(JSON.parse(mockPush.mock.calls[0][0].params.recipeJSON).uuid).toBe(uuid);
+        expect(sharedSlotDatabase().read(deviceId).drafts).toEqual([null, null, null]);
+        expect(mockWriteCard).not.toHaveBeenCalled();
+    });
+
+    it("keeps the recipe menu manual even with the one-tap Labs opt-in enabled", async () => {
+        const deviceId = "menu-labs-placement";
+        mockSettings = {machineDeviceId: deviceId, easyModeOneTapWrite: true};
+        await renderEditor({name: "Manual assignment"});
+        await fireEvent.press(screen.getByLabelText("More"));
+        await waitFor(async () => {
+            if (mockPush.mock.calls.length === 0) {
+                await fireEvent.press(screen.getByRole("button", {name: "Assign to Easy Mode"}));
+            }
+            expect(mockPush).toHaveBeenCalledWith({pathname: "/easyMode"});
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        expect(sharedSlotDatabase().read(deviceId).drafts[0]?.name).toBe("Manual assignment");
+    });
+
+    it("assigns a BLE-valid fine grind without enabling NFC writing", async () => {
+        const deviceId = "chooser-fine-grind";
+        rememberMachine(deviceId);
+        await renderEditor({grindSize: 20});
+        expect(screen.getByLabelText(MACHINE_WRITE)).toBeEnabled();
+        await fireEvent.press(screen.getByLabelText(MACHINE_WRITE));
+        expect(screen.getByRole("button", {name: "NFC card"})).toBeDisabled();
+        await waitFor(async () => {
+            if (mockPush.mock.calls.length === 0) {
+                await fireEvent.press(screen.getByRole("button", {name: "Easy Mode slot"}));
+            }
+            expect(mockPush).toHaveBeenCalledWith({pathname: "/easyMode"});
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        const slot = sharedSlotDatabase().read(deviceId).drafts[0];
+        expect(JSON.parse(slot?.recipeJSON ?? "{}").grindSize).toBe(20);
+        expect(mockWriteCard).not.toHaveBeenCalled();
+    });
+
+    it("explains unsupported bypass at the Easy Mode destination without blocking the card", async () => {
+        rememberMachine("chooser-bypass");
+        await renderEditor({bypassEnabled: true, bypassVolume: 50});
+        await fireEvent.press(screen.getByLabelText(MACHINE_WRITE));
+        expect(screen.getByRole("button", {name: "Easy Mode slot"})).toBeDisabled();
+        expect(screen.getByText("Recipes with bypass are not supported in Easy Mode.")).toBeTruthy();
+        expect(screen.getByRole("button", {name: "Easy Mode slot"}).props.accessibilityHint)
+            .toBe("Recipes with bypass are not supported in Easy Mode.");
+        expect(screen.getByRole("button", {name: "NFC card"})).toBeEnabled();
+        await fireEvent.press(screen.getByRole("button", {name: "Easy Mode slot"}));
+        expect(mockPush).not.toHaveBeenCalled();
+        expect(mockWriteCard).not.toHaveBeenCalled();
+    });
+
+    it("asks between an Easy Mode slot and a card, and NFC card writes the card", async () => {
+        rememberMachine("chooser-card");
+        await renderEditor();
+        await fireEvent.press(screen.getByLabelText(MACHINE_WRITE));
+        expect(mockWriteCard).not.toHaveBeenCalled();
+        expect(await screen.findByText("WRITE TO")).toBeTruthy();
+        expect(screen.getByRole("button", {name: "Easy Mode slot"})).toBeTruthy();
+        await waitFor(async () => {
+            if (mockWriteCard.mock.calls.length === 0) {
+                await fireEvent.press(screen.getByRole("button", {name: "NFC card"}));
+            }
+            expect(mockWriteCard).toHaveBeenCalledTimes(1);
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+    });
+
+    it("sends Easy Mode slot to Assign to Easy Mode", async () => {
+        const deviceId = "chooser-slot";
+        rememberMachine(deviceId);
+        await renderEditor({name: "Chooser slot recipe"});
+        await fireEvent.press(screen.getByLabelText(MACHINE_WRITE));
+        await waitFor(async () => {
+            if (mockPush.mock.calls.length === 0) {
+                await fireEvent.press(screen.getByRole("button", {name: "Easy Mode slot"}));
+            }
+            expect(mockPush).toHaveBeenCalledWith({pathname: "/easyMode"});
+        }, {timeout: SHEET_PRESS_TIMEOUT});
+        expect(mockWriteCard).not.toHaveBeenCalled();
+        expect(sharedSlotDatabase().read(deviceId).drafts[0]?.name).toBe("Chooser slot recipe");
+    });
+
+    it("writes the card straight away with no machine, with no chooser", async () => {
+        await renderEditor();
+        await fireEvent.press(screen.getByLabelText("Write card"));
+        expect(mockWriteCard).toHaveBeenCalledTimes(1);
+        expect(screen.queryByText("WRITE TO")).toBeNull();
     });
 });
 

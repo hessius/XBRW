@@ -11,6 +11,9 @@ import {buildLibraryQuery, type FilterResolver, type LibraryQuery,
         type RecipeEvidence} from './libraryQuery';
 import {columnDefinitions, indexStatements, INDEX_COLUMNS, type IndexValue,
         projectRecipe, schemaHash} from './recipeIndex';
+import {COVER_MEMBERS, hasMixedPhotoCover, hasStockPhotoCover} from './shelfCover';
+import {bagTablesExist, publishBagChanges} from './CoffeeBagDatabase';
+import {repairHalfPointBlob} from './halfPointRepair';
 
 /**
  * Turn one stored row into a `Recipe`, or `null` if its blob cannot be read.
@@ -77,6 +80,13 @@ class RecipeDatabase {
         } finally {
             this.inTransaction = false;
         }
+        publishBagChanges();
+    }
+
+    private pruneBagLinks(): void {
+        if (!bagTablesExist(this.db)) return;
+        this.db.runSync("DELETE FROM coffee_bag_links WHERE recipeUuid NOT IN (SELECT uuid FROM recipes);");
+        this.db.runSync("DELETE FROM coffee_bag_selections WHERE recipeUuid NOT IN (SELECT uuid FROM recipes);");
     }
 
     /**
@@ -185,6 +195,7 @@ class RecipeDatabase {
         // DDL is shared, not copied, so the two openers cannot drift.
         ensureBrewTables(this.db);
         this.migrateIndex();
+        this.repairHalfPointImports();
     }
 
 
@@ -361,6 +372,40 @@ class RecipeDatabase {
     }
 
     /**
+     * Give saved copies of half-point xBloom recipes their ratio back, once.
+     *
+     * Once, recorded in `schema_meta`, so a state somebody later saves on
+     * purpose is never revisited. `repairHalfPointBlob` decides which rows
+     * qualify and changes only the ratio; the update touches only the blob and
+     * the ratio column, so nothing else about the row moves. An unreadable row
+     * is left as it is, and the transaction means a SQL failure retries on the
+     * next open, the same two rules as `migrateIndex`.
+     */
+    private repairHalfPointImports(): void {
+        const done = this.db.getFirstSync(
+            "SELECT value FROM schema_meta WHERE key = 'halfPointRepair';"
+        ) as {value: string} | null;
+        if (done) return;
+
+        this.atomically(() => {
+            const rows = this.db.getAllSync(
+                "SELECT uuid, recipeJSON FROM recipes;"
+            ) as {uuid: string; recipeJSON: string}[];
+            for (const row of rows) {
+                const repaired = repairHalfPointBlob(row.recipeJSON);
+                if (repaired === null) continue;
+                this.db.runSync(
+                    "UPDATE recipes SET recipeJSON = ?, ratio = ? WHERE uuid = ?;",
+                    [repaired.json, repaired.ratio, row.uuid]
+                );
+            }
+            this.db.runSync(
+                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('halfPointRepair', '1');"
+            );
+        });
+    }
+
+    /**
      * The accent indices already taken in a recipe's half of the palette.
      *
      * The SQL half of `accentsInUseAmong`. `isTea` is a column precisely so
@@ -423,6 +468,7 @@ class RecipeDatabase {
         this.atomically(() => {
             this.db.runSync("DELETE FROM recipes WHERE uuid = ?;", [uuid]);
             this.db.runSync("DELETE FROM recipe_tags WHERE uuid = ?;", [uuid]);
+            this.pruneBagLinks();
         });
     }
 
@@ -437,6 +483,7 @@ class RecipeDatabase {
         this.atomically(() => {
             this.db.runSync("DELETE FROM recipes");
             this.db.runSync("DELETE FROM recipe_tags");
+            this.pruneBagLinks();
         });
     }
 
@@ -466,8 +513,10 @@ class RecipeDatabase {
      */
     public replaceAllRecipes(recipes: Recipe[]): void {
         this.atomically(() => {
-            this.deleteAllRecipes();
+            this.db.runSync("DELETE FROM recipes");
+            this.db.runSync("DELETE FROM recipe_tags");
             for (const recipe of recipes) this.insertRecipe(recipe);
+            this.pruneBagLinks();
         });
     }
 
@@ -606,6 +655,7 @@ class RecipeDatabase {
                 this.db.runSync("DELETE FROM recipes WHERE uuid = ?;", [uuid]);
                 this.db.runSync("DELETE FROM recipe_tags WHERE uuid = ?;", [uuid]);
             }
+            this.pruneBagLinks();
         });
         return doomed.length;
     }
@@ -701,14 +751,23 @@ class RecipeDatabase {
         ) as {author: string; count: number}[];
     }
 
+    /** Whole-table saved coffee membership, independent of import subscriptions. */
+    public countRecipesByRoaster(): {roaster: string; count: number}[] {
+        return this.db.getAllSync(
+            `SELECT MIN(roaster) AS roaster, COUNT(*) AS count FROM recipes
+             WHERE roasterKey IS NOT NULL
+             GROUP BY roasterKey ORDER BY count DESC, roasterKey ASC;`
+        ) as {roaster: string; count: number}[];
+    }
+
     /**
      * A few members of each shelf, for the art on its tile.
      *
      * At most `perShelf` recipes, taken in the shelf's own order, which is the
      * grid's order: a shelf of forty drawn as forty staircases is a solid block,
-     * and the design caps the read at three. The cap is applied in SQL rather
-     * than by slicing afterwards, so a large shelf costs the same as a small
-     * one.
+     * and callers cap fallback art at three or photo covers at four. The cap
+     * is applied in SQL rather than by slicing afterwards, so a large shelf
+     * costs the same as a small one.
      *
      * One small query per shelf rather than one clever query for all of them.
      * The alternative is a UNION of per-shelf limited subqueries, which is the
@@ -745,7 +804,7 @@ class RecipeDatabase {
             if (clause === null) continue;
             const rows = this.db.getAllSync(
                 `SELECT uuid, recipeJSON FROM recipes WHERE (${clause.where})
-                 ORDER BY sortName ASC LIMIT ?;`,
+                 ORDER BY sortName ASC, uuid ASC LIMIT ?;`,
                 [...(clause.params ?? []), perShelf + UNREADABLE_ALLOWANCE]
             ) as {uuid: string; recipeJSON: string}[];
             const drawable: Recipe[] = [];
@@ -755,6 +814,47 @@ class RecipeDatabase {
                 if (recipe !== null) drawable.push(recipe);
             }
             members[id] = drawable;
+        }
+        return members;
+    }
+
+    /**
+     * Photo-capable stock and roaster shelves seek beyond the first members.
+     * Count photographed recipes, including copies sharing the same pod shot.
+     * JSON is guarded before extraction; hydration and URL validation still
+     * own the read boundary.
+     * Like fallback art, each shelf returns at most four plus the unreadable
+     * allowance, never an unbounded set of recipe blobs.
+     */
+    public shelfPhotoMembers(
+        ids: readonly string[], resolveFilter: FilterResolver = () => null
+    ): Record<string, Recipe[]> {
+        const members: Record<string, Recipe[]> = {};
+        for (const id of ids) {
+            if (!hasStockPhotoCover(id) && !hasMixedPhotoCover(id)) continue;
+            const clause = resolveFilter(id);
+            if (clause === null) continue;
+            const rows = this.db.getAllSync(
+                `WITH pictured AS (
+                    SELECT uuid, recipeJSON, sortName,
+                        CASE WHEN json_valid(recipeJSON) THEN
+                            CASE WHEN json_type(recipeJSON, '$.imageURL') = 'text'
+                                THEN trim(json_extract(recipeJSON, '$.imageURL')) END
+                        END AS photoURL
+                    FROM recipes WHERE (${clause.where})
+                )
+                SELECT uuid, recipeJSON FROM pictured WHERE lower(photoURL) GLOB 'https://?*'
+                ORDER BY sortName ASC, uuid ASC LIMIT ?;`,
+                [...(clause.params ?? []), COVER_MEMBERS + UNREADABLE_ALLOWANCE]
+            ) as {uuid: string; recipeJSON: string}[];
+            const selected: Recipe[] = [];
+            for (const row of rows) {
+                const recipe = hydrateRow(row.uuid, row.recipeJSON);
+                if (!recipe?.imageURL) continue;
+                selected.push(recipe);
+                if (selected.length === COVER_MEMBERS) break;
+            }
+            members[id] = selected;
         }
         return members;
     }

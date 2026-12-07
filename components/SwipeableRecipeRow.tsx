@@ -1,3 +1,4 @@
+import {useAppearance} from "@/hooks/useAppearance";
 import React, {useEffect, useRef, useState} from "react";
 import {View} from "react-native";
 import Swipeable, {type SwipeableMethods} from "react-native-gesture-handler/ReanimatedSwipeable";
@@ -7,10 +8,11 @@ import Recipe from "@/library/Recipe";
 import DotIcon from "@/components/DotIcon";
 import DotMatrixText from "@/components/DotMatrixText";
 import RecipeCard from "@/components/RecipeCard";
+import type {BagBadge} from "@/library/readyToBrew";
 import type {RecipeEvidence} from "@/library/libraryQuery";
 import type {SlotMarkerValue} from "@/library/slots/slotModel";
 import type {DotIconName} from "@/constants/dotIcons";
-import {palette} from "@/constants/colors";
+
 import {canWriteToCard} from "@/library/cardLimits";
 import {resolveAccent} from "@/library/accent";
 import {BOUNCE_CLOSE_DELAY, BOUNCE_OPEN_DELAY, TRAY_ACTION_FALLBACK} from "@/constants/motion";
@@ -57,8 +59,12 @@ type Props = {
     showCoffeeMarker?: boolean;
     /** Forwarded to the card. Owned by the settings screen. */
     dottedProfile?: boolean;
+    /** Forwarded to the card: `showRecipeAvatars`. */
+    showPicture?: boolean;
+    showCoffeeDetails?: boolean;
     /** Forwarded to the card: what this recipe's brews add up to. */
     evidence?: RecipeEvidence;
+    bagBadge?: BagBadge;
     /** Brew this recipe. Present only when there is a machine to brew on. */
     onBrew?: () => void;
     /** Open a one-brew edit surface for this recipe. */
@@ -133,6 +139,8 @@ type TileProps = {
  * management tray's two guesses is unrecoverable.
  */
 function Tile({icon, caption, tone, label, testID, onPress, disabled = false}: TileProps) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
     return (
         <YStack
             accessible
@@ -178,7 +186,10 @@ export default function SwipeableRecipeRow({
                                                editing = false,
                                                showCoffeeMarker = true,
                                                dottedProfile = false,
+                                               showPicture = false,
+                                               showCoffeeDetails = false,
                                                evidence,
+                                               bagBadge,
                                                onBrew,
                                                onQuickEdit,
                                                onShare,
@@ -189,6 +200,8 @@ export default function SwipeableRecipeRow({
                                                slotMarker,
                                                onEasyMode
                                            }: Props) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
     const swipeableRef = useRef<SwipeableMethods | null>(null);
     /**
      * An action waiting for the tray to finish closing.
@@ -351,7 +364,7 @@ export default function SwipeableRecipeRow({
                           // retained elsewhere in the app ("KEPT IN YOUR BREW
                           // HISTORY", "NO TRACE KEPT").
                           caption={recipe.favourite ? "STARRED" : "STAR"}
-                          tone={resolveAccent(recipe)}
+                          tone={appearance.recipe(resolveAccent(recipe)).ink}
                           // Named, like every other tile in both trays. A tray
                           // is reached by swiping one row among many, so a
                           // label that omits the recipe leaves a screen reader
@@ -386,7 +399,7 @@ export default function SwipeableRecipeRow({
                     // The one tile carrying the recipe's own accent: it is the
                     // act on this specific recipe. Same helper the card uses, so
                     // the tile and the card it slid off cannot disagree.
-                    <Tile icon="brew" caption="BREW" tone={resolveAccent(recipe)}
+                    <Tile icon="brew" caption="BREW" tone={appearance.recipe(resolveAccent(recipe)).ink}
                           testID="recipe-row-brew"
                           label={`Brew ${recipe.displayName()}`}
                           onPress={() => closeNow(onBrew)}/>
@@ -425,7 +438,10 @@ export default function SwipeableRecipeRow({
         onBrew !== undefined || onQuickEdit !== undefined || onWrite !== undefined;
 
     return (
-        <View style={{maxWidth: 600, paddingHorizontal: 12, paddingVertical: 6}}>
+        // No width cap. A 600 pt cap left the cards flush left on a wide
+        // window, such as an unfolded foldable, beside a toolbar and tiles
+        // that span it. The row takes the width its list gives it.
+        <View style={{paddingHorizontal: 12, paddingVertical: 6}}>
             <Swipeable
                 ref={swipeableRef}
                 friction={2}
@@ -443,8 +459,11 @@ export default function SwipeableRecipeRow({
                 renderRightActions={renderRightActions}>
                 <RecipeCard recipe={recipe} onPress={onPress} editing={editing}
                             evidence={evidence}
+                            bagBadge={bagBadge}
                             showCoffeeMarker={showCoffeeMarker}
                             dottedProfile={dottedProfile}
+                            showPicture={showPicture}
+                            showCoffeeDetails={showCoffeeDetails}
                             onBrew={onBrew}
                             onQuickEdit={onQuickEdit}
                             onShare={onShare} onWrite={onWrite}

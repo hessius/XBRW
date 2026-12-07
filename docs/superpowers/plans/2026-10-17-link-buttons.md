@@ -1,5 +1,8 @@
 # Integration Buttons Implementation Plan
 
+Historical preview implementation record. The current selective reconciliation
+is governed by `2026-10-24-preview-reconciliation.md`, not this earlier plan.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Publish four ready-to-use XBRW++ link buttons and document their use on websites and in native apps.

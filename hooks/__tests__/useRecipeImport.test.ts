@@ -13,6 +13,7 @@ import Recipe, {CUP_TYPE} from "@/library/Recipe";
 import {XBloomRecipe} from "@/library/XBloomRecipe";
 import {sharedSettings} from "@/hooks/useSetting";
 import {useRecipeImport} from "@/hooks/useRecipeImport";
+import {rememberPrint, readPrints} from "@/library/importRefresh";
 
 jest.mock("@/hooks/useSetting", () =>
     require("@/test-utils/settingsMock").settingsMock());
@@ -68,6 +69,18 @@ function setup(stored: Recipe[] = []) {
     return {onOpenRecipe, stored};
 }
 
+it("opens and resets quietly without changing shortcut failure focus policy", async () => {
+    mockGetRecipe.mockReturnValueOnce(null);
+    const {result} = await renderHook(() => useRecipeImport(setup()));
+    expect(result.current.focusField).toBe(false);
+    await act(() => result.current.resolveNow({kind: "xid", xid: "ETH999"}, "shortcut"));
+    await waitFor(() => expect(result.current.state.status).toBe("error"));
+    expect(result.current.focusField).toBe(true);
+    await act(() => result.current.reset());
+    expect(result.current.focusField).toBe(false);
+    expect(result.current.showField).toBe(true);
+});
+
 beforeEach(() => {
     mockFetchRecipeDetail.mockReset().mockResolvedValue(undefined);
     mockGetRecipe.mockReset().mockReturnValue(importedRecipe());
@@ -75,6 +88,376 @@ beforeEach(() => {
     // The mock store outlives each test, so a case that changes the machine
     // would otherwise leave it changed for every case after it.
     sharedSettings().set("machineModel", "studio");
+    sharedSettings().set("importFingerprints", "");
+});
+
+describe("author reimport", () => {
+    it("does not save a replacement when another editor is already opening", async () => {
+        const held = importedRecipe();
+        held.shareId = "author";
+        rememberPrint(sharedSettings(), held);
+        const before = JSON.stringify(held);
+        const prints = readPrints(sharedSettings());
+        const latest = importedRecipe();
+        latest.shareId = "author";
+        latest.grindSize = 62;
+        mockGetRecipe.mockReturnValueOnce(latest);
+        const onSaveExisting = jest.fn();
+        const onOpenRecipe = jest.fn();
+        const onDiscard = jest.fn();
+        const {result} = await renderHook(() => useRecipeImport({
+            stored: [held], onSaveExisting, onOpenRecipe, onDiscard,
+            canOpenRecipe: () => false
+        }));
+        await act(async () => result.current.resolveNow(
+            {kind: "share", id: "author"}, "deliberate"
+        ));
+        await act(() => result.current.openFound());
+        expect(onSaveExisting).not.toHaveBeenCalled();
+        expect(onOpenRecipe).not.toHaveBeenCalled();
+        expect(JSON.stringify(held)).toBe(before);
+        expect(readPrints(sharedSettings())).toEqual(prints);
+        expect(onDiscard).toHaveBeenCalled();
+        expect(result.current.state.status).toBe("idle");
+    });
+
+    it("never stages a superseded out-of-order author response", async () => {
+        const held = importedRecipe();
+        held.shareId = "author";
+        rememberPrint(sharedSettings(), held);
+        const before = JSON.stringify(held);
+        const obsolete = importedRecipe();
+        obsolete.shareId = "author";
+        obsolete.grindSize = 62;
+        let finishOld: (() => void) | undefined;
+        mockGetRecipe.mockReturnValueOnce(obsolete).mockReturnValueOnce(null);
+        mockFetchRecipeDetail.mockImplementationOnce(() => new Promise<void>(resolve => {
+            finishOld = resolve;
+        }));
+        const onSaveExisting = jest.fn();
+        const onOpenRecipe = jest.fn();
+        const {result} = await renderHook(() => useRecipeImport({
+            stored: [held], onSaveExisting, onOpenRecipe
+        }));
+        await act(() => result.current.resolveNow({kind: "share", id: "author"}, "deliberate"));
+        await act(async () => result.current.resolveNow({kind: "share", id: "missing"}, "deliberate"));
+        await act(async () => finishOld?.());
+        await act(() => result.current.openFound());
+        expect(result.current.state).toMatchObject({status: "error", reason: "notFound"});
+        expect(JSON.stringify(held)).toBe(before);
+        expect(onSaveExisting).not.toHaveBeenCalled();
+        expect(onOpenRecipe).not.toHaveBeenCalled();
+    });
+
+    it.each(["latest", "keep", "fail", "cancel"] as const)(
+        "asks before replacing edited brewing data: %s", async answer => {
+            const held = importedRecipe();
+            held.shareId = "author";
+            rememberPrint(sharedSettings(), held);
+            held.grindSize = 64;
+            held.name = "My coffee";
+            const before = JSON.stringify(held);
+            const latest = importedRecipe();
+            latest.shareId = "author";
+            latest.grindSize = 62;
+            mockGetRecipe.mockReturnValueOnce(latest);
+            const onSaveExisting = jest.fn(() => {
+                expect(JSON.stringify(held)).toBe(before);
+                if (answer === "fail") throw new Error("disk full");
+            });
+            const onOpenRecipe = jest.fn();
+            const {result} = await renderHook(() => useRecipeImport({
+                stored: [held], onSaveExisting, onOpenRecipe
+            }));
+            await act(async () => result.current.resolveNow(
+                {kind: "share", id: "author"}, "shared"
+            ));
+            expect(result.current.state.status).toBe("newer");
+            expect(JSON.stringify(held)).toBe(before);
+            expect(onSaveExisting).not.toHaveBeenCalled();
+            const accept = result.current.acceptLatest;
+            await act(() => {
+                if (answer === "cancel") result.current.reset();
+                if (answer === "keep") result.current.keepMine();
+                else accept();
+                accept();
+            });
+            if (answer === "latest") {
+                expect(held).toMatchObject({grindSize: 62, name: "My coffee"});
+                expect(onSaveExisting).toHaveBeenCalledTimes(1);
+            } else {
+                expect(JSON.stringify(held)).toBe(before);
+            }
+            expect(onOpenRecipe).toHaveBeenCalledTimes(answer === "latest" || answer === "keep" ? 1 : 0);
+        }
+    );
+
+    it.each(["open", "cancel", "fail"] as const)(
+        "stages a typed author replacement until %s", async action => {
+            const held = importedRecipe();
+            held.shareId = "author";
+            rememberPrint(sharedSettings(), held);
+            const latest = importedRecipe();
+            latest.shareId = "author";
+            latest.grindSize = 62;
+            mockGetRecipe.mockReturnValueOnce(latest);
+            const before = JSON.stringify(held);
+            const prints = readPrints(sharedSettings());
+            const onSaveExisting = jest.fn(() => {
+                expect(JSON.stringify(held)).toBe(before);
+                if (action === "fail") throw new Error("disk full");
+            });
+            const onOpenRecipe = jest.fn();
+            const {result} = await renderHook(() => useRecipeImport({
+                stored: [held], onSaveExisting, onOpenRecipe
+            }));
+            await act(async () => result.current.resolveNow(
+                {kind: "share", id: "author"}, "deliberate"
+            ));
+            expect(result.current.state.status).toBe("found");
+            expect(onSaveExisting).not.toHaveBeenCalled();
+            expect(JSON.stringify(held)).toBe(before);
+            await act(() => {
+                if (action === "cancel") result.current.reset();
+                result.current.openFound();
+            });
+            if (action === "open") {
+                expect(held.grindSize).toBe(62);
+                expect(onOpenRecipe).toHaveBeenCalledWith(held, true);
+                expect(onSaveExisting).toHaveBeenCalledTimes(1);
+            } else {
+                expect(JSON.stringify(held)).toBe(before);
+                expect(readPrints(sharedSettings())).toEqual(prints);
+                expect(onOpenRecipe).not.toHaveBeenCalled();
+            }
+        }
+    );
+
+    it("keeps local brewing edits when the author's fingerprint has not changed", async () => {
+        const held = importedRecipe();
+        held.shareId = "author";
+        rememberPrint(sharedSettings(), held);
+        held.grindSize = 64;
+        const latest = importedRecipe();
+        latest.shareId = "author";
+        mockGetRecipe.mockReturnValueOnce(latest);
+        const onSaveExisting = jest.fn();
+        const onOpenRecipe = jest.fn();
+        const {result} = await renderHook(() => useRecipeImport({
+            stored: [held], onSaveExisting, onOpenRecipe
+        }));
+        await act(async () => result.current.resolveNow(
+            {kind: "share", id: "author"}, "shared"
+        ));
+        expect(onOpenRecipe).toHaveBeenCalledWith(held, true);
+        expect(onSaveExisting).not.toHaveBeenCalled();
+        expect(held.grindSize).toBe(64);
+    });
+});
+
+describe("generation-bound feed follow-ups", () => {
+    it("does not follow a feed or remember a new import rejected by navigation", async () => {
+        const onImported = jest.fn();
+        const {result} = await renderHook(() => useRecipeImport({
+            stored: [], onOpenRecipe: () => false, onImported
+        }));
+        await act(async () => result.current.resolveNow(
+            {kind: "share", id: "author"}, "shared", {feed: "https://example.com/feed"}
+        ));
+        expect(onImported).not.toHaveBeenCalled();
+        expect(readPrints(sharedSettings())).toEqual({});
+    });
+
+    it("remembers a new author's content only when its preview is opened", async () => {
+        const incoming = importedRecipe();
+        incoming.shareId = "author";
+        mockGetRecipe.mockReturnValueOnce(incoming);
+        const {result} = await renderHook(() => useRecipeImport({
+            stored: [], onOpenRecipe: jest.fn()
+        }));
+        await act(async () => result.current.resolveNow({kind: "share", id: "author"}, "deliberate"));
+        expect(readPrints(sharedSettings())).toEqual({});
+        await act(() => result.current.openFound());
+        expect(Object.keys(readPrints(sharedSettings()))).toEqual([incoming.uuid]);
+    });
+
+    it.each(["shared", "shortcut"] as const)(
+        "discards an earlier feed when replaced by a plain %s", async intent => {
+            const held = importedRecipe();
+            const onFeed = jest.fn();
+            let armed: string | undefined;
+            const imported: (string | undefined)[] = [];
+            const {result} = await renderHook(() => useRecipeImport({
+                stored: [held], onOpenRecipe: jest.fn(),
+                onFeed: url => { onFeed(url); armed = url; },
+                onDiscard: () => { armed = undefined; },
+                onImported: () => imported.push(armed)
+            }));
+            await act(async () => result.current.resolveNow(
+                {kind: "xid", xid: "ETH120"}, "deliberate", {feed: "https://example.com/feed"}
+            ));
+            expect(onFeed).toHaveBeenCalledTimes(1);
+            const oldOpen = result.current.openFound;
+            await act(async () => result.current.resolveNow({kind: "xid", xid: "ETH120"}, intent));
+            await act(() => {
+                oldOpen();
+                if (intent === "shortcut") result.current.openFound();
+            });
+            expect(imported).toEqual([undefined]);
+        }
+    );
+});
+
+describe("persisting existing import decoration", () => {
+    const decoration = {
+        coffee: {name: "Ethiopia Guji", imageUrl: "https://example.com/bag.png"}
+    };
+
+    it("opens an isolated staged copy when no existing-save callback is supplied", async () => {
+        const existing = importedRecipe();
+        const before = JSON.stringify(existing);
+        const onOpenRecipe = jest.fn();
+        const {result} = await renderHook(() => useRecipeImport({stored: [existing], onOpenRecipe}));
+        await act(async () => result.current.resolveNow(
+            {kind: "xid", xid: "ETH120"}, "deliberate", decoration
+        ));
+        await act(() => result.current.openFound());
+        expect(JSON.stringify(existing)).toBe(before);
+        expect(onOpenRecipe.mock.calls[0][0]).not.toBe(existing);
+        expect(onOpenRecipe.mock.calls[0][0]).toMatchObject({
+            uuid: existing.uuid, coffee: decoration.coffee
+        });
+    });
+
+    it("defers a typed blank-fill until openFound and consumes it only once", async () => {
+        const existing = importedRecipe();
+        const before = JSON.stringify(existing);
+        const onSaveExisting = jest.fn();
+        const onOpenRecipe = jest.fn();
+        const {result} = await renderHook(() => useRecipeImport({
+            stored: [existing], onOpenRecipe, onSaveExisting
+        }));
+        await act(async () => result.current.resolveNow(
+            {kind: "xid", xid: "ETH120"}, "deliberate", decoration
+        ));
+        expect(result.current.state.status).toBe("found");
+        expect(onSaveExisting).not.toHaveBeenCalled();
+        expect(JSON.stringify(existing)).toBe(before);
+        await act(() => {
+            result.current.openFound();
+            result.current.openFound();
+        });
+        expect(onSaveExisting).toHaveBeenCalledTimes(1);
+        expect(onOpenRecipe).toHaveBeenCalledTimes(1);
+        expect(existing.coffee?.name).toBe("Ethiopia Guji");
+    });
+
+    it.each(["edit", "reset", "lookup"] as const)(
+        "discards a found pending write after %s, including a stale open handler", async action => {
+            const existing = importedRecipe();
+            const before = JSON.stringify(existing);
+            const onSaveExisting = jest.fn();
+            const {result} = await renderHook(() => useRecipeImport({
+                stored: [existing], onOpenRecipe: jest.fn(), onSaveExisting
+            }));
+            await act(async () => result.current.resolveNow(
+                {kind: "xid", xid: "ETH120"}, "deliberate", decoration
+            ));
+            const openOld = result.current.openFound;
+            await act(async () => {
+                if (action === "edit") result.current.onChangeText("E");
+                if (action === "reset") result.current.reset();
+                if (action === "lookup") {
+                    result.current.resolveNow({kind: "xid", xid: "ETH121"}, "deliberate");
+                }
+                openOld();
+            });
+            expect(onSaveExisting).not.toHaveBeenCalled();
+            expect(JSON.stringify(existing)).toBe(before);
+        }
+    );
+
+    it("keeps a failed typed save unchanged and restores the retry field", async () => {
+        const existing = importedRecipe();
+        const before = JSON.stringify(existing);
+        const onSaveExisting = jest.fn(() => { throw new Error("disk full"); });
+        const onOpenRecipe = jest.fn();
+        const {result} = await renderHook(() => useRecipeImport({
+            stored: [existing], onOpenRecipe, onSaveExisting
+        }));
+        await act(async () => result.current.resolveNow(
+            {kind: "xid", xid: "ETH120"}, "deliberate", decoration
+        ));
+        expect(result.current.state.status).toBe("found");
+        await act(() => result.current.openFound());
+        expect(result.current.state).toMatchObject({status: "error", reason: "storage"});
+        expect(result.current.showField).toBe(true);
+        expect(JSON.stringify(existing)).toBe(before);
+        expect(onOpenRecipe).not.toHaveBeenCalled();
+    });
+
+    it("saves a staged copy before changing the held recipe", async () => {
+        const existing = importedRecipe();
+        const before = JSON.stringify(existing);
+        let heldAtSave: string | undefined;
+        const onSaveExisting = jest.fn<void, [Recipe]>(() => { heldAtSave = JSON.stringify(existing); });
+        const onOpenRecipe = jest.fn();
+        const {result} = await renderHook(() => useRecipeImport({
+            stored: [existing], onOpenRecipe, onSaveExisting
+        }));
+
+        await act(async () => result.current.resolveNow(
+            {kind: "xid", xid: "ETH120"}, "shared", decoration
+        ));
+
+        await waitFor(() => expect(onOpenRecipe).toHaveBeenCalledWith(existing, true));
+        expect(heldAtSave).toBe(before);
+        expect(onSaveExisting.mock.calls[0][0]).not.toBe(existing);
+        expect(onSaveExisting).toHaveBeenCalledTimes(1);
+        expect(existing.imageURL).toBe(decoration.coffee.imageUrl);
+    });
+
+    it.each(["shared", "atomic", "shortcut"] as const)(
+        "keeps a failed %s enrichment unchanged and permits retry", async intent => {
+            const existing = importedRecipe();
+            const before = JSON.stringify(existing);
+            const onOpenRecipe = jest.fn();
+            const onSaveExisting = jest.fn<void, [Recipe]>(() => { throw new Error("database write failed"); });
+            const {result} = await renderHook(() => useRecipeImport({
+                stored: [existing], onOpenRecipe, onSaveExisting
+            }));
+            const resolve = async () => {
+                await act(async () => result.current.resolveNow(
+                    {kind: "xid", xid: "ETH120"}, intent, decoration
+                ));
+            };
+
+            await resolve();
+            if (intent === "shortcut") {
+                expect(result.current.state.status).toBe("found");
+                expect(onSaveExisting).not.toHaveBeenCalled();
+                await act(() => result.current.openFound());
+            }
+
+            await waitFor(() => expect(result.current.state).toMatchObject({
+                status: "error", reason: "storage", message: expect.stringContaining("save")
+            }));
+            expect(JSON.stringify(existing)).toBe(before);
+            expect(onOpenRecipe).not.toHaveBeenCalled();
+            expect(result.current.showField).toBe(true);
+            expect(result.current.focusField).toBe(false);
+
+            onSaveExisting.mockImplementation(() => undefined);
+            await resolve();
+            if (intent === "shortcut") {
+                await waitFor(() => expect(result.current.state.status).toBe("found"));
+                await act(async () => result.current.openFound());
+            }
+            await waitFor(() => expect(onOpenRecipe).toHaveBeenCalledWith(existing, true));
+            expect(existing.imageURL).toBe(decoration.coffee.imageUrl);
+            expect(onSaveExisting).toHaveBeenCalledTimes(2);
+        }
+    );
 });
 
 describe("a paste", () => {
@@ -89,6 +472,26 @@ describe("a paste", () => {
 
         await waitFor(() => expect(onOpenRecipe).toHaveBeenCalledTimes(1));
         expect(onOpenRecipe.mock.calls[0][1]).toBe(false);
+    });
+
+    it("resolves and decorates an xbrw.app/import link pasted into the field", async () => {
+        const {onOpenRecipe, stored} = setup();
+        const {result} = await renderHook(() => useRecipeImport({stored, onOpenRecipe}));
+
+        await act(async () => {
+            result.current.onChangeText(
+                "https://xbrw.app/import?v=1&share=https%3A%2F%2Fshare-h5.xbloom.com%2F%3Fid%3Dabc123&bean.name=Guji&bean.roaster=Standout&bean.image=https%3A%2F%2Fexample.com%2Fbag.png&recipe.description=Sweet+notes"
+            );
+        });
+
+        await waitFor(() => expect(onOpenRecipe).toHaveBeenCalledTimes(1));
+        const opened = onOpenRecipe.mock.calls[0][0];
+        expect(opened.coffee).toEqual({
+            name: "Guji",
+            roaster: "Standout",
+            imageUrl: "https://example.com/bag.png"
+        });
+        expect(opened.description).toBe("Sweet notes");
     });
 
     it("keeps the field on screen while it resolves, since it was pasted into one", async () => {
@@ -353,6 +756,23 @@ describe("the tile's paste shortcut", () => {
         expect(onOpenRecipe.mock.calls[0][1]).toBe(false);
     });
 
+    it("resolves and decorates an xbrw.app/import link via onPastedText", async () => {
+        const {onOpenRecipe, stored} = setup();
+        const {result} = await renderHook(() => useRecipeImport({stored, onOpenRecipe}));
+
+        await act(async () => {
+            result.current.onPastedText(
+                "https://xbrw.app/import?v=1&share=https%3A%2F%2Fshare-h5.xbloom.com%2F%3Fid%3Dabc123&bean.name=Guji&bean.roaster=Standout"
+            );
+        });
+
+        await waitFor(() => expect(onOpenRecipe).toHaveBeenCalledTimes(1));
+        expect(onOpenRecipe.mock.calls[0][0].coffee).toEqual({
+            name: "Guji",
+            roaster: "Standout"
+        });
+    });
+
     it("degrades to the found panel with the field shown when the recipe is already held", async () => {
         // The sticky-clipboard fix: tapping IMPORT with recipe A still on the
         // clipboard after importing A must not re-open A. Instead the shortcut
@@ -390,6 +810,188 @@ describe("a recipe already in the library", () => {
         await waitFor(() => expect(onOpenRecipe).toHaveBeenCalledTimes(1));
         expect(onOpenRecipe.mock.calls[0][0]).toBe(existing);
         expect(onOpenRecipe.mock.calls[0][1]).toBe(true);
+    });
+
+    it("keeps its own name but gains a picture and coffee it never had", async () => {
+        // The stored recipe wins the match, so the link's name never lands:
+        // the user may have typed this one. But a recipe imported before the
+        // link carried a coffee photo has no picture and no coffee, and those
+        // blanks are filled and saved. "shared" is the intent an import link
+        // resolves with (`openImportLink` in `app/index.tsx`).
+        const existing = importedRecipe();
+        existing.name = "My Ethiopia";
+        const {onOpenRecipe, stored} = setup([existing]);
+        const onSaveExisting = jest.fn();
+        const {result} = await renderHook(() =>
+            useRecipeImport({stored, onOpenRecipe, onSaveExisting}));
+
+        await act(async () => {
+            result.current.resolveNow({kind: "xid", xid: "ETH120"}, "shared", {
+                recipeName: "Ethiopia Guji - 15g",
+                coffee: {name: "Ethiopia Guji", imageUrl: "https://example.com/bag.png"}
+            });
+        });
+
+        await waitFor(() => expect(onOpenRecipe).toHaveBeenCalledTimes(1));
+        expect(onOpenRecipe.mock.calls[0][0]).toBe(existing);
+        expect(onOpenRecipe.mock.calls[0][1]).toBe(true);
+        expect(existing.name).toBe("My Ethiopia");
+        expect(existing.imageURL).toBe("https://example.com/bag.png");
+        expect(existing.coffee?.name).toBe("Ethiopia Guji");
+        expect(onSaveExisting).toHaveBeenCalledTimes(1);
+        expect(onSaveExisting).toHaveBeenCalledWith(existing);
+    });
+
+    it("keeps a picture the stored recipe already has", async () => {
+        const existing = importedRecipe();
+        existing.imageURL = "https://example.com/pod.png";
+        const {onOpenRecipe, stored} = setup([existing]);
+        const onSaveExisting = jest.fn();
+        const {result} = await renderHook(() =>
+            useRecipeImport({stored, onOpenRecipe, onSaveExisting}));
+
+        await act(async () => {
+            result.current.resolveNow({kind: "xid", xid: "ETH120"}, "shared", {
+                coffee: {name: "Ethiopia Guji", imageUrl: "https://example.com/bag.png"}
+            });
+        });
+
+        await waitFor(() => expect(onOpenRecipe).toHaveBeenCalledTimes(1));
+        expect(existing.imageURL).toBe("https://example.com/pod.png");
+        // The coffee was a blank, so it is filled and saved; the picture is not.
+        expect(existing.coffee?.name).toBe("Ethiopia Guji");
+        expect(onSaveExisting).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not overwrite the stored coffee's own details", async () => {
+        const existing = importedRecipe();
+        existing.imageURL = "https://example.com/pod.png";
+        existing.coffee = {name: "My Guji", roaster: "Local Roaster", processing: "Natural"};
+        const {onOpenRecipe, stored} = setup([existing]);
+        const onSaveExisting = jest.fn();
+        const {result} = await renderHook(() =>
+            useRecipeImport({stored, onOpenRecipe, onSaveExisting}));
+
+        await act(async () => {
+            result.current.resolveNow({kind: "xid", xid: "ETH120"}, "shared", {
+                coffee: {
+                    name: "Ethiopia Guji",
+                    roaster: "Their Roaster",
+                    processing: "Washed",
+                    country: "Ethiopia"
+                }
+            });
+        });
+
+        await waitFor(() => expect(onOpenRecipe).toHaveBeenCalledTimes(1));
+        expect(existing.coffee).toEqual({
+            name: "My Guji",
+            roaster: "Local Roaster",
+            processing: "Natural",
+            country: "Ethiopia"
+        });
+        expect(onSaveExisting).toHaveBeenCalledTimes(1);
+    });
+
+    it("saves nothing when the stored recipe has no blanks to fill", async () => {
+        const existing = importedRecipe();
+        existing.imageURL = "https://example.com/pod.png";
+        existing.coffee = {name: "My Guji", imageUrl: "https://example.com/pod.png"};
+        const {onOpenRecipe, stored} = setup([existing]);
+        const onSaveExisting = jest.fn();
+        const {result} = await renderHook(() =>
+            useRecipeImport({stored, onOpenRecipe, onSaveExisting}));
+
+        await act(async () => {
+            result.current.resolveNow({kind: "xid", xid: "ETH120"}, "shared", {
+                coffee: {name: "Ethiopia Guji", imageUrl: "https://example.com/bag.png"}
+            });
+        });
+
+        await waitFor(() => expect(onOpenRecipe).toHaveBeenCalledTimes(1));
+        expect(onOpenRecipe.mock.calls[0][0]).toBe(existing);
+        expect(existing.coffee?.name).toBe("My Guji");
+        expect(onSaveExisting).not.toHaveBeenCalled();
+    });
+
+    it("saves nothing for a held recipe reached without a link", async () => {
+        // A plain code or share has no decoration, so there is nothing to fill.
+        const existing = importedRecipe();
+        const {onOpenRecipe, stored} = setup([existing]);
+        const onSaveExisting = jest.fn();
+        const {result} = await renderHook(() =>
+            useRecipeImport({stored, onOpenRecipe, onSaveExisting}));
+
+        await act(async () => {
+            result.current.resolveNow({kind: "xid", xid: "ETH120"}, "atomic");
+        });
+
+        await waitFor(() => expect(onOpenRecipe).toHaveBeenCalledTimes(1));
+        expect(onSaveExisting).not.toHaveBeenCalled();
+        expect(existing.coffee).toBeUndefined();
+    });
+
+    it("shows the picture a held recipe was just given in the found panel", async () => {
+        // The tile shortcut degrades to the panel for a held recipe, so the
+        // panel draws the recipe's picture before the pod's.
+        const existing = importedRecipe();
+        const {onOpenRecipe, stored} = setup([existing]);
+        const {result} = await renderHook(() =>
+            useRecipeImport({stored, onOpenRecipe, onSaveExisting: jest.fn()}));
+
+        await act(async () => {
+            result.current.resolveNow({kind: "xid", xid: "ETH120"}, "shortcut", {
+                coffee: {name: "Ethiopia Guji", imageUrl: "https://example.com/bag.png"}
+            });
+        });
+
+        await waitFor(() => expect(result.current.state.status).toBe("found"));
+        const state = result.current.state;
+        if (state.status !== "found") throw new Error("not found");
+        expect(state.preview.imageURL).toBe("https://example.com/bag.png");
+    });
+
+    it("gives a new share-link import the link's name and picture", async () => {
+        // The other half of the rule above: nothing held, so the candidate
+        // is what opens, decorated.
+        const {onOpenRecipe, stored} = setup([]);
+        const {result} = await renderHook(() => useRecipeImport({stored, onOpenRecipe}));
+
+        await act(async () => {
+            result.current.resolveNow({kind: "xid", xid: "ETH120"}, "shared", {
+                recipeName: "Ethiopia Guji - 15g",
+                coffee: {name: "Ethiopia Guji", imageUrl: "https://example.com/bag.png"}
+            });
+        });
+
+        await waitFor(() => expect(onOpenRecipe).toHaveBeenCalledTimes(1));
+        const opened = onOpenRecipe.mock.calls[0][0] as Recipe;
+        expect(onOpenRecipe.mock.calls[0][1]).toBe(false);
+        expect(opened.name).toBe("Ethiopia Guji - 15g");
+        expect(opened.imageURL).toBe("https://example.com/bag.png");
+    });
+
+    it("saves nothing itself for a fresh import", async () => {
+        // A new recipe is the editor's to save. The fill-blanks write is
+        // only for a recipe already held.
+        const onSaveExisting = jest.fn();
+        const {onOpenRecipe, stored} = setup([]);
+        const {result} = await renderHook(() =>
+            useRecipeImport({stored, onOpenRecipe, onSaveExisting}));
+
+        await act(async () => {
+            result.current.resolveNow({kind: "xid", xid: "ETH120"}, "shared", {
+                recipeName: "Ethiopia Guji - 15g",
+                coffee: {name: "Ethiopia Guji", imageUrl: "https://example.com/bag.png"}
+            });
+        });
+
+        await waitFor(() => expect(onOpenRecipe).toHaveBeenCalledTimes(1));
+        const opened = onOpenRecipe.mock.calls[0][0] as Recipe;
+        expect(onOpenRecipe.mock.calls[0][1]).toBe(false);
+        expect(opened.name).toBe("Ethiopia Guji - 15g");
+        expect(opened.imageURL).toBe("https://example.com/bag.png");
+        expect(onSaveExisting).not.toHaveBeenCalled();
     });
 
     it("brings in a bypass recipe rather than opening its plain twin", async () => {
@@ -1025,5 +1627,39 @@ describe("the machine a pod is looked up for", () => {
         await waitFor(() => expect(XBloomRecipe).toHaveBeenCalledWith(
             {kind: "xid", xid: "ETH120"}, "studio"
         ));
+    });
+});
+
+describe("a roaster colour on an import link", () => {
+    // Sky is the coffee accent nearest a mid blue; see `roasterColour.test.ts`.
+    const SKY = 0;
+
+    it("becomes the accent of a recipe that is new to the library", async () => {
+        const {onOpenRecipe, stored} = setup();
+        const {result} = await renderHook(() => useRecipeImport({stored, onOpenRecipe}));
+
+        await act(async () => {
+            result.current.resolveNow({kind: "xid", xid: "ETH120"}, "shared", {colour: "#1D5F96"});
+        });
+
+        await waitFor(() => expect(onOpenRecipe).toHaveBeenCalledTimes(1));
+        expect((onOpenRecipe.mock.calls[0][0] as Recipe).accentIndex).toBe(SKY);
+    });
+
+    it("leaves a held recipe's accent alone on re-import", async () => {
+        // The stored recipe wins de-duplication, so its accent is the one the
+        // user has been looking at, and a link must not move it.
+        const existing = importedRecipe();
+        existing.accentIndex = 3;
+        const {onOpenRecipe, stored} = setup([existing]);
+        const {result} = await renderHook(() => useRecipeImport({stored, onOpenRecipe}));
+
+        await act(async () => {
+            result.current.resolveNow({kind: "xid", xid: "ETH120"}, "shared", {colour: "#1D5F96"});
+        });
+
+        await waitFor(() => expect(onOpenRecipe).toHaveBeenCalledTimes(1));
+        expect(onOpenRecipe.mock.calls[0][0]).toBe(existing);
+        expect(existing.accentIndex).toBe(3);
     });
 });

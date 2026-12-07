@@ -1,95 +1,84 @@
 import NFC from "./NFC";
-import {CardWriteError} from "./cardWriteErrors";
+import {CardWriteError, MAX_CARD_POUR_VOLUME} from "./cardWriteErrors";
 import type {CardCapture} from "./cardDiagnostics";
 import {httpsUrl, podCoffeeFromStored, podImageUrl, type PodCoffee} from "./podCoffee";
 import Pour, {AGITATION, POUR_PATTERN} from "./Pour";
 import {BYPASS_DEFAULT_TEMPERATURE, isUsableBypassTemp} from "./bypassLimits";
-import {tagKey} from "./tagKey";
+import {
+    CUP_TYPE, GRINDER_OFF, GRIND_SIZE_OFFSET, GRINDER_OFF_VALUE, XID_LENGTH, normaliseRecipeTags,
+    ratioForVolumes, stagesAddUpTo, type RecipeSource,
+} from "./recipeIdentity";
 import {isOverflowProtection, type OverflowProtection} from "./brew/overflowConfig";
 import {normaliseCelsius} from "@/library/units";
 import uuid from 'react-native-uuid';
 
-/**
- * The cup type byte, and which of them brews without overflow protection.
- *
- * `OTHER` is the one. Omni is xBloom's own dripper, a vessel the machine knows
- * the shape of, so it can stop the water before it comes over the rim;
- * `docs/machine-integration/cloud-api.md` names the cloud value
- * `2 = Omni/Dripper`. A third-party brewer is one the machine has never been
- * told the shape of, so it does not try.
- *
- * Only a card carries the distinction. Cup type is not in the BLE recipe blob,
- * so a brew started over Bluetooth sends the same cup frame whichever of the
- * three coffee cups the recipe names, and a tea brew sends no cup frame at
- * all. `setCupFrame` choosing one width is not in conflict with any of this.
- *
- * This comment said the opposite until #151, which proposed swapping the two
- * bytes to match it. The bytes were always right; `Recipe.card.test.ts` holds
- * all four and carries the argument.
- */
-export const CUP_TYPE = {
-    XPOD:  0x00,
-    OTHER: 0x01, // no overflow protection
-    OMNI:  0x02,
-    TEA:   0x03  // high bits may contain the default number of cups to brew
-}
+export {
+    CUP_TYPE, GRINDER_OFF, GRIND_SIZE_OFFSET, GRINDER_OFF_VALUE, XID_LENGTH,
+    MAX_NAME, MAX_DESCRIPTION, MAX_TAG_LENGTH, MAX_TAGS_PER_RECIPE, isValidXID, type RecipeSource,
+} from "./recipeIdentity";
 
-// This byte value for the grind size disables the grinder
-export const GRINDER_OFF: number = 41;
-// Grind size is stored on the NFC card with offset (grind_size_value - 40)
-export const GRIND_SIZE_OFFSET = 40;
-/**
- * The value that means "grinder off" rather than a coarseness.
- *
- * `GRINDER_OFF` is the byte on the card; the number a user sees is that byte
- * plus the offset. Conflating the two is a mistake that has already been made
- * once, in the original text of #52.
- */
-export const GRINDER_OFF_VALUE = GRIND_SIZE_OFFSET + GRINDER_OFF;
-/** The XID occupies card bytes 32-38 inclusive. */
-export const XID_LENGTH = 7;
-
-/**
- * xBloom XIDs look like `<VENDOR>[T]<NUM>`: a vendor code of at least two
- * letters, an optional `T` for tea, then at least two digits, within the seven
- * characters the card field holds. An empty XID is allowed — the machine brews
- * fine without one, it just means the app cannot look the recipe up online.
- *
- * The rule used to demand exactly three letters and at most three digits,
- * which was an inference from the codes we happened to have seen. `XB0001` —
- * xBloom's own house code, on the generic "Recipe Card" pod — breaks it in
- * both directions at once, and was being refused by the same app that had just
- * imported a recipe carrying it. The bound that is real is the field width;
- * the shape is deliberately loose now, because the server is the only thing
- * that actually knows whether a code exists.
- */
-export function isValidXID(xid: string): boolean {
-    const trimmed = xid.trim();
-    if (trimmed.length === 0) {
-        return true;
-    }
-    return trimmed.length <= XID_LENGTH && /^[A-Za-z]{2,}T?[0-9]{2,}$/.test(trimmed);
-}
+export {MAX_CARD_POUR_VOLUME} from "./cardWriteErrors";
 export const DEFAULT_GRIND_SIZE = 50;
 
-/**
- * UTF-16 code units, not glyphs — an emoji costs two and a family emoji eight.
- * A deliberately coarse bound: it exists to cap a hostile backup, not to ration
- * the user. Longer tags are dropped on import rather than truncated, because a
- * truncated tag is a plausible-looking wrong tag.
- */
-export const MAX_TAG_LENGTH = 32;
-/** Tags per recipe. Bounds a hostile backup, not the user. */
-export const MAX_TAGS_PER_RECIPE = 20;
-/**
- * The description's ceiling, in characters.
- *
- * Enforced in the editor with a live counter, not here. A limit a user can see
- * is a limit; a limit they discover by having their words vanish is a bug. This
- * constant is what the editor and the backup validator both read, so the two
- * cannot drift.
- */
-export const MAX_DESCRIPTION = 60;
+/** The largest stage volume `cardLimits` permits on a coffee recipe (`COFFEE_POUR_VOLUME.max`). */
+const MAX_COFFEE_STAGE_VOLUME = 240;
+
+type CardPourRecord = {
+    volume: number;
+    temperature: number;
+    pourPattern: number;
+    agitation: number;
+    pauseTime: number;
+    flowRate: number;
+};
+
+function expandPoursForCard(pours: readonly Pour[], isTea: boolean): CardPourRecord[] {
+    const records: CardPourRecord[] = [];
+    for (const pour of pours) {
+        const volume = pour.getVolume();
+        if (
+            isTea ||
+            !Number.isFinite(volume) ||
+            !Number.isInteger(volume) ||
+            volume <= MAX_CARD_POUR_VOLUME ||
+            volume > MAX_COFFEE_STAGE_VOLUME
+        ) {
+            records.push({
+                volume,
+                temperature: pour.getTemperature(),
+                pourPattern: pour.getPourPattern(),
+                agitation: pour.getAgitation(),
+                pauseTime: pour.getPauseTime(),
+                flowRate: pour.getFlowRate(),
+            });
+            continue;
+        }
+
+        records.push(
+            {
+                volume: MAX_CARD_POUR_VOLUME,
+                temperature: pour.getTemperature(),
+                pourPattern: pour.getPourPattern(),
+                agitation: pour.getAgitationBefore()
+                    ? AGITATION.BEFORE_ON_AFTER_OFF
+                    : AGITATION.ALL_OFF,
+                pauseTime: 0,
+                flowRate: pour.getFlowRate(),
+            },
+            {
+                volume: volume - MAX_CARD_POUR_VOLUME,
+                temperature: pour.getTemperature(),
+                pourPattern: pour.getPourPattern(),
+                agitation: pour.getAgitationAfter()
+                    ? AGITATION.BEFORE_OFF_AFTER_ON
+                    : AGITATION.ALL_OFF,
+                pauseTime: pour.getPauseTime(),
+                flowRate: pour.getFlowRate(),
+            }
+        );
+    }
+    return records;
+}
 
 const POLY_TABLE = [
     0x00, 0x5E, 0xBC, 0xE2, 0x61, 0x3F, 0xDD, 0x83,
@@ -126,15 +115,6 @@ const POLY_TABLE = [
     0xB6, 0xE8, 0x0A, 0x54, 0xD7, 0x89, 0x6B, 0x35
 ];
 
-
-/**
- * Where a recipe came from. Drives the placeholder name.
- *
- * A closed union on purpose. The verb table in `placeholderName` is typed
- * against it, so a new source cannot be added without deciding what a nameless
- * recipe from that source should be called.
- */
-export type RecipeSource = "read" | "import" | "duplicate" | "manual" | "brewmind";
 
 class Recipe {
     public uuid: string = "";
@@ -174,7 +154,12 @@ class Recipe {
     public uid: number[] = [];
     /** Opt-in retained-water protection for the Other dripper. Never reaches the card. */
     public overflowProtection?: OverflowProtection;
-    /** The name the user chose. Empty until they rename something. */
+    /**
+     * The name the user chose. Empty until they rename something, or until a
+     * new import arrives through a link carrying `recipe.name`, which writes
+     * the producer's name here (`decorateImport`). Either way it is a name
+     * somebody chose for this recipe, as opposed to `xbloomName` below.
+     */
     public name: string = "";
     /**
      * The name xBloom publishes for this recipe's XID, cached.
@@ -450,20 +435,7 @@ class Recipe {
     }
 
     public static normaliseTags(tags: unknown): string[] {
-        if (!Array.isArray(tags)) return [];
-        const seen = new Set<string>();
-        const kept: string[] = [];
-        for (const entry of tags) {
-            if (typeof entry !== "string") continue;
-            const tag = entry.trim();
-            if (tag.length === 0 || tag.length > MAX_TAG_LENGTH) continue;
-            const key = tagKey(tag);
-            if (seen.has(key)) continue;
-            seen.add(key);
-            kept.push(tag);
-            if (kept.length === MAX_TAGS_PER_RECIPE) break;
-        }
-        return kept;
+        return normaliseRecipeTags(tags);
     }
 
     /**
@@ -682,7 +654,7 @@ class Recipe {
      * that a fractional target has an answer at all.
      */
     public isPourVolumeValid(): boolean {
-        return Math.abs(this.getPourTotalVolume() - this.getTotalVolume()) < 1;
+        return stagesAddUpTo(this.getPourTotalVolume(), this.getTotalVolume());
     }
 
     public isTea(): boolean {
@@ -805,6 +777,17 @@ class Recipe {
         return false;
     }
 
+    /**
+     * The number of 8-byte pour records `getData()` will write to the card.
+     *
+     * Usually `this.pours.length`, except when a coffee stage pours more than
+     * `MAX_CARD_POUR_VOLUME` (127 ml) and has to be split across consecutive
+     * card records so the volume byte stays positive (`<= 0x7F`, `#289`).
+     */
+    public getCardPourCount(): number {
+        return expandPoursForCard(this.pours, this.isTea()).length;
+    }
+
     public getData(prefix: number[] | null = null, withSignature: boolean = false): number[] {
         let data: number[] = [];
 
@@ -827,16 +810,17 @@ class Recipe {
             data.push(this.cupType);
         }
 
-        data.push(this.pours.length << 3);
+        const cardPours = expandPoursForCard(this.pours, this.isTea());
+        data.push(cardPours.length << 3);
         let pourNumber = 0;
-        for (let pour of this.pours) {
+        for (const pour of cardPours) {
             pourNumber++;
-            data.push(pour.getVolume());
-            data.push(pour.getTemperature());
-            data.push(pour.getPourPattern());
-            data.push(pour.getAgitation());
+            data.push(pour.volume);
+            data.push(pour.temperature);
+            data.push(pour.pourPattern);
+            data.push(pour.agitation);
 
-            let pauseTime = pour.getPauseTime();
+            let pauseTime = pour.pauseTime;
 
             let waitSeconds = 0;
             let waitMinutes = 0;
@@ -865,7 +849,7 @@ class Recipe {
                 data.push(0x00);
             }
 
-            data.push(pour.getFlowRate());
+            data.push(pour.flowRate);
         }
 
         if (this.isTea()) {
@@ -1084,7 +1068,7 @@ class Recipe {
     }
 
     public fixRatio() {
-        this.ratio = Math.round(this.getPourTotalVolume() / this.dosage);
+        this.ratio = ratioForVolumes(this.pours.map(pour => pour.volume), this.dosage);
     }
 
     public static byteToHex(b: number) {

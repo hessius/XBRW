@@ -1,4 +1,8 @@
-import {LEGACY_NAMES, PodCoffee, httpsUrl, podCoffeeFromStored} from "@/library/podCoffee";
+import {fitSizedName} from "./fitName";
+import {readLabels} from "./coffeeLabels";
+import {MAX_DESCRIPTION, MAX_NAME, isValidXID} from "./recipeIdentity";
+import {LEGACY_NAMES, PodCoffee, httpsUrl, podCoffeeFromStored, podImageUrl} from "./podCoffee";
+import {readRoasterColour} from "./roasterColour";
 
 /**
  * The deep link a coffee app hands XBRW++ (issue #159).
@@ -36,10 +40,13 @@ export const BREWMIND_SOURCE = "brewmind";
  * these caps are also what keeps the handoff working. Capped, the whole block
  * is roughly 3 kB before gzip against a 131 kB budget.
  */
-const SHORT_TEXT = 120;
+export const SHORT_TEXT = 120;
 /** A URL's cap, shared by the coffee's link, its image, and `recipe.url`. */
-const MAX_URL = 2000;
-const CAPS: Readonly<Record<string, number>> = {
+export const MAX_URL = 2000;
+export const CAPS: Readonly<Record<string, number>> = {
+    restDays: 4,
+    peakDay: 4,
+    bestUntilDay: 4,
     name: SHORT_TEXT,
     roaster: SHORT_TEXT,
     roastingDate: SHORT_TEXT,
@@ -81,6 +88,9 @@ const CAPS: Readonly<Record<string, number>> = {
  * exactly like the current one.
  */
 const PARAM_ALIASES: Readonly<Record<string, string>> = {
+    rest_days: "restDays",
+    peak_day: "peakDay",
+    best_until_day: "bestUntilDay",
     image: "imageUrl",
     ...LEGACY_NAMES
 };
@@ -101,6 +111,28 @@ export type BrewMindLink = {
      * through xBloom. https only, on the same reasoning as an image.
      */
     recipeUrl?: string;
+    /**
+     * `recipe.name`: what the producer calls this recipe.
+     *
+     * A roaster's xBloom recipe is usually named for the person who keyed it
+     * into xBloom ("col chiroso -18g") rather than for the coffee, and the
+     * share link can only carry that name. This lets the page that sent the
+     * link name it properly. It lands on the recipe's own `name`, the one a
+     * rename writes, so `xbloomName` keeps what xBloom said and USE THIS NAME
+     * still has something to go back to.
+     */
+    recipeName?: string;
+    /** `recipe.image`: the recipe's own artwork when distinct from or without `bean.image`. */
+    recipeImage?: string;
+    /** `recipe.description`: the authored one-line note for this recipe. */
+    recipeDescription?: string;
+    /** `recipe.xid`: the xPod ID linked to this recipe. */
+    recipeXid?: string;
+    /** Address of the producer's catalogue; parsing never fetches it. */
+    feed?: string;
+    colour?: string;
+    flavours?: string[];
+    tags?: string[];
 };
 
 /**
@@ -142,6 +174,8 @@ export function parseBrewMindLink(link: string): BrewMindLink | null {
     const result: BrewMindLink = {share};
     const source = params.get("source")?.trim();
     if (source) result.source = source;
+    const colour = readRoasterColour(params.get("bean.colour") ?? params.get("bean.color"));
+    if (colour !== undefined) result.colour = colour;
 
     const coffee = coffeeFrom(params);
     if (coffee !== null) result.coffee = coffee;
@@ -150,6 +184,48 @@ export function parseBrewMindLink(link: string): BrewMindLink | null {
     if (recipeUrl !== undefined && recipeUrl.length <= MAX_URL) {
         const checked = httpsUrl(recipeUrl);
         if (checked !== undefined) result.recipeUrl = checked;
+    }
+
+    // Held to the rename sheet's ceiling rather than `SHORT_TEXT`. This is a
+    // recipe name, not a bean field, and a link that could set a name the
+    // sheet would refuse to hold would leave the user unable to edit what they
+    // were given. A longer name is fitted, not dropped: dropping it left the
+    // recipe on xBloom's own name, which for a roaster is whatever its account
+    // typed ("col Java hydrohoney -18g"). `fitSizedName` keeps a " - 18g"
+    // suffix whole and shortens only what comes before it, removing trailing
+    // bracketed groups and then whole words, with an ellipsis when words go.
+    // Nothing is cut mid-word, so the result is the sender's name, shortened
+    // where it says so, rather than a confident wrong one.
+    //
+    // Runs of whitespace fold to one space first. A name is a one-line title
+    // in the header and on the card, and a line break, a tab or a U+2028 sent
+    // in the link would split it there. JS `\s` already covers the Unicode
+    // separators, so one rule is enough.
+    const recipeName = params.get("recipe.name")?.replace(/\s+/g, " ").trim();
+    if (recipeName !== undefined && recipeName !== "") {
+        result.recipeName = fitSizedName(recipeName, MAX_NAME);
+    }
+    const recipeImage = params.get("recipe.image")?.trim();
+    if (recipeImage !== undefined && recipeImage.length <= MAX_URL) {
+        const checked = podImageUrl(recipeImage);
+        if (checked !== undefined) result.recipeImage = checked;
+    }
+    const recipeDescription = params.get("recipe.description")?.replace(/\s+/g, " ").trim();
+    if (recipeDescription !== undefined && recipeDescription !== "" && recipeDescription.length <= MAX_DESCRIPTION) {
+        result.recipeDescription = recipeDescription;
+    }
+    const recipeXid = params.get("recipe.xid")?.trim().toUpperCase();
+    if (recipeXid !== undefined && recipeXid !== "" && isValidXID(recipeXid)) {
+        result.recipeXid = recipeXid;
+    }
+    const flavours = readLabels(params.get("bean.flavours") ?? "");
+    if (flavours.length > 0) result.flavours = flavours;
+    const tags = readLabels(params.get("bean.tags") ?? "");
+    if (tags.length > 0) result.tags = tags;
+    const feed = params.get("feed")?.trim();
+    if (feed !== undefined && feed.length <= MAX_URL) {
+        const checked = httpsUrl(feed);
+        if (checked !== undefined) result.feed = checked;
     }
     return result;
 }
@@ -165,14 +241,24 @@ export function parseBrewMindLink(link: string): BrewMindLink | null {
  * which is length.
  */
 function coffeeFrom(params: URLSearchParams): PodCoffee | null {
-    const record: Record<string, string> = {};
-    let sawAny = false;
-
+    const fields: [string, string][] = [];
     for (const [key, value] of params.entries()) {
-        if (!key.startsWith("bean.")) continue;
-        sawAny = true;
-        const param = key.slice("bean.".length);
+        if (key.startsWith("bean.")) fields.push([key.slice("bean.".length), value]);
+    }
+    if (fields.length === 0) return null;
+    return coffeeFromFields(fields);
+}
+
+/** Share the link's aliases and caps with a feed's JSON bean fields. */
+export function coffeeFromFields(fields: Iterable<[string, unknown]>): PodCoffee | null {
+    const record: Record<string, unknown> = {};
+    for (const [param, value] of fields) {
         const field = PARAM_ALIASES[param] ?? param;
+        if (typeof value === "number" || typeof value === "boolean") {
+            record[field] = value;
+            continue;
+        }
+        if (typeof value !== "string") continue;
         const trimmed = value.trim();
         if (trimmed === "") continue;
 
@@ -185,6 +271,5 @@ function coffeeFrom(params: URLSearchParams): PodCoffee | null {
         record[field] = trimmed;
     }
 
-    if (!sawAny) return null;
     return podCoffeeFromStored(record);
 }

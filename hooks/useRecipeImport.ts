@@ -3,10 +3,16 @@ import {useEffect, useRef, useState} from "react";
 import {TYPING_DEBOUNCE_MS} from "@/constants/motion";
 import {sharedSettings} from "@/hooks/useSetting";
 import {resolveOnOpen} from "@/library/duplicates";
-import {decorateImport, type ImportDecoration} from "@/library/importDecoration";
-import {parseImportInput, type ImportSource} from "@/library/importInput";
+import {
+    decorateImport,
+    fillImportBlanks,
+    parseImportEntry,
+    type ImportDecoration
+} from "@/library/importDecoration";
+import {type ImportSource} from "@/library/importInput";
+import {planReimport, readPrints, rememberPrint, takeLatest} from "@/library/importRefresh";
 import {asMachineModel} from "@/library/machine/machineModel";
-import type Recipe from "@/library/Recipe";
+import Recipe from "@/library/Recipe";
 import {XBloomRecipe} from "@/library/XBloomRecipe";
 
 /**
@@ -35,14 +41,8 @@ const DEBOUNCE_MS = TYPING_DEBOUNCE_MS;
  */
 const ABANDONED_MS = 2500;
 
-/**
- * Why a lookup failed.
- *
- * Three reasons rather than one, because "something went wrong" is not worth
- * writing. Each names the thing the reader can act on: their connection, their
- * input, or nothing at all.
- */
-export type ImportErrorReason = "network" | "notFound" | "unusable";
+/** Lookup and local persistence failures have different remedies. */
+export type ImportErrorReason = "network" | "notFound" | "unusable" | "storage";
 
 /** What the found panel draws. Everything it needs, and nothing else. */
 export type ImportPreview = {
@@ -51,7 +51,10 @@ export type ImportPreview = {
     isExisting: boolean;
     name: string;
     subtitle: string;
-    /** The pod photo, or `""`. Absent for every shared recipe. */
+    /**
+     * The recipe's own picture (pod artwork, or the coffee photo an import
+     * link brought), else the pod photo, else `""`.
+     */
     imageURL: string;
 };
 
@@ -59,6 +62,7 @@ export type ImportState =
     | {status: "idle"}
     | {status: "resolving"}
     | {status: "found"; preview: ImportPreview}
+    | {status: "newer"; held: Recipe; latest: Recipe}
     | {status: "error"; reason: ImportErrorReason; message: string};
 
 /**
@@ -105,8 +109,21 @@ export type SelectionChangeEvent = {
 type Options = {
     /** The library, for de-duplication. Passed in rather than re-opened here. */
     stored: Recipe[] | (() => Recipe[]);
-    /** Navigation belongs to the screen; the timing rule belongs here. */
-    onOpenRecipe: (recipe: Recipe, isExisting: boolean) => void;
+    /** Navigation belongs to the screen; false declines a guarded navigation. */
+    onOpenRecipe: (recipe: Recipe, isExisting: boolean) => void | boolean;
+    /** Synchronous navigation preflight, checked before any existing-recipe write. */
+    canOpenRecipe?: () => boolean;
+    onOpenDeclined?: () => void;
+    /**
+     * Write a stored recipe back after an import link filled its blanks
+     * (`fillImportBlanks`). Called once with a staged copy before the held
+     * recipe changes or opens. Throw on failure to preserve the held copy.
+     * Optional: without it an isolated filled copy opens for the editor to save.
+     */
+    onSaveExisting?: (recipe: Recipe) => void;
+    onFeed?: (url: string) => void;
+    onImported?: () => void;
+    onDiscard?: () => void;
 };
 
 export type RecipeImport = {
@@ -129,11 +146,11 @@ export type RecipeImport = {
     /**
      * Whether the field, when the sheet draws it, should take focus.
      *
-     * The field is only unmounted and remounted for the two intents that hide it
-     * -- a share intent and the tile shortcut -- so this only decides the
-     * keyboard for those. True everywhere except when a *share intent* fails: its
-     * field was hidden, so restoring it remounts a `TextInput` whose focus would
-     * raise the keyboard, and a share came from another app, not this sheet, so
+     * A plain open and reset stay quiet. The field is only unmounted and
+     * remounted for the two intents that hide it -- a share intent and the tile
+     * shortcut. When a *share intent* fails, restoring the field remounts a
+     * `TextInput` whose focus would raise the keyboard. A share came from
+     * another app, not this sheet, so
      * an unbidden keyboard is an ambush. A shortcut failure or degrade keeps
      * focus -- the user tapped the tile and is now in the sheet, ready to type
      * the next code. A typed or in-field-paste failure never unmounts the field,
@@ -167,11 +184,15 @@ export type RecipeImport = {
     onPastedText: (text: string) => void;
     /** Open the recipe the panel is showing. */
     openFound: () => void;
+    acceptLatest: () => void;
+    keepMine: () => void;
     /** Back to an empty field, cancelling anything in flight. */
     reset: () => void;
 };
 
-export function useRecipeImport({stored, onOpenRecipe}: Options): RecipeImport {
+export function useRecipeImport({
+    stored, onOpenRecipe, canOpenRecipe, onOpenDeclined, onSaveExisting, onFeed, onImported, onDiscard
+}: Options): RecipeImport {
     const [value, setValue] = useState("");
     const [state, setState] = useState<ImportState>({status: "idle"});
     const [hint, setHint] = useState(false);
@@ -184,11 +205,10 @@ export function useRecipeImport({stored, onOpenRecipe}: Options): RecipeImport {
     const [showField, setShowField] = useState(true);
     /**
      * Whether the field takes focus when the sheet next draws it. See
-     * `focusField` on `RecipeImport`. The default is true (every ordinary
-     * appearance of the field wants the keyboard); only a failed share intent
-     * sets it false, so its restored field comes back quietly.
+     * `focusField` on `RecipeImport`. Plain opening keeps the keyboard down;
+     * resolving an intent sets its own policy for any restored field.
      */
-    const [focusField, setFocusField] = useState(true);
+    const [focusField, setFocusField] = useState(false);
 
     /**
      * The last text seen, tracked synchronously.
@@ -231,6 +251,15 @@ export function useRecipeImport({stored, onOpenRecipe}: Options): RecipeImport {
      */
     const generation = useRef(0);
     const inFlight = useRef<AbortController | null>(null);
+    const pending = useRef<{
+        generation: number;
+        recipe: Recipe;
+        candidate: Recipe;
+        isExisting: boolean;
+        replace: boolean;
+        decoration?: ImportDecoration;
+        preview?: ImportPreview;
+    } | null>(null);
 
     const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -248,6 +277,14 @@ export function useRecipeImport({stored, onOpenRecipe}: Options): RecipeImport {
     useEffect(() => {
         onOpenRef.current = onOpenRecipe;
     }, [onOpenRecipe]);
+    const onSaveRef = useRef(onSaveExisting);
+    useEffect(() => {
+        onSaveRef.current = onSaveExisting;
+    }, [onSaveExisting]);
+    const followUp = useRef({onFeed, onImported, onDiscard});
+    useEffect(() => {
+        followUp.current = {onFeed, onImported, onDiscard};
+    }, [onFeed, onImported, onDiscard]);
 
     useEffect(() => () => {
         clearTimers();
@@ -281,6 +318,9 @@ export function useRecipeImport({stored, onOpenRecipe}: Options): RecipeImport {
         // later lookup's field quiet.
         setFocusField(true);
         const mine = ++generation.current;
+        pending.current = null;
+        followUp.current.onDiscard?.();
+        if (decoration?.feed !== undefined) followUp.current.onFeed?.(decoration.feed);
         inFlight.current?.abort();
         const controller = new AbortController();
         inFlight.current = controller;
@@ -303,6 +343,8 @@ export function useRecipeImport({stored, onOpenRecipe}: Options): RecipeImport {
         // already where the user put it) or wants it back (the shortcut: the
         // user tapped the tile and is now here to type the next code).
         function fail(reason: ImportErrorReason, message: string) {
+            pending.current = null;
+            followUp.current.onDiscard?.();
             setShowField(true);
             if (intent === "shared") setFocusField(false);
             setState({status: "error", reason, message});
@@ -340,9 +382,9 @@ export function useRecipeImport({stored, onOpenRecipe}: Options): RecipeImport {
         }
 
         // Before de-duplication, and on the candidate rather than the result.
-        // If this recipe is already held, the stored one wins below and keeps
-        // its own coffee: a link must not rewrite the coffee on a recipe the
-        // user has already edited.
+        // If this recipe is already held, the stored one wins below: a link
+        // must not rewrite a recipe the user has already edited. It may only
+        // fill that recipe's blanks, which happens after the match.
         if (decoration !== undefined) decorateImport(candidate, decoration);
 
         // "brew", not the card-bytes default: an imported recipe carries its
@@ -353,7 +395,18 @@ export function useRecipeImport({stored, onOpenRecipe}: Options): RecipeImport {
         const storedNow = typeof storedRef.current === "function"
             ? storedRef.current()
             : storedRef.current;
-        const {recipe, isExisting} = resolveOnOpen(storedNow, candidate, "brew");
+        const plan = planReimport(storedNow, candidate, readPrints(sharedSettings()));
+        const {recipe, isExisting} = plan.kind === "new"
+            ? resolveOnOpen(storedNow, candidate, "brew")
+            : {recipe: plan.kind === "same" ? plan.recipe : plan.held, isExisting: true};
+        pending.current = {
+            generation: mine, recipe, candidate, isExisting,
+            replace: plan.kind === "replace", decoration
+        };
+        if (plan.kind === "ask") {
+            setState({status: "newer", held: recipe, latest: candidate});
+            return;
+        }
 
         // A paste into the field and a share intent both navigate on their own.
         // A shortcut navigates only for a recipe not already held: the tile's
@@ -367,7 +420,7 @@ export function useRecipeImport({stored, onOpenRecipe}: Options): RecipeImport {
             intent === "shared" ||
             (intent === "shortcut" && !isExisting)
         ) {
-            handOff(recipe, isExisting);
+            commitPending(mine);
             return;
         }
 
@@ -376,16 +429,16 @@ export function useRecipeImport({stored, onOpenRecipe}: Options): RecipeImport {
         // whole point of the degrade.
         if (intent === "shortcut") setShowField(true);
 
-        setState({
-            status:  "found",
-            preview: {
-                recipe,
-                isExisting,
-                name:     xb.getName(),
-                subtitle: xb.getSubtitle(),
-                imageURL: xb.getImageURL()
-            }
-        });
+        const preview: ImportPreview = {
+            recipe,
+            isExisting,
+            name:     xb.getName(),
+            subtitle: xb.getSubtitle(),
+            // A held picture wins. Filling a blank is still pending until open.
+            imageURL: recipe.imageURL || candidate.imageURL || xb.getImageURL()
+        };
+        pending.current.preview = preview;
+        setState({status: "found", preview});
     }
 
     function resolveNow(
@@ -411,6 +464,7 @@ export function useRecipeImport({stored, onOpenRecipe}: Options): RecipeImport {
         setValue(next);
         clearTimers();
         setHint(false);
+        followUp.current.onDiscard?.();
 
         // React Native 0.86 has no `onPaste` on `TextInput`, so a paste is
         // inferred from how many characters this change *inserted*: more than
@@ -427,21 +481,22 @@ export function useRecipeImport({stored, onOpenRecipe}: Options): RecipeImport {
         // character still nets a single insert.
         const inserted = next.length - previous.length + replaced;
         const pasted = inserted > 1;
-        const source = parseImportInput(next);
+        const entry = parseImportEntry(next);
 
-        if (pasted && source) {
-            void resolve(source, "atomic");
+        if (pasted && entry) {
+            void resolve(entry.source, "atomic", entry.decoration);
             return;
         }
 
         // Any edit invalidates a result or an error on screen.
         generation.current++;
+        pending.current = null;
         inFlight.current?.abort();
         setState({status: "idle"});
 
-        if (source) {
+        if (entry) {
             debounceTimer.current = setTimeout(() => {
-                void resolve(source, "deliberate");
+                void resolve(entry.source, "deliberate", entry.decoration);
             }, DEBOUNCE_MS);
             return;
         }
@@ -468,14 +523,16 @@ export function useRecipeImport({stored, onOpenRecipe}: Options): RecipeImport {
         clearTimers();
         setHint(false);
         generation.current++;
+        pending.current = null;
+        followUp.current.onDiscard?.();
         inFlight.current?.abort();
         setState({status: "idle"});
 
         lastValue.current = text;
         setValue(text);
-        const source = parseImportInput(text);
-        if (source) {
-            void resolve(source, "atomic");
+        const entry = parseImportEntry(text);
+        if (entry) {
+            void resolve(entry.source, "atomic", entry.decoration);
             return;
         }
 
@@ -499,26 +556,103 @@ export function useRecipeImport({stored, onOpenRecipe}: Options): RecipeImport {
      * added later cannot forget.
      */
     function handOff(recipe: Recipe, isExisting: boolean) {
-        onOpenRef.current(recipe, isExisting);
-        reset();
+        if (onOpenRef.current(recipe, isExisting) === false) {
+            followUp.current.onDiscard?.();
+        } else {
+            if (!isExisting) {
+                const storedNow = typeof storedRef.current === "function"
+                    ? storedRef.current() : storedRef.current;
+                rememberPrint(sharedSettings(), recipe, storedNow.map(entry => entry.uuid));
+            }
+            followUp.current.onImported?.();
+        }
+        clearInteraction();
     }
 
     function openFound() {
         if (state.status !== "found") return;
-        handOff(state.preview.recipe, state.preview.isExisting);
+        const work = pending.current;
+        if (work?.preview !== state.preview) return;
+        commitPending(work.generation);
+    }
+
+    function acceptLatest() {
+        const work = pending.current;
+        if (state.status !== "newer" || work?.candidate !== state.latest) return;
+        commitPending(work.generation, true);
+    }
+
+    function keepMine() {
+        const work = pending.current;
+        if (state.status !== "newer" || work?.candidate !== state.latest) return;
+        commitPending(work.generation, false);
+    }
+
+    function commitPending(mine: number, replace?: boolean) {
+        const work = pending.current;
+        if (mine !== generation.current || work?.generation !== mine) return;
+        // Consume before calling storage or navigation: both may synchronously
+        // re-enter the hook, and a second tap must never replay a write.
+        pending.current = null;
+        if (canOpenRecipe?.() === false) {
+            onOpenDeclined?.();
+            followUp.current.onDiscard?.();
+            clearInteraction();
+            return;
+        }
+        const {recipe, candidate, isExisting, decoration} = work;
+        const replacing = replace ?? work.replace;
+        let opening = recipe;
+        let saved = false;
+        if (isExisting) {
+            const updated = new Recipe(undefined, JSON.stringify(recipe));
+            if (replacing) takeLatest(updated, candidate);
+            const filled = decoration !== undefined && fillImportBlanks(updated, decoration);
+            if (replacing || filled) {
+                const save = onSaveRef.current;
+                if (save === undefined) {
+                    opening = updated;
+                } else {
+                    try {
+                        save(updated);
+                    } catch {
+                        followUp.current.onDiscard?.();
+                        setShowField(true);
+                        setFocusField(false);
+                        setState({
+                            status: "error", reason: "storage",
+                            message: "Couldn't save the recipe. Try importing it again."
+                        });
+                        return;
+                    }
+                    Object.assign(recipe, updated);
+                    saved = true;
+                }
+            }
+        }
+        if (replacing && saved) {
+            rememberPrint(sharedSettings(), recipe);
+        }
+        handOff(opening, isExisting);
     }
 
     function reset() {
+        followUp.current.onDiscard?.();
+        clearInteraction();
+    }
+
+    function clearInteraction() {
         clearTimers();
         generation.current++;
+        pending.current = null;
         inFlight.current?.abort();
         lastValue.current = "";
         setValue("");
         setHint(false);
         setShowField(true);
-        setFocusField(true);
+        setFocusField(false);
         setState({status: "idle"});
     }
 
-    return {state, value, showField, focusField, hint, onChangeText, onSelectionChange, resolveNow, onPastedText, openFound, reset};
+    return {state, value, showField, focusField, hint, onChangeText, onSelectionChange, resolveNow, onPastedText, openFound, reset, acceptLatest, keepMine};
 }

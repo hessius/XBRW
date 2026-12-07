@@ -1,3 +1,4 @@
+import {useAppearance} from "@/hooks/useAppearance";
 import React, {useState} from "react";
 import {Image} from "react-native";
 import {Text, XStack, YStack} from "tamagui";
@@ -5,8 +6,10 @@ import {Text, XStack, YStack} from "tamagui";
 import DeckSection from "@/components/DeckSection";
 import DotIcon from "@/components/DotIcon";
 import DotMatrixText from "@/components/DotMatrixText";
+import {roasterOf} from "@/components/FromSection";
+import PodCoffeeRows from "@/components/PodCoffeeRows";
 import TextFieldRow from "@/components/TextFieldRow";
-import {palette} from "@/constants/colors";
+
 import Recipe, {isValidXID} from "@/library/Recipe";
 
 /** The pod mark's diameter, matching the one on the import panel. */
@@ -30,6 +33,9 @@ const POD_SIZE = 44;
  * Copying would freeze a string, and the day the pod name changes or the ID is
  * corrected, yours would go on saying something slightly wrong forever. One tap
  * in, one tap out, and which of the two is in force is visible either way.
+ *
+ * Under the pod line sits what the pod carries: roaster, origin, process and
+ * the rest (`PodCoffeeRows`), each only when it has a value.
  */
 export default function PodSection({
     recipe, showHint, showAvatar, xidLookupFailed, externalEpoch,
@@ -54,15 +60,23 @@ export default function PodSection({
     /** Clears the recipe's own name, putting the title back on the pod's. */
     onFollowPod: () => void;
 }) {
+    "use no memo";
+    const appearance = useAppearance();
+    const {palette} = appearance;
+
+    // A late pod lookup mutates the recipe; cached children must follow that update.
     const [podFailed, setPodFailed] = useState(false);
 
     const linked = recipe.xbloomName.trim().length > 0;
     const renamed = recipe.name.trim().length > 0;
+    const fromRoaster = roasterOf(recipe) !== undefined;
     // Gated on the same setting as the sharer's mark. The setting exists to
     // answer one question -- does a picture help at all -- and it could not
     // answer it while half the pictures it names drew regardless of it. Its own
     // description already promised the pod photo; this section had simply never
-    // been asked.
+    // been asked. It now names the coffee photo too, because an import link's
+    // `bean.image` becomes `imageURL` on a recipe made without a pod
+    // (`decorateImport`), and this is where that picture is drawn.
     const podImage = showAvatar ? recipe.imageURL ?? "" : "";
 
     return (
@@ -123,7 +137,14 @@ export default function PodSection({
                                }}/>
                     )}
                     <YStack flex={1} gap="$1">
-                        <Text fontSize={16} color={palette.text} numberOfLines={2}>
+                        {fromRoaster && (
+                            <Text testID="pod-profile-label" fontSize={12} color={palette.dim}>
+                                xBloom profile name
+                            </Text>
+                        )}
+                        <Text testID="pod-name" numberOfLines={2}
+                              fontSize={fromRoaster ? 14 : 16}
+                              color={fromRoaster ? palette.dim : palette.text}>
                             {recipe.xbloomName}
                         </Text>
                         {!renamed && (
@@ -137,7 +158,7 @@ export default function PodSection({
                         )}
                     </YStack>
 
-                    {renamed && (
+                    {renamed && !fromRoaster && (
                         <XStack
                             accessible
                             accessibilityRole="button"
@@ -158,6 +179,8 @@ export default function PodSection({
                     )}
                 </XStack>
             )}
+
+            <PodCoffeeRows recipe={recipe}/>
         </DeckSection>
     );
 }

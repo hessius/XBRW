@@ -159,7 +159,9 @@ export const MACHINE_STATE = {
     SAVING_SLOTS:     0x43,
     SLOTS_SAVED:      0x25,
     /** Tea steeping state, observed in one three-stage V12.0D.500 capture. */
-    TEA_STEEPING:     0x45
+    TEA_STEEPING:     0x45,
+    /** Machine warning state (e.g. blinking +WATER), observed in Studio BLE qualification captures. */
+    WARNING:          0x51
 } as const;
 
 /**
@@ -264,6 +266,15 @@ export const EVENT = {
 export const COMMAND_PAUSE = 40518;
 export const COMMAND_RESUME = 40524;
 
+/** Uninterpreted device values; these offsets do not qualify units or controls. */
+export type MachineSettingsRaw = {
+    temperatureUnit: number | null;
+    weightUnit: number | null;
+    brightness: number | null;
+    pourRadius: number | null;
+    vibrationAmplitude: number | null;
+};
+
 export type MachineInfo = {
     kind: "info";
     serial: string;
@@ -273,6 +284,8 @@ export type MachineInfo = {
     waterFeed: "tank" | "tap";
     grindSize: number;
     mode: "PRO" | "EASY";
+    // Settings readback (confirmed V12.0D.500 2026-11-02)
+    settingsRaw?: MachineSettingsRaw;
 };
 
 export type Notification =
@@ -298,8 +311,16 @@ function text(bytes: Uint8Array, from: number, to: number): string {
     return out;
 }
 
+function optionalUint32(payload: Uint8Array, offset: number): number | null {
+    if (payload.byteLength < offset + 4) return null;
+    return new DataView(payload.buffer, payload.byteOffset, payload.byteLength).getUint32(offset, true);
+}
+
 function readInfo(payload: Uint8Array): MachineInfo {
     const modeHex = text(payload, 51, 58);
+    const n = payload.length;
+    const u8 = (i: number): number | undefined => (i < n ? payload[i] : undefined);
+    const u32 = (i: number): number | undefined => (i + 4 <= n ? payload[i] | (payload[i + 1] << 8) | (payload[i + 2] << 16) | (payload[i + 3] << 24) : undefined);
     return {
         kind: "info",
         serial:      text(payload, 0, 12),
@@ -309,7 +330,15 @@ function readInfo(payload: Uint8Array): MachineInfo {
         waterFeed:   payload[36] === 1 ? "tap" : "tank",
         // The raw byte is offset by 30, and the machine never reports below 1.
         grindSize:   Math.max((payload[37] ?? 30) - 30, 1),
-        mode:        modeHex === "91327856" ? "EASY" : "PRO"
+        mode:        modeHex === "91327856" ? "EASY" : "PRO",
+        // Settings readback (confirmed V12.0D.500 2026-11-02)
+        settingsRaw: {
+            temperatureUnit: payload[40],           // 0 = Fahrenheit, 1 = Celsius (from tempUnit_40)
+            weightUnit: payload[41],                // 0 = ml, 1 = g, 2 = oz (from weightUnit_41)
+            brightness: payload[38],                // 0-15 (from ledType_38)
+            pourRadius: optionalUint32(payload, 55), // from pouringRadius_55_u32
+            vibrationAmplitude: optionalUint32(payload, 59) // from vibrationInit_59_u32
+        }
     };
 }
 
@@ -400,8 +429,10 @@ export function parseNotification(bytes: Uint8Array): Notification {
         return {kind: "status", state: payload[0] ?? 0};
     }
 
-    if (type === 0x4B || type === 0x15) {
-        if (payload.length < 4) return unknown;
+    // Only with a float to read. `4B 1F` with no payload is event 8011,
+    // documented as "machine awake", seen right after the handshake on
+    // V12.0D.500 (2026-10-19), and was logged as an unreadable frame.
+    if ((type === 0x4B || type === 0x15) && payload.length >= 4) {
         const view = new DataView(payload.buffer, payload.byteOffset, 4);
         const value = view.getFloat32(0, true);
         // The water stream is milligrams; the cup stream is already grams.
@@ -412,10 +443,20 @@ export function parseNotification(bytes: Uint8Array): Notification {
 
     const code = type | (sub << 8);
 
-    // 59, not 42: `readInfo` reads the mode string through index 58, and a
-    // payload that stops short of it decodes as an empty mode — which is then
-    // reported as PRO. A truncated frame claiming the machine is in PRO is
-    // worse than no frame, because the PRO-mode fallback trusts it.
+    // 55, not 59. Firmware V12.0D.210 (a Studio, serial J15A01D48G023, seen
+    // 2026-10-19) sends a 55-byte payload: everything up to and including
+    // modeType at 51-54, and no pouringRadius or vibrationInit after it. The
+    // frame is whole, not cut short: `splitFrames` walks by its own length
+    // field and the CRC above held. Refusing it left `info` null forever, so
+    // that machine never had a serial, never had vitals, and every BREW was
+    // refused as `noVitals` and relinked, which beeped and reconnected.
+    //
+    // The mode on such a frame is read exactly as on a longer one. The ASCII
+    // token `readInfo` looks for cannot fit in four bytes, so it reads PRO;
+    // that is also what every V12.0D.500 capture reads, because they carry
+    // the token as raw bytes (see ble-protocol.md, "Contradiction,
+    // unresolved"). The cost of a wrong PRO is only that the switch-to-PRO
+    // offer is not made.
     if (code === EVENT.MACHINE_INFO && payload.length >= INFO_PAYLOAD_BYTES) {
         return readInfo(payload);
     }
@@ -425,8 +466,8 @@ export function parseNotification(bytes: Uint8Array): Notification {
         : {kind: "event", code};
 }
 
-/** The mode string ends at index 58, so a shorter payload is not an info frame. */
-const INFO_PAYLOAD_BYTES = 59;
+/** The shortest whole info payload seen on hardware ends with modeType at 54. */
+const INFO_PAYLOAD_BYTES = 55;
 
 /** What the encoder needs of a recipe, without depending on `Recipe` itself. */
 export type BlobPour = {

@@ -13,7 +13,10 @@ import {AppState, type AppStateStatus} from "react-native";
 import {PAUSE_ACK_MS} from "@/constants/machine";
 import {useBrew} from "@/hooks/useBrew";
 import {useBrewRun} from "@/hooks/useBrewRun";
-import {BluetoothPermissionError, RadioUnavailableError} from "@/library/machine/errors";
+import {
+    BluetoothPermissionError, ControlOperationError, NoSavedMachineError, RadioUnavailableError, WrongMachineError
+} from "@/library/machine/errors";
+import {ControlRecoveryStore} from "@/library/machine/controlRecovery";
 import Machine from "@/library/machine/Machine";
 import type {BrewPhase} from "@/library/machine/Machine";
 import {FakeTransport, machineInfoFrame} from "@/library/machine/__tests__/FakeTransport";
@@ -29,10 +32,11 @@ import {coffee} from "@/library/slots/__tests__/fixtures";
 jest.mock("@/components/XbrwToast", () => ({notify: jest.fn()}));
 
 let mockAutoStart = true;
+let mockBypassEncoding = "scaled";
 
 jest.mock("@/hooks/useSetting", () => ({
     sharedSettings: () => ({get: () => 10}),
-    useSetting: (key: string) => [key === "machineAutoStart" ? mockAutoStart : "scaled", () => undefined]
+    useSetting: (key: string) => [key === "machineAutoStart" ? mockAutoStart : mockBypassEncoding, () => undefined]
 }));
 
 const mockConnect = jest.fn(async () => {});
@@ -46,6 +50,7 @@ jest.mock("@/hooks/useMachine", () => ({
         status: "connected",
         error: null,
         remembered: "",
+        machines: [],
         forget: jest.fn()
     })
 }));
@@ -74,6 +79,13 @@ function fake(options: {
         phase: {name: "idle"} as BrewPhase,
         isConnected: () => options.connected ?? true,
         onPhase: () => () => undefined,
+        onLink: () => () => undefined,
+        freshState: () => null,
+        info: {waterEnough: true, waterFeed: "tank" as const, serial: "TEST12345"} as any,
+        linkedDeviceId: "test-device",
+        generation: 1,
+        connectedId: "test-device",
+        note: () => undefined,
         setBypassTempEncoding: () => undefined,
         setAutoStart: () => undefined,
         disconnect: async () => { m.disconnects++; },
@@ -102,7 +114,113 @@ async function run(machine: FakeMachine) {
 beforeEach(() => {
     mockConnect.mockClear();
     mockAutoStart = true;
+    mockBypassEncoding = "scaled";
     jest.mocked(notify).mockClear();
+});
+
+it.each([
+    new NoSavedMachineError("None of your saved machines answered."),
+    new WrongMachineError("This is not the selected machine.")
+])("retires an app-owned run after $name without sending cancellation", async error => {
+    const radio = new FakeTransport();
+    const machine = new Machine(radio, {frameGapMs: 0});
+    mockSharedMachine = machine;
+    mockConnect.mockRejectedValueOnce(error);
+    const store = {insert: jest.fn(), sweepWhenReady: jest.fn(async () => {})};
+    const {result} = await renderHook(() => useBrewRun(coffee(), store));
+
+    await act(async () => { await result.current.brew(coffee()); });
+
+    expect(result.current.phase).toMatchObject({
+        name: "failed", reason: "blocked", detail: error.message
+    });
+    expect(machine.phase.name).toBe("idle");
+    expect(radio.sent).toEqual([]);
+    expect(store.insert).not.toHaveBeenCalled();
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+        await machine.connect("external");
+        radio.emit(event(40510, 1));
+        radio.emit(status(0x41));
+    });
+    expect(result.current.phase).toMatchObject({name: "failed", detail: error.message});
+    expect(store.insert).not.toHaveBeenCalled();
+});
+
+it("never relinks and retries after a recipe write loses its connection", async () => {
+    class Radio extends FakeTransport {
+        async write(frame: Uint8Array): Promise<void> {
+            await super.write(frame);
+            if ((frame[3] | (frame[4] << 8)) === 8001) {
+                this.drop();
+                throw new Error("Receipt is unknown");
+            }
+        }
+    }
+    const radio = new Radio();
+    const machine = new Machine(radio, {frameGapMs: 0});
+    await machine.connect("one");
+    radio.emit(status(0x01));
+    const disconnect = jest.spyOn(machine, "disconnect");
+    const {result} = await renderHook(() => useBrew(machine));
+
+    await act(async () => { await result.current.brew(coffee()); });
+
+    expect(radio.sent.filter((code) => code === 8001)).toHaveLength(1);
+    expect(disconnect).not.toHaveBeenCalled();
+    expect(mockConnect).not.toHaveBeenCalled();
+    expect(result.current.error).toBe("Receipt is unknown");
+    expect(machine.phase.name).toBe("lostContact");
+});
+
+it.each([true, false])("does not retry preflight on a replacement link, connected %s", async connected => {
+    jest.useFakeTimers();
+    try {
+        let releaseConnection = () => {};
+        const held = new Promise<void>(resolve => { releaseConnection = resolve; });
+        class Radio extends FakeTransport {
+            async connect(id: string): Promise<void> {
+                if (id === "two" && !connected) await held;
+                await super.connect(id);
+            }
+        }
+        const radio = new Radio();
+        const machine = new Machine(radio, {frameGapMs: 0, infoWaitMs: 100});
+        await machine.connect("one");
+        radio.emit(status(0x01));
+        radio.emit(machineInfoFrame({waterEnough: 0}));
+        radio.infoReply = null;
+        const disconnect = jest.spyOn(machine, "disconnect");
+        const brew = jest.spyOn(machine, "brew");
+        const retry = jest.fn();
+        const {result} = await renderHook(() => useBrew(machine));
+        let pending: Promise<void>;
+        await act(async () => {
+            pending = result.current.brew(coffee(), retry);
+            await jest.advanceTimersByTimeAsync(0);
+        });
+        await act(async () => {
+            radio.drop();
+            radio.infoReply = machineInfoFrame();
+            const replacement = machine.connect("two").catch((error: unknown) => error);
+            if (connected) await replacement;
+            radio.written = [];
+            await jest.advanceTimersByTimeAsync(200);
+            await pending;
+            releaseConnection();
+            expect(await replacement).toBeUndefined();
+        });
+        expect(disconnect).not.toHaveBeenCalled();
+        expect(brew).toHaveBeenCalledTimes(1);
+        expect(retry).not.toHaveBeenCalled();
+        expect(mockConnect).not.toHaveBeenCalled();
+        expect(radio.sent).not.toContain(8102);
+        expect(radio.connectedTo).toBe("two");
+        expect(result.current.error).toMatch(/connection changed/i);
+    } finally {
+        jest.useRealTimers();
+    }
 });
 
 async function reserved() {
@@ -150,6 +268,87 @@ it("does not treat a slot exclusion refusal as permission to disconnect and retr
     expect(disconnect).not.toHaveBeenCalled();
     expect(radio.written).toHaveLength(traffic);
     next.release(true);
+    await machine.disconnect();
+});
+
+const controlMarker = {version: 1, deviceId: "one", serial: "J15ABC123456", tool: "grind"} as const;
+
+function controlRig(raw = "") {
+    class Radio extends FakeTransport {
+        get connectedDeviceId() { return this.connectedTo; }
+    }
+    const radio = new Radio();
+    const machine = new Machine(radio, {frameGapMs: 0});
+    const recovery = new ControlRecoveryStore({
+        read: () => raw, write: (value) => { raw = value; }
+    });
+    machine.installControlRecovery(recovery);
+    return {machine, radio, recovery};
+}
+
+it.each([JSON.stringify(controlMarker), "malformed"])(
+    "mounts the recipe-free run owner safely while recovery is reserved: %s", async raw => {
+        const {machine, radio} = controlRig(raw);
+        mockSharedMachine = machine;
+        const store = {insert: jest.fn(), sweepWhenReady: jest.fn(async () => {})};
+        const {result} = await renderHook(() => useBrewRun(null, store));
+        expect(result.current.machine).toBe(machine);
+        expect(notify).toHaveBeenCalledWith({
+            tone: "error", message: machine.controlBlocker!.message
+        });
+        expect(machine.controlBlocker).toBeInstanceOf(ControlOperationError);
+        expect(() => machine.setAutoStart(false)).toThrow(ControlOperationError);
+        expect(() => machine.setBypassTempEncoding("plain")).toThrow(ControlOperationError);
+        await expect(machine.brew(coffee())).rejects.toBeInstanceOf(ControlOperationError);
+        expect(radio.sent).toEqual([]);
+        expect(store.insert).not.toHaveBeenCalled();
+    }
+);
+
+it.each(["brew", "switchToProAndRetry"] as const)(
+    "applies deferred saved configuration on a legitimate %s after recovery", async method => {
+        const {machine, radio, recovery} = controlRig(JSON.stringify(controlMarker));
+        await machine.connect("one");
+        radio.emit(status(0x01));
+        radio.written = [];
+        mockAutoStart = false;
+        mockBypassEncoding = "plain";
+        const {result, rerender} = await renderHook(() => useBrew(machine));
+        expect(machine.bypassTempEncoding).toBe("scaled");
+        recovery.clear({...controlMarker, qualifiedTerminal: true});
+        await rerender(undefined);
+        expect(radio.sent).toEqual([]);
+        expect(machine.bypassTempEncoding).toBe("scaled");
+        await act(async () => { await result.current[method](coffee()); });
+        expect(result.current.error).toBeNull();
+        expect(machine.bypassTempEncoding).toBe("plain");
+        expect(machine.phase.name).toBe("readyToStart");
+        expect(radio.sent).not.toContain(8002);
+        await machine.disconnect();
+    }
+);
+
+it("reports a control refusal immediately without retrying, disconnecting or sending frames", async () => {
+    const {machine, radio} = controlRig();
+    await machine.connect("one");
+    radio.emit(status(0x01));
+    const {result} = await renderHook(() => useBrew(machine));
+    const lease = machine.acquireControlSession(machine.slotIdentity!, "scale");
+    radio.written = [];
+    const disconnect = jest.spyOn(machine, "disconnect");
+    const retry = jest.fn();
+    const refused = jest.fn();
+    await act(async () => { await result.current.brew(coffee(), retry, refused); });
+    expect(result.current.error).toMatch(/control session/i);
+    expect(refused).toHaveBeenCalledTimes(1);
+    expect(refused).toHaveBeenCalledWith(expect.any(ControlOperationError));
+    expect(retry).not.toHaveBeenCalled();
+    expect(disconnect).not.toHaveBeenCalled();
+    expect(mockConnect).not.toHaveBeenCalled();
+    expect(machine.isConnected()).toBe(true);
+    expect(machine.phase.name).toBe("idle");
+    expect(radio.sent).toEqual([]);
+    lease.release();
     await machine.disconnect();
 });
 
@@ -254,6 +453,8 @@ describe("overflow protection through useBrew's real preflight retry", () => {
             transport.infoReply = null;
         } else if (block === "notConnected") {
             // Lose the link during the real preflight question, before brewBlock.
+            // Old vitals, so the preflight asks (a fresh reading is used as is).
+            machine.infoAt = 0;
             jest.spyOn(machine, "askHowItIsDoing").mockImplementationOnce(async () => {
                 transport.drop();
                 return false;

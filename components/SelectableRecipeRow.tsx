@@ -4,8 +4,9 @@ import {XStack, YStack} from "tamagui";
 
 import DotIcon from "@/components/DotIcon";
 import RecipeCard from "@/components/RecipeCard";
-import {onAccent, palette} from "@/constants/colors";
+import {useAppearance} from "@/hooks/useAppearance";
 import type Recipe from "@/library/Recipe";
+import {varietyProcessLine} from "@/library/coffeeDetails";
 import type {SlotMarkerValue} from "@/library/slots/slotModel";
 
 /** The tick's diameter. A touch under the card's own corner radius. */
@@ -39,22 +40,30 @@ const ROW_PADDING  = 6;
  * distrust.
  */
 export default function SelectableRecipeRow({
-    recipe, selected, onToggle, showCoffeeMarker, dottedProfile, slotMarker
+    recipe, selected, onToggle, showCoffeeMarker, dottedProfile, showPicture, showCoffeeDetails, slotMarker
 }: {
     recipe: Recipe;
     selected: boolean;
     onToggle: () => void;
     showCoffeeMarker?: boolean;
     dottedProfile?: boolean;
+    showPicture?: boolean;
+    showCoffeeDetails?: boolean;
     slotMarker?: SlotMarkerValue;
 }) {
+    const {palette, selection} = useAppearance();
     return (
         <Pressable accessibilityRole="checkbox"
                    accessibilityState={{checked: selected}}
-                   accessibilityLabel={[recipe.displayName(), slotMarker?.label].filter(Boolean).join(", ")}
+                   accessibilityLabel={[
+                       recipe.displayName(),
+                       showCoffeeDetails && recipe.description.length === 0
+                           ? varietyProcessLine(recipe.coffee)?.replace(/ · /g, ", ") : undefined,
+                       slotMarker?.label
+                   ].filter(Boolean).join(", ")}
                    testID={`select-${recipe.uuid}`}
                    onPress={onToggle}>
-            <XStack alignItems="center" maxWidth={600}
+            <XStack alignItems="center"
                     paddingHorizontal={SIDE_PADDING}
                     paddingVertical={ROW_PADDING}
                     gap="$2.5">
@@ -69,17 +78,19 @@ export default function SelectableRecipeRow({
                     <RecipeCard recipe={recipe} onPress={onToggle}
                                 showCoffeeMarker={showCoffeeMarker}
                                 slotMarker={slotMarker}
-                                dottedProfile={dottedProfile}/>
+                                dottedProfile={dottedProfile}
+                                showPicture={showPicture}
+                                showCoffeeDetails={showCoffeeDetails}/>
                 </YStack>
 
                 <YStack width={TICK_SIZE} height={TICK_SIZE}
                         borderRadius={TICK_SIZE / 2}
                         alignItems="center" justifyContent="center"
                         borderWidth={1}
-                        borderColor={selected ? palette.text : palette.line}
-                        backgroundColor={selected ? palette.text : palette.none}>
+                        borderColor={selected ? selection.fill : palette.line}
+                        backgroundColor={selected ? selection.fill : palette.none}>
                     {selected && (
-                        <DotIcon name="success" size={14} color={onAccent.text}/>
+                        <DotIcon name="success" size={14} color={selection.ink}/>
                     )}
                 </YStack>
             </XStack>

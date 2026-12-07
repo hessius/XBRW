@@ -5,6 +5,7 @@ import React, {useEffect, useState} from "react";
 import {KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View}
     from "react-native";
 import ViewShot from "react-native-view-shot";
+import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {Text, XStack, YStack} from "tamagui";
 
 import BrewFigures from "@/components/BrewFigures";
@@ -19,18 +20,19 @@ import BrewWakeLock from "@/components/BrewWakeLock";
 import ScrollFade from "@/components/ScrollFade";
 import ExportButton from "@/components/ExportButton";
 import BrewTrace from "@/components/BrewTrace";
+import {AppearanceScope, useAppearance} from "@/hooks/useAppearance";
 import DotIcon from "@/components/DotIcon";
 import OverflowStatus from "@/components/OverflowStatus";
 import DotMatrixText from "@/components/DotMatrixText";
-import LinkText from "@/components/LinkText";
 import MachineDot from "@/components/MachineDot";
 import {notify} from "@/components/XbrwToast";
+import {parseBagRunRequest} from "@/library/bagRun";
 import {BLOCKED_HEADLINE, BLOCKED_WATER_HEADLINE, blockedWaterCopy,
         ENDED_ON_MACHINE_NOTE, FAILURE_COPY,
         FIRST_BREW_REMINDER, LONGEST_ACTIVE_HEADLINE, NO_RETRY, PAUSABLE,
         OVERFLOW_PAUSED_HEADLINE, PAUSED_NOTE, PHASE_COPY,
         PRO_MODE_PROMPT, RATING_CAN_WAIT} from "@/constants/brewCopy";
-import {mix, palette} from "@/constants/colors";
+import {mix} from "@/constants/colors";
 import {useBrewExport, type BrewExportSource} from "@/hooks/useBrewExport";
 import {sharedBrewDatabase, useBrewJudgement, type HistoryStore, type JudgementStore}
     from "@/hooks/useBrewHistory";
@@ -56,7 +58,7 @@ import {
     retrospectiveFlowSeries
 } from "@/library/brew/flowRate";
 import {canHandOff, HANDOFF_TARGETS} from "@/library/brew/handoff/targets";
-import {handoffCoffee} from "@/library/brew/handoff/backfill";
+import {handoffNeedsName} from "@/library/brew/handoff/backfill";
 import {beanNameFromRecipe} from "@/library/brew/handoff/beanName";
 import {liveDrawdown} from "@/library/brew/liveDrawdown";
 import {buildTeaCycleViews} from "@/library/brew/teaCycle";
@@ -72,6 +74,7 @@ import {
 import Recipe from "@/library/Recipe";
 import RecipeDatabase from "@/library/RecipeDatabase";
 import {SCREEN_PADDING} from "@/constants/layout";
+import {STABLE_HOST} from "@/constants/views";
 
 const WORKING = new Set(["idle", "waking", "sending"]);
 export const BREW_BAND_GAP = 13;
@@ -113,7 +116,9 @@ function parseQuickEditParam(value: string | undefined): QuickEditAdjustments | 
     for (const key of QUICK_EDIT_KEYS) {
         const entry = source[key];
         if (entry === undefined) continue;
-        if (typeof entry !== "number" || !Number.isFinite(entry) || !Number.isInteger(entry)) {
+        // Whole numbers, but for the half points a ratio can carry (1:14.5).
+        const fine = key === "ratio" && typeof entry === "number" ? entry * 2 : entry;
+        if (typeof entry !== "number" || !Number.isFinite(entry) || !Number.isInteger(fine)) {
             return undefined;
         }
         adjustments[key] = entry;
@@ -205,21 +210,45 @@ function Action({label, color, onPress}: {label: string; color: string; onPress:
     );
 }
 
+/** Diagnostic log button — styled like Action but only for Labs users. */
+function DiagnosticLogButton({onPress}: {onPress: () => void}) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
+    return (
+        <Pressable accessibilityRole="button" accessibilityLabel="Copy diagnostic log" onPress={onPress}>
+            <YStack alignItems="center" paddingVertical="$3.5" borderRadius="$4"
+                    borderWidth={1} borderColor={palette.dim}>
+                <DotMatrixText fontSize={12} weight="bold" letterSpacing={2} color={palette.dim}>
+                    COPY DIAGNOSTIC LOG
+                </DotMatrixText>
+            </YStack>
+        </Pressable>
+    );
+}
+
 export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) {
-    const {recipeJSON, view, quickEditAdjustments} =
-        useLocalSearchParams<{recipeJSON: string; view: string; quickEditAdjustments?: string}>();
+    const appearance = useAppearance();
+    const {palette} = appearance;
+    const {recipeJSON, view, quickEditAdjustments, bagSelection} =
+        useLocalSearchParams<{
+            recipeJSON: string; view: string; quickEditAdjustments?: string; bagSelection?: string
+        }>();
     // Opened to look at a run that already exists, from the mini bar, rather
     // than to start one. Without this, coming back to watch the brew you just
     // made would make it again: `start` replaces a finished run, and this
     // screen would hand it a freshly deserialised recipe on every mount.
     const viewing = view === "1";
     const {width, height: windowHeight} = useWindowDimensions();
+    const insets = useSafeAreaInsets();
 
     // A local recipe from the route params. Used for the first render (before
     // RunOwner in the provider has its first tick) and for `total` below.
     const [localRecipe] = useState(() => new Recipe(undefined, recipeJSON));
     const [quickEditRecord] = useState(() =>
         quickEditRecordFromRoute(localRecipe, quickEditAdjustments)
+    );
+    const [bagRequest] = useState(() =>
+        bagSelection === undefined ? undefined : parseBagRunRequest(bagSelection)
     );
     const [selectedTeaStage, setSelectedTeaStage] = useState<number | null>(null);
 
@@ -231,7 +260,10 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     // re-mounting this screen while a brew is in flight never commands a second
     // brew (Finding 2).
     useEffect(() => {
-        if (!viewing) start(localRecipe, quickEditRecord);
+        if (!viewing) {
+            if (bagRequest === undefined) start(localRecipe, quickEditRecord);
+            else start(localRecipe, quickEditRecord, bagRequest);
+        }
         // localRecipe and viewing are stable for the life of this screen.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
@@ -294,6 +326,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     const [doneHeight, setDoneHeight] = useState(0);
     const doneFade = useScrollFade();
     const [firstBrewDone, setFirstBrewDone] = useSetting("firstBrewDone");
+    const [labsUnlocked] = useSetting("labsUnlocked");
 
     useEffect(() => {
         if (phase.name === "pouring" && !firstBrewDone) setFirstBrewDone(true);
@@ -392,7 +425,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     // between the two colours, and grinding beats between 1 and 0.15, both of
     // which are "greater than zero", so a threshold drew the two halves of the
     // beat identically and the flicker never appeared at all.
-    const planColor = mix(palette.muted, accent, motion.warmth);
+    const planColor = mix(appearance.palette.muted, appearance.recipe(accent).ink, motion.warmth);
     const {status, connect, machine} = useMachine();
 
     /**
@@ -442,7 +475,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
             outcome: finalOutcome("done", brewWater, plannedWater)
         });
     }
-    const {shotRef, shareImage, shareData, busy} = useBrewExport(
+    const {shotRef, shareImage, shareData, busy, captureChoice} = useBrewExport(
         () => latestExport(historyStore ?? sharedBrewDatabase())
     );
     // Beanconqueror reads the same just-written row the exports do. It is
@@ -452,16 +485,15 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     //
     // Its own busy flag, like the record screen's: a share sheet that is open
     // should not grey out a handoff that could still run.
-    const [handoffEnabled] = useSetting("beanconquerorHandoff");
     const handoffStore = historyStore?.markSent === undefined
         ? undefined
         : {markSent: historyStore.markSent};
+    const [namingSource, setNamingSource] = useState<BrewExportSource | null>(null);
     const {send: sendHandoff, busy: handoffBusy} = useBrewHandoff(
-        () => canHandOffCurrentBrew() ? latestExport(historyStore ?? sharedBrewDatabase()) : null,
+        () => namingSource ?? (canHandOffCurrentBrew() ? latestExport(historyStore ?? sharedBrewDatabase()) : null),
         handoffStore
     );
-    // The machine knows what a pod was and never what a hopper held, so the
-    // coffee is only ever a question for a brew that came from beans.
+    // A pod identifies coffee, not which physical bag Beanconqueror holds.
     const [namingBean, setNamingBean] = useState(false);
     const [handoffTarget] = HANDOFF_TARGETS;
     // The verdict goes on the row the run has just written, which is why the id
@@ -506,12 +538,33 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
         // the editor's answer, only moves what is inside the scroll view, and
         // the judgement is deliberately outside it -- pinned under the summary
         // rather than scrolled away with it.
+        //
+        // The offset takes the bottom inset back out on iOS. The stack below
+        // pads by it, and the keyboard covers the home indicator, so without
+        // this the note sat the inset's height further above the keys.
         <KeyboardAvoidingView style={{flex: 1, backgroundColor: palette.base}}
-                              behavior={Platform.OS === "ios" ? "padding" : undefined}>
+                              behavior={Platform.OS === "ios" ? "padding" : undefined}
+                              keyboardVerticalOffset={Platform.OS === "ios" ? -insets.bottom : 0}>
         {/* Hidden from the reader while the bean sheet is up. XbrwSheet is
             not a modal, so on Android `accessibilityViewIsModal` on the sheet
-            does not take the screen behind it out of the reader's path. */}
-        <YStack flex={1} backgroundColor={palette.base} padding="$4" gap="$3"
+            does not take the screen behind it out of the reader's path.
+
+            The bottom padding carries the inset. The root of the app is a
+            plain view rather than a SafeAreaView, so this screen reaches the
+            bottom of the display, and on Android 15+ that is behind the
+            navigation bar: with three-button navigation CANCEL and START
+            BREWING sat half under it. The mini bar, which clears the inset on
+            other screens, is not drawn on this one.
+
+            The top carries the status bar's inset on Android, for the same
+            reason: the modal is a full-screen page there, and the recipe title
+            and the close chevron were drawn over the clock. On iOS the modal
+            is a sheet that starts below the status bar, and the inset the
+            root provider reports would open a gap above the title. */}
+        <YStack {...STABLE_HOST} testID="brew-screen" flex={1} backgroundColor={palette.base}
+                padding="$4" paddingBottom={SCREEN_PADDING + insets.bottom}
+                paddingTop={SCREEN_PADDING + (Platform.OS === "android" ? insets.top : 0)}
+                gap="$3"
                 accessibilityElementsHidden={namingBean || ratingNoteOpen}
                 importantForAccessibility={namingBean || ratingNoteOpen
                     ? "no-hide-descendants"
@@ -526,8 +579,11 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                 </Pressable>
                 <MachineDot status={status} collapsed={false}
                             onPress={() => void connect()} />
+                {/* Two lines, so a roaster's long name still says which
+                    coffee this is. The row centres on it, and the chart below
+                    measures what is left rather than assuming a height. */}
                 <DotMatrixText testID="brew-recipe-title" fontSize={13}
-                               color={palette.dim} numberOfLines={1}
+                               color={palette.dim} numberOfLines={2}
                                style={{flex: 1}}>
                     {recipe.displayName()}
                 </DotMatrixText>
@@ -571,6 +627,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                             scrollEventThrottle={16}
                             contentContainerStyle={{flexGrow: 1}}>
                 <ViewShot ref={shotRef} options={{format: "png", quality: 1}}>
+                    <AppearanceScope choice={captureChoice ?? appearance.choice}>
                     <BrewSummary
                         beverageKind={beverageKind}
                         recipeName={recipe.displayName()}
@@ -613,6 +670,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                         onSelectStage={teaStages === undefined ? undefined
                             : (index) => setSelectedTeaStage((was) => was === index ? null : index)}
                     />
+                    </AppearanceScope>
                 </ViewShot>
                     {selectedTeaStage !== null && teaStages?.[selectedTeaStage] !== undefined && (
                         <TeaStageDetail stage={teaStages[selectedTeaStage]} accent={accent}
@@ -743,9 +801,8 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                 retry button to sit near — diagnostics matter there too. Not
                 an Action: this is an aid, not a recovery option, and must not
                 visually compete with TRY AGAIN. */}
-            {(blocked || failed) && (
-                <LinkText label="Copy diagnostic log" onPress={copyDiagnosticLog}
-                          fontSize={13} />
+            {labsUnlocked && (blocked || failed) && (
+                <DiagnosticLogButton onPress={copyDiagnosticLog} />
             )}
             {/* `error` is the transport channel. When the phase is already a
                 failure it is restating it, which is how one refusal came to be
@@ -827,7 +884,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                                           onPress={() => void shareData()} />
                         </XStack>
                     )}
-                    {phase.name === "done" && handoffEnabled
+                    {phase.name === "done"
                         && canHandOffCurrentBrew() && (
                         // Read through `canHandOff` rather than assumed from
                         // the phase. Reaching "done" today means one of the two
@@ -848,7 +905,8 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                                               );
                                               if (source !== null && !canHandOff(source.record)) return;
                                               if (source == null
-                                                  || handoffCoffee(source.record, recipe) === undefined) {
+                                                  || handoffNeedsName(source.record, recipe)) {
+                                                  setNamingSource(source);
                                                   setNamingBean(true);
                                                   return;
                                               }
@@ -864,8 +922,12 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
             )}
         </YStack>
 
-        <BeanNameSheet open={namingBean} onOpenChange={setNamingBean}
-                       suggestion={beanNameFromRecipe(recipe.name) ?? ""}
+        <BeanNameSheet open={namingBean} onOpenChange={open => {
+                           setNamingBean(open);
+                           if (!open) setNamingSource(null);
+                       }}
+                       requireName={namingSource?.record.bag !== undefined}
+                       suggestion={namingSource?.record.bag?.bagName ?? beanNameFromRecipe(recipe.name) ?? ""}
                        onConfirm={(name) => void sendHandoff(name)} />
         </KeyboardAvoidingView>
     );

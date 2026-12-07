@@ -1,10 +1,21 @@
-import {useEffect, useState} from "react";
+import {useEffect, useRef, useState} from "react";
 
 import {useMachine} from "@/hooks/useMachine";
 import {useSetting} from "@/hooks/useSetting";
 import type Machine from "@/library/machine/Machine";
 import {isActiveBrewPhase, type BrewPhase} from "@/library/machine/Machine";
-import {BluetoothPermissionError, RadioUnavailableError, SlotOperationError} from "@/library/machine/errors";
+import {
+    BluetoothPermissionError,
+    BrewOwnershipError,
+    BrewUploadError,
+    ControlOperationError,
+    type BrewRefusal,
+    isBrewRefusal,
+    RadioUnavailableError,
+    SlotOperationError,
+    WrongMachineError
+} from "@/library/machine/errors";
+import {machineLabel, type SavedMachine} from "@/library/machine/savedMachines";
 import {notify} from "@/components/XbrwToast";
 import type {BypassTempEncoding} from "@/library/machine/protocol";
 import type Recipe from "@/library/Recipe";
@@ -19,14 +30,24 @@ import type Recipe from "@/library/Recipe";
  */
 const RELINK_BLOCKS: ReadonlySet<string> = new Set(["notConnected", "noVitals"]);
 
+/**
+ * Maximum number of auto-retry attempts for transient busy states.
+ */
+const MAX_AUTO_RETRIES = 3;
+
+/**
+ * Delay between auto-retry attempts (ms).
+ */
+const AUTO_RETRY_DELAY_MS = 500;
+
 export type Brewer = {
     phase: BrewPhase;
     error: string | null;
     /** The link itself, for a recorder that needs the raw notification stream. */
     machine: Machine;
-    /** Retry re-arms ownership; a slot refusal retires only the app's unsent attempt. */
+    /** Retry re-arms ownership; a refusal retires only the app's unsent attempt. */
     brew: (recipe: Recipe, onPreflightRetry?: () => void,
-           onSlotRefusal?: (error: SlotOperationError) => void) => Promise<void>;
+           onRefusal?: (error: BrewRefusal) => void) => Promise<void>;
     /**
      * Commit a recipe that was uploaded but held back, because the user has
      * auto-start off. Only meaningful in the `readyToStart` phase.
@@ -43,7 +64,7 @@ export type Brewer = {
      */
     canOfferProMode: () => boolean;
     switchToProAndRetry: (recipe: Recipe,
-                          onSlotRefusal?: (error: SlotOperationError) => void) => Promise<void>;
+                          onRefusal?: (error: BrewRefusal) => void) => Promise<void>;
 };
 
 /**
@@ -54,11 +75,63 @@ export type Brewer = {
  * and back. This subscribes rather than owns.
  */
 export function useBrew(injected?: Machine): Brewer {
-    const {machine, connect} = useMachine(injected);
+    const {machine, connect, remembered, machines, keepMachineInUse} = useMachine(injected);
     const [bypassTempEncoding] = useSetting("bypassTempEncoding");
     const [autoStart] = useSetting("machineAutoStart");
     const [phase, setPhase] = useState<BrewPhase>(machine.phase);
     const [error, setError] = useState<string | null>(null);
+
+    // Track timeout for auto-dismissing "connection changed" errors
+    const errorTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    /**
+     * Check if an error message is a "connection changed" error that should
+     * auto-dismiss after a timeout or when the machine reconnects.
+     */
+    function isConnectionChangedError(message: string): boolean {
+        return message.startsWith("The machine connection changed");
+    }
+
+    /**
+     * Clear any pending error timeout.
+     */
+    function clearErrorTimeout(): void {
+        if (errorTimeoutRef.current !== null) {
+            clearTimeout(errorTimeoutRef.current);
+            errorTimeoutRef.current = null;
+        }
+    }
+
+    /**
+     * Set error with auto-dismiss for connection changed errors.
+     */
+    function setErrorWithAutoDismiss(message: string): void {
+        clearErrorTimeout();
+        setError(message);
+        if (isConnectionChangedError(message)) {
+            // Auto-dismiss after 8 seconds
+            errorTimeoutRef.current = setTimeout(() => {
+                setError(null);
+                errorTimeoutRef.current = null;
+            }, 8000);
+        }
+    }
+
+    // Clean up timeout on unmount
+    useEffect(() => {
+        return () => clearErrorTimeout();
+    }, []);
+
+    // Auto-clear "connection changed" error when machine reconnects and is ready
+    useEffect(() => {
+        const offLink = machine.onLink(() => {
+            if (error !== null && isConnectionChangedError(error) && machine.isConnected() && machine.info !== null) {
+                clearErrorTimeout();
+                setError(null);
+            }
+        });
+        return () => offLink();
+    }, [machine, error]);
 
     useEffect(() => machine.onPhase(setPhase), [machine]);
     useEffect(() => {
@@ -68,19 +141,62 @@ export function useBrew(injected?: Machine): Brewer {
             machine.setBypassTempEncoding(bypassTempEncoding as BypassTempEncoding);
             machine.setAutoStart(autoStart);
         } catch (error) {
-            if (!(error instanceof SlotOperationError)) throw error;
+            if (!(error instanceof SlotOperationError) && !(error instanceof ControlOperationError)) throw error;
             notify({tone: "error", message: error.message});
         }
     }, [machine, bypassTempEncoding, autoStart]);
 
-    async function attempt(recipe: Recipe): Promise<void> {
+    /**
+     * @param shown The machine in use when BREW was pressed: the one the
+     *   editor's chip and the home panel name. Captured once per press, so a
+     *   relink cannot move it.
+     * @param saved The saved machines at that moment, for names.
+     */
+    async function checkMachine(shown: string, saved: SavedMachine[]): Promise<void> {
+        // The hard guarantee. With several machines saved, the connect picks
+        // by scan, and when the machine on screen is out of range it can land
+        // on another. Nothing has been sent yet, and nothing is: the recipe
+        // goes only to the machine the user was looking at, and the machine on
+        // screen is put back as the machine in use, so the chip goes on naming
+        // it rather than the one that happened to answer.
+        const linked = machine.linkedDeviceId;
+        if (saved.length >= 2 && shown !== "" && linked !== null && linked !== shown) {
+            const name = (id: string) => {
+                const index = saved.findIndex((entry) => entry.id === id);
+                return index < 0 ? "another machine" : machineLabel(saved[index], index);
+            };
+            machine.note(`brew refused — connected to ${linked}, but the screen named ${shown}`);
+            await keepMachineInUse(shown, linked);
+            throw new WrongMachineError(
+                `Found ${name(linked)}, not ${name(shown)}, so nothing was sent. `
+                + `Check ${name(shown)} is on and nearby, or pick ${name(linked)}, then press BREW again.`
+            );
+        }
+        // With one machine saved the id is not a reliable check: the stale-id
+        // rescan brings the machine back under a new id, but it takes whatever
+        // xBloom answers first, which in a cafe is somebody else's. The serial
+        // is the check there, once both sides of it are known.
+        const known = saved.length === 1 ? saved[0].serial.trim() : "";
+        const heard = machine.info?.serial.trim() ?? "";
+        if (known !== "" && heard !== "" && heard !== known && linked !== null) {
+            machine.note(`brew refused — serial ${heard} is not the saved machine's ${known}`);
+            await keepMachineInUse(shown, linked);
+            throw new WrongMachineError(
+                `This xBloom is not your saved machine (serial ending ${known.slice(-4)}), `
+                + `so nothing was sent. Check yours is on and nearby, then press BREW again.`
+            );
+        }
+    }
+
+    async function attempt(recipe: Recipe, shown: string, saved: SavedMachine[]): Promise<void> {
         // Lazy connect: this is the first moment the user has actually
         // reached for the machine, and it is the beep they are expecting.
         if (!machine.isConnected()) await connect();
+        await checkMachine(shown, saved);
         // A refused ambient update is applied only on an explicit new brew.
         machine.setBypassTempEncoding(bypassTempEncoding as BypassTempEncoding);
         machine.setAutoStart(autoStart);
-        await machine.brew(recipe);
+        await machine.brew(recipe, () => checkMachine(shown, saved));
     }
 
     /**
@@ -103,7 +219,10 @@ export function useBrew(injected?: Machine): Brewer {
         // second attempt, and `openLink` deliberately keeps the permission
         // check outside its own retrying so nobody is asked twice.
         if (e instanceof RadioUnavailableError) return false;
-        if (e instanceof SlotOperationError) return false;
+        // Ownership and target refusals cannot be repaired by taking a new link.
+        if (isBrewRefusal(e)) return false;
+        if (e instanceof BrewUploadError) return false;
+        if (e instanceof BrewOwnershipError) return false;
         if (e instanceof BluetoothPermissionError) return false;
         const phase = machine.phase;
         // Every other failed phase is left alone, including `rejected`. The
@@ -119,29 +238,76 @@ export function useBrew(injected?: Machine): Brewer {
         return !isActiveBrewPhase(phase);
     }
 
+    /**
+     * Check if the machine is currently in a transient busy state that
+     * should be auto-retried.
+     */
+    function isTransientBusyState(): boolean {
+        return machine.isTransientBusy();
+    }
+
+    /**
+     * Wait for a brief delay.
+     */
+    function wait(ms: number): Promise<void> {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
     async function brew(recipe: Recipe, onPreflightRetry?: () => void,
-                        onSlotRefusal?: (error: SlotOperationError) => void): Promise<void> {
+                        onRefusal?: (error: BrewRefusal) => void): Promise<void> {
         setError(null);
+        // What the screen named when BREW was pressed. See `attempt`.
+        const shown = remembered;
+        const saved = machines;
+
+        // First attempt
         try {
-            await attempt(recipe);
+            await attempt(recipe, shown, saved);
             return;
         } catch (e) {
             if (!worthRelinking(e)) {
-                setError((e as Error).message);
-                if (e instanceof SlotOperationError) onSlotRefusal?.(e);
+                setErrorWithAutoDismiss((e as Error).message);
+                if (isBrewRefusal(e)) onRefusal?.(e);
                 return;
             }
         }
+
+        // Relink attempt (existing behavior for connection issues)
         try {
-            // A fresh link, not the same one asked twice. `connect` is a
-            // no-op while the transport still believes it is up, which is the
-            // state this exists to escape.
             await machine.disconnect();
             onPreflightRetry?.();
-            await attempt(recipe);
+            await attempt(recipe, shown, saved);
+            return;
         } catch (e) {
-            setError((e as Error).message);
-            if (e instanceof SlotOperationError) onSlotRefusal?.(e);
+            // Check if this is a "busy" error due to a transient state
+            const errorMessage = (e as Error).message;
+            if (errorMessage.includes("The machine is busy") && isTransientBusyState()) {
+                // Auto-retry for transient states
+                for (let retryAttempt = 1; retryAttempt <= MAX_AUTO_RETRIES; retryAttempt++) {
+                    await wait(AUTO_RETRY_DELAY_MS);
+                    try {
+                        await attempt(recipe, shown, saved);
+                        return; // Success!
+                    } catch (retryError) {
+                        const retryMessage = (retryError as Error).message;
+                        // If it's still a transient busy state, continue retrying
+                        if (retryMessage.includes("The machine is busy") && isTransientBusyState()) {
+                            if (retryAttempt === MAX_AUTO_RETRIES) {
+                                // Last attempt failed, fall through to set error
+                                break;
+                            }
+                            continue;
+                        }
+                        // Not a transient busy state anymore, don't auto-retry
+                        setErrorWithAutoDismiss(retryMessage);
+                        if (isBrewRefusal(retryError)) onRefusal?.(retryError);
+                        return;
+                    }
+                }
+            }
+            // Either not a transient busy state, or all retries exhausted
+            setErrorWithAutoDismiss(errorMessage);
+            if (isBrewRefusal(e)) onRefusal?.(e);
         }
     }
 
@@ -151,7 +317,7 @@ export function useBrew(injected?: Machine): Brewer {
         try {
             await machine.startBrew();
         } catch (e) {
-            setError((e as Error).message);
+            setErrorWithAutoDismiss((e as Error).message);
         }
     }
 
@@ -160,7 +326,7 @@ export function useBrew(injected?: Machine): Brewer {
         try {
             await machine.pauseBrew();
         } catch (e) {
-            setError((e as Error).message);
+            setErrorWithAutoDismiss((e as Error).message);
             onFailure?.();
         }
     }
@@ -170,7 +336,7 @@ export function useBrew(injected?: Machine): Brewer {
         try {
             await machine.resumeBrew();
         } catch (e) {
-            setError((e as Error).message);
+            setErrorWithAutoDismiss((e as Error).message);
         }
     }
 
@@ -178,7 +344,7 @@ export function useBrew(injected?: Machine): Brewer {
         try {
             await machine.cancelBrew();
         } catch (e) {
-            setError((e as Error).message);
+            setErrorWithAutoDismiss((e as Error).message);
         }
     }
 
@@ -190,13 +356,19 @@ export function useBrew(injected?: Machine): Brewer {
     }
 
     async function switchToProAndRetry(recipe: Recipe,
-                                      onSlotRefusal?: (error: SlotOperationError) => void): Promise<void> {
+                                      onRefusal?: (error: BrewRefusal) => void): Promise<void> {
         setError(null);
+        // The same rule as BREW: the retry goes to the machine on screen, or
+        // nowhere. It sends a recipe, so it gets the same check.
+        const shown = remembered;
+        const saved = machines;
         try {
-            await machine.switchToProAndRetry(recipe);
+            machine.setBypassTempEncoding(bypassTempEncoding as BypassTempEncoding);
+            machine.setAutoStart(autoStart);
+            await machine.switchToProAndRetry(recipe, () => checkMachine(shown, saved));
         } catch (e) {
-            setError((e as Error).message);
-            if (e instanceof SlotOperationError) onSlotRefusal?.(e);
+            setErrorWithAutoDismiss((e as Error).message);
+            if (isBrewRefusal(e)) onRefusal?.(e);
         }
     }
 

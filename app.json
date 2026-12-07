@@ -3,18 +3,18 @@
     "name": "XBRW++",
     "slug": "xbrwplusplus",
     "owner": "hessius",
-    "version": "2.1.0",
+    "version": "2.2.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": [
       "xbrecipewriter",
       "xbrw"
     ],
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "automatic",
     "backgroundColor": "#000000",
     "ios": {
       "supportsTablet": false,
-      "userInterfaceStyle": "dark",
+      "userInterfaceStyle": "automatic",
       "bundleIdentifier": "com.hessius.xbrwplusplus",
       "config": {
         "usesNonExemptEncryption": false
@@ -28,7 +28,7 @@
       }
     },
     "android": {
-      "userInterfaceStyle": "dark",
+      "userInterfaceStyle": "automatic",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#000000"
@@ -85,6 +85,14 @@
       "expo-font",
       "expo-sqlite",
       "./plugins/withOptionalRadios",
+      [
+        "expo-navigation-bar",
+        {
+          "enforceContrast": false,
+          "hidden": false,
+          "style": "light"
+        }
+      ],
       "./plugins/withUserScriptSandboxDisabled",
       "./plugins/withExplicitModulesDisabled",
       "./plugins/withInhibitPodWarnings",
@@ -119,7 +127,7 @@
       }
     },
     "runtimeVersion": {
-      "policy": "appVersion"
+      "policy": "fingerprint"
     }
   }
 }

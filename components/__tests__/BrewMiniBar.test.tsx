@@ -3,7 +3,8 @@ import {fireEvent} from "@testing-library/react-native";
 import {StyleSheet, processColor} from "react-native";
 
 import BrewMiniBar from "@/components/BrewMiniBar";
-import {palette} from "@/constants/colors";
+import {palette, resolveAppearance} from "@/constants/colors";
+import {DEFAULT_APPEARANCE} from "@/library/appearance";
 import Pour from "@/library/Pour";
 import {TEST_INSETS, renderWithProviders} from "@/test-utils/render";
 
@@ -83,6 +84,15 @@ describe("BrewMiniBar", () => {
         expect(getByText("KEPT IN YOUR BREW HISTORY")).toBeTruthy();
     });
 
+    it("does not claim the machine stopped after an unconfirmed cancellation", async () => {
+        const {getByText, queryByText} = await draw({
+            phase: {name: "failed", reason: "cancelUnconfirmed"}
+        });
+        expect(getByText("Stop not confirmed")).toBeTruthy();
+        expect(getByText("CHECK THE MACHINE")).toBeTruthy();
+        expect(queryByText(/^Stopped:/)).toBeNull();
+    });
+
     it("does not call a refusal a stopped brew, or claim it was kept", async () => {
         // A `blocked` phase is a refusal before anything was sent: no dose was
         // spent and the recorder deliberately writes no row, so the bar must
@@ -98,6 +108,15 @@ describe("BrewMiniBar", () => {
     it("names each mid-brew failure rather than calling them all lost contact", async () => {
         const beans = await draw({phase: {name: "failed", reason: "noBeans"}});
         expect(beans.getByText("Stopped: no beans")).toBeTruthy();
+    });
+
+    it("does not call an inferred grinding stop confirmed no beans", async () => {
+        const {getByText, queryByText} = await draw({
+            phase: {name: "failed", reason: "grindingStopped"}
+        });
+
+        expect(getByText("Stopped: grinding stopped")).toBeTruthy();
+        expect(queryByText("Stopped: no beans")).toBeNull();
     });
 
     it("draws a stopped brew in danger", async () => {
@@ -142,7 +161,7 @@ describe("BrewMiniBar", () => {
             );
         });
 
-        it("uses the recipe's accent while it is pouring", async () => {
+        it("uses readable presentation ink for the recipe's accent while it is pouring", async () => {
             const {getByTestId} = await draw({
                 phase: {name: "pouring", pour: 1, pours: 4},
                 accent: "#123456",
@@ -153,7 +172,9 @@ describe("BrewMiniBar", () => {
             });
 
             expect(getByTestId("trace-water").props.stroke).toEqual(
-                expect.objectContaining({payload: processColor("#123456")})
+                expect.objectContaining({
+                    payload: processColor(resolveAppearance(DEFAULT_APPEARANCE).recipe("#123456").ink)
+                })
             );
         });
     });

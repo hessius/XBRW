@@ -1,9 +1,17 @@
+import {useAppearance} from "@/hooks/useAppearance";
+import {useBagManager, type BagManager} from "@/hooks/useBagManager";
+import {BagChoice, BagManagementSheets} from "@/components/BagManagement";
+import {balanceLine, resolveBagTracker, roastDayLabel} from "@/library/coffeeBag";
+import {bagRunParam} from "@/library/bagRun";
+import {httpsUrl} from "@/library/podCoffee";
+import {freshnessLine} from "@/library/restPeak";
+import {useBagSuggestions} from "@/hooks/useBagSuggestions";
+import ReadyToBrewCard from "@/components/ReadyToBrewCard";
 import React, {useEffect, useRef, useState} from "react";
-import {BackHandler, Platform, Share} from "react-native";
+import {BackHandler, Platform, ScrollView, Share} from "react-native";
 // gesture-handler's FlatList, not React Native's: it keeps the list scroll
 // gesture and each row's swipe gesture from fighting each other on Android.
 import {FlatList} from "react-native-gesture-handler";
-import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useFocusEffect, useNavigation} from "expo-router";
 import {useShareIntentContext} from "expo-share-intent";
 import {Button, Text, XStack, YStack} from "tamagui";
@@ -15,10 +23,13 @@ import DotMatrixText from "@/components/DotMatrixText";
 import EmptyLibrary from "@/components/EmptyLibrary";
 import HomeHeader from "@/components/HomeHeader";
 import ImportSheet from "@/components/ImportSheet";
+import RoasterOfferSheet from "@/components/RoasterOfferSheet";
 import ImportTile from "@/components/ImportTile";
 import BrewMindBrowser from "@/components/BrewMindBrowser";
 import LibraryRail, {type RailFilter} from "@/components/LibraryRail";
-import MachinePanel from "@/components/MachinePanel";
+import MachinePanel, {inlineCloseBlockReason, type MachineVitals} from "@/components/MachinePanel";
+import {machineToolRoute} from "@/components/MachineTools";
+import MachinePickerSheet from "@/components/MachinePickerSheet";
 import NewRecipeSheet from "@/components/NewRecipeSheet";
 import NfcOverlay from "@/components/NfcOverlay";
 import QuickEditPanel from "@/components/QuickEditPanel";
@@ -26,19 +37,22 @@ import SortSheet from "@/components/SortSheet";
 import SwipeableRecipeRow from "@/components/SwipeableRecipeRow";
 import XbrwSheet from "@/components/XbrwSheet";
 import {notify} from "@/components/XbrwToast";
-import type {MachineVitals} from "@/components/MachinePanel";
+import type {ToolId} from "@/library/machine/controlModel";
 import {OVER} from "@/constants/brewCopy";
 import {ALREADY_IN_LIBRARY, CARD_READ_FAILED, HOLD_CARD} from "@/constants/copy";
-import {onAccent, palette, type AccentGroup} from "@/constants/colors";
+import {type AccentGroup} from "@/constants/colors";
+import {useBottomInset} from "@/hooks/useBottomInset";
 import {useCollapsibleHeader} from "@/hooks/useCollapsibleHeader";
 import {useShelfPicker} from "@/hooks/useShelfPicker";
 import {useCardWriter} from "@/hooks/useCardWriter";
 import {useBeanFilters, type BeanVocabularyStore} from "@/hooks/useBeanFilters";
-import {useMachine} from "@/hooks/useMachine";
+import {sharedMachineControls, useMachine} from "@/hooks/useMachine";
+import {useMachinePicker} from "@/hooks/useMachinePicker";
 import {openEasyModeRecipe, useSlotRecord} from "@/hooks/useEasyModeSlots";
 import {slotMarkers} from "@/library/slots/slotModel";
 import {useLibraryQuery} from "@/hooks/useLibraryQuery";
 import {useRecipeImport} from "@/hooks/useRecipeImport";
+import {useRoasterOffer} from "@/hooks/useRoasterOffer";
 import {useRecipeLibrary, type RecipeStore, type ShelfWriteOutcome}
     from "@/hooks/useRecipeLibrary";
 import {useSetting} from "@/hooks/useSetting";
@@ -57,12 +71,14 @@ import RemoveShelfSheet from "@/components/RemoveShelfSheet";
 import SelectableRecipeRow from "@/components/SelectableRecipeRow";
 import ShelfGrid from "@/components/ShelfGrid";
 import ShelfOverflowSheet from "@/components/ShelfOverflowSheet";
+import {withShelfPhotos} from "@/components/ShelfPhotoMark";
 import ShelfPickerHeader from "@/components/ShelfPickerHeader";
 import ShelfPickerBar, {PICKER_BAR_HEIGHT} from "@/components/ShelfPickerBar";
 import ShelfRoom, {type RoomRecipeActions} from "@/components/ShelfRoom";
 import RecipeOverflowSheet from "@/components/RecipeOverflowSheet";
 import {resolveOnOpen} from "@/library/duplicates";
-import {BREWMIND_SOURCE, type BrewMindLink} from "@/library/brewmindLink";
+import {type BrewMindLink} from "@/library/brewmindLink";
+import {decorationFromLink, parseImportEntry} from "@/library/importDecoration";
 import {useBrewMindCreate} from "@/hooks/useBrewMindCreate";
 import {useImportLink} from "@/hooks/useImportLink";
 
@@ -95,6 +111,7 @@ import {tagKey} from "@/library/tagKey";
 import {shareBlockReason} from "@/library/shareLink";
 import {type Settings} from "@/library/Settings";
 import {UNCLIPPED_LIST} from "@/constants/lists";
+import {STABLE_HOST} from "@/constants/views";
 
 /**
  * How long one import link stays claimed after it is acted on.
@@ -154,6 +171,8 @@ type HomeQuickEditState = {
 // is a section or a filter -- so a test that asks for the text alone cannot
 // say which one it found.
 function SectionHeading({id, label}: {id: string; label: string}) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
     return (
         <YStack paddingHorizontal="$3" paddingTop="$4" paddingBottom="$1">
             <DotMatrixText testID={`section-heading-${id}`}
@@ -174,6 +193,8 @@ function EmptyQuery({
     filters: readonly string[];
     onClear: () => void;
 }) {
+    const appearance = useAppearance();
+    const {palette, primary} = appearance;
     const term = search.trim();
     const filterCopy = filters.length > 0 ? filters.join(", ") : "";
 
@@ -201,8 +222,8 @@ function EmptyQuery({
                 )}
             </YStack>
             <Button accessibilityLabel="Clear search and filters"
-                    backgroundColor={palette.text}
-                    color={onAccent.text}
+                    backgroundColor={primary.fill}
+                    color={primary.ink}
                     borderRadius="$4"
                     onPress={onClear}>
                 CLEAR SEARCH AND FILTERS
@@ -220,6 +241,8 @@ function EmptyQuery({
  * reviewed, so the line points back at the gesture that fills it.
  */
 function EmptySelection() {
+    const appearance = useAppearance();
+    const {palette} = appearance;
     return (
         <YStack flex={1} alignItems="center" justifyContent="center"
                 gap="$2" paddingHorizontal="$6" paddingVertical="$8">
@@ -239,50 +262,63 @@ function HomeQuickEditSheet({
     onOpenChange,
     onChange,
     onBrew,
-    temperatureUnit
+    temperatureUnit,
+    bagManager
 }: {
     state: HomeQuickEditState | null;
     onOpenChange: (open: boolean) => void;
     onChange: (adjustments: QuickEditAdjustments) => void;
     onBrew: () => void;
     temperatureUnit: TemperatureUnit;
+    bagManager: BagManager;
 }) {
+    const appearance = useAppearance();
+    const {palette} = appearance;
     const recipe = state?.recipe ?? null;
     const adjustments = state?.adjustments ?? {};
     const accent = recipe ? resolveAccent(recipe) : palette.text;
+    const colour = appearance.recipe(accent);
 
     return (
         <XbrwSheet open={recipe !== null} onOpenChange={onOpenChange}
-                   title="QUICK EDIT" heightPercent={72}>
+                   title="QUICK EDIT" heightPercent={72} covered={bagManager.covered}>
             {recipe !== null && (
-                <QuickEditPanel
-                    recipe={recipe}
-                    adjustments={adjustments}
-                    accent={accent}
-                    temperatureUnit={temperatureUnit}
-                    onChange={onChange}
-                    renderBrewAction={(brewability) => (
-                        <Button
-                            testID="home-quick-edit-brew"
-                            accessibilityRole="button"
-                            accessibilityLabel="Brew with quick edits"
-                            accessibilityState={{disabled: !brewability.brewable}}
-                            disabled={!brewability.brewable}
-                            opacity={brewability.brewable ? 1 : 0.45}
-                            backgroundColor={brewability.brewable ? accent : palette.raised}
-                            color={brewability.brewable ? onAccent.text : palette.dim}
-                            borderRadius="$5"
-                            onPress={onBrew}>
-                            BREW THIS
-                        </Button>
-                    )}/>
+                <YStack flex={1} gap="$2">
+                <BagChoice manager={bagManager}/>
+                <ScrollView testID="home-quick-edit-scroll" style={{flex: 1}}
+                            keyboardShouldPersistTaps="handled">
+                    <QuickEditPanel
+                        recipe={recipe}
+                        adjustments={adjustments}
+                        accent={accent}
+                        temperatureUnit={temperatureUnit}
+                        onChange={onChange}
+                        renderBrewAction={(brewability) => (
+                            <Button
+                                testID="home-quick-edit-brew"
+                                accessibilityRole="button"
+                                accessibilityLabel="Brew with quick edits"
+                                accessibilityState={{disabled: !brewability.brewable}}
+                                disabled={!brewability.brewable}
+                                opacity={brewability.brewable ? 1 : 0.45}
+                                backgroundColor={brewability.brewable ? colour.fill : palette.raised}
+                                color={brewability.brewable ? colour.onAccent.text : palette.dim}
+                                borderRadius="$5"
+                                onPress={onBrew}>
+                                BREW THIS
+                            </Button>
+                        )}/>
+                </ScrollView>
+                </YStack>
             )}
         </XbrwSheet>
     );
 }
 
 export default function HomeScreen({db, beanStore, settings}: Props) {
-    const insets = useSafeAreaInsets();
+    const appearance = useAppearance();
+    const {palette} = appearance;
+    const bottomInset = useBottomInset();
     const router = useSteadyRouter();
     const navigation = useNavigation();
 
@@ -311,10 +347,20 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     const [onlySelected, setOnlySelected] = useState(false);
     const [showCoffeeMarker] = useSetting("showCoffeeMarker", settings);
     const [dottedProfile] = useSetting("dotMatrixProfile", settings);
+    const [showRecipeCardPhotos] = useSetting("showRecipeCardPhotos", settings);
+    const [showRecipeCardDetails] = useSetting("showRecipeCardDetails", settings);
+    const [bagExperimentEnabled] = useSetting("bagExperimentEnabled", settings);
+    const [bagTracker] = useSetting("bagTracker", settings);
+    const [readyDismissedOn, setReadyDismissedOn] = useSetting("readyToBrewDismissedOn", settings);
+    const bagSuggestions = useBagSuggestions(bagExperimentEnabled,
+        resolveBagTracker(bagTracker), library.revision);
+    const ready = bagSuggestions.entry;
+    const [showShelfPhotoPreviews] = useSetting("showShelfPhotoPreviews", settings);
     const [invertAutoShelves] = useSetting("invertAutoShelves", settings);
     const [hiddenShelves, setHiddenShelves] = useSetting("hiddenShelves", settings);
     const [rawTemperatureUnit] = useSetting("temperatureUnit", settings);
     const temperatureUnit = asTemperatureUnit(rawTemperatureUnit);
+    const [animateBrewChart] = useSetting("animateBrewChart", settings);
     // Written from the card-read sink below, never read here. The setter is the
     // whole point: a diagnostic capture has to be persisted the instant it is
     // taken, before `parseData` gets a chance to crash on a bypass card.
@@ -322,6 +368,17 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
 
     const {machine, status: machineStatus, connect: connectMachine, remembered} =
         useMachine();
+    // The same picker the editor's chip opens. Only with two or more saved:
+    // one machine has nothing to choose between.
+    const machinePicker = useMachinePicker(settings);
+    const homeMachine = machinePicker.machines.find(entry => entry.id === remembered);
+    // The legacy slots screen follows the live peer. Route via the named page
+    // instead if that peer is not the saved machine the home panel is about.
+    const easyModeMatchesHome = homeMachine !== undefined
+        && (machine.linkedDeviceId === null
+            || (machine.linkedDeviceId === homeMachine.id
+                && (homeMachine.serial.trim() === ""
+                    || machine.info?.serial.trim() === homeMachine.serial.trim())));
     const slotRecord = useSlotRecord(remembered);
     // Seeded from machine.info so a machine that is already connected when the
     // screen mounts does not show "Not in range" while the header dot says
@@ -336,6 +393,8 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
 
     const [popoverOpen, setPopoverOpen] = useState(false);
     const [popoverNow, setPopoverNow] = useState(0);
+    const [inlineTool, setInlineTool] = useState<ToolId | null>(null);
+    const [panelShakeKey, setPanelShakeKey] = useState(0);
     const [sortOpen, setSortOpen] = useState(false);
     const [beanFilterOpen, setBeanFilterOpen] = useState(false);
     const injectedBeanStore = beanStore
@@ -356,6 +415,8 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     // every tile and every row, rather than one sheet per recipe.
     const [overflowRecipe, setOverflowRecipe] = useState<Recipe | null>(null);
     const [quickEdit, setQuickEdit] = useState<HomeQuickEditState | null>(null);
+    const bagManager = useBagManager(quickEdit?.recipe ?? null, bagExperimentEnabled,
+        resolveBagTracker(bagTracker));
 
     // Advance the displayed age while the popover is open.
     //
@@ -515,6 +576,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         filterCounts: library.filterCounts,
         tagCounts:    library.tagCounts,
         authorCounts: library.authorCounts,
+        roasterCounts: library.roasterCounts,
         librarySize:  library.librarySize,
         applied:      libraryQuery.query.filters,
         myShelves:    parseHidden(myShelves)
@@ -883,15 +945,25 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     // caught nothing. `+native-intent` stops that pair from forming; this is
     // what holds if anything ever mounts a second one again.
 
+    const roasterOffer = useRoasterOffer({
+        settings,
+        canAsk: () => lastEditorPushAt === 0 && !screenCovered
+    });
+
     const importer = useRecipeImport({
         stored:       () => library.allRecipes(),
+        canOpenRecipe,
+        onOpenDeclined: () => setImportOpen(false),
+        onFeed: roasterOffer.arm,
+        onImported: roasterOffer.imported,
+        onDiscard: roasterOffer.disarm,
         onOpenRecipe: (recipe, isExisting) => {
             setImportOpen(false);
             // Ask to navigate first: a recipe that arrives while an editor is
             // already opening is dropped whole, and a dropped arrival must not
             // announce itself either.
             if (!openRecipe(recipe)) {
-                return;
+                return false;
             }
             if (isExisting) {
                 // The same words a card read already uses when it turns out the
@@ -899,6 +971,11 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                 // opening the existing recipe is the whole reveal.
                 notify({tone: "info", message: ALREADY_IN_LIBRARY});
             }
+        },
+        // The importer commits its staged changes only after this write succeeds.
+        onSaveExisting: recipe => {
+            new RecipeDatabase().updateRecipe(recipe.uuid, recipe);
+            library.refresh();
         }
     });
 
@@ -939,6 +1016,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
             // guards above and refuse a second, deliberate visit that they had
             // deliberately allowed.
             forgetLastMove();
+            roasterOffer.ask();
             // Regaining focus is the one signal that separates a redelivery of a
             // shared link from a deliberate re-share of it: a re-share only
             // happens after the user left the editor this import opened and came
@@ -984,11 +1062,11 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
             return;
         }
         handledShareUrl.current = liveShareUrl;
-        // The screen no longer knows what an xBloom link looks like. One module
-        // does, and it is the same one the field uses -- two that had to agree
-        // eventually would not.
-        const source = parseImportInput(liveShareUrl);
-        if (source) {
+        // The screen no longer knows what an xBloom or XBRW++ link looks like.
+        // One module does, and it is the same one the field uses -- two that
+        // had to agree eventually would not.
+        const entry = parseImportEntry(liveShareUrl);
+        if (entry) {
             // Reacting to an inbound share intent — an external system pushing
             // into React, which is what effects are for. The field is hidden by
             // the hook's `"shared"` path, not here; and if the lookup fails the
@@ -997,7 +1075,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
             // from.
             // eslint-disable-next-line react-hooks/set-state-in-effect
             setImportOpen(true);
-            importer.resolveNow(source, "shared");
+            importer.resolveNow(entry.source, "shared", entry.decoration);
         }
         resetShareIntent();
         // `importer` is rebuilt every render; depending on it would re-run this
@@ -1032,14 +1110,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         // in the app they came from. That is the same situation, so it gets
         // the same answer.
         setImportOpen(true);
-        importer.resolveNow(source, "shared", {
-            coffee: link.coffee,
-            recipeUrl: link.recipeUrl,
-            // Only a stated `brewmind` source earns the provenance. Anything
-            // else still imports and reads as an ordinary import, because the
-            // link is useful to anyone who can mint one.
-            source: link.source === BREWMIND_SOURCE ? "brewmind" : "import"
-        });
+        importer.resolveNow(source, "shared", decorationFromLink(link));
     }
 
     // Every link the system delivers, launch URL and later events alike.
@@ -1166,8 +1237,12 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         return answered;
     }
 
+    function canOpenRecipe(): boolean {
+        return Date.now() - lastEditorPushAt >= EDITOR_PUSH_GUARD_MS;
+    }
+
     function openRecipe(recipe: Recipe): boolean {
-        if (Date.now() - lastEditorPushAt < EDITOR_PUSH_GUARD_MS) {
+        if (!canOpenRecipe()) {
             return false;
         }
         lastEditorPushAt = Date.now();
@@ -1226,7 +1301,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         }
     }
 
-    function openBrew(recipe: Recipe, adjustments?: QuickEditAdjustments): boolean {
+    function openBrew(recipe: Recipe, adjustments?: QuickEditAdjustments, bagId?: string): boolean {
         // There is one machine, and `LiveBrewProvider.start` refuses a second
         // run while the first is still going. Without this the tap would push
         // a brew screen that quietly showed the *other* recipe brewing, which
@@ -1252,7 +1327,8 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
             };
         router.push({
             pathname: "/brew",
-            params
+            params: {...params, ...(bagExperimentEnabled && bagId !== undefined
+                ? {bagSelection: bagRunParam(bagId)} : bagManager.paramsFor(recipe))}
         });
         return true;
     }
@@ -1296,7 +1372,8 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         || namingShelf || renamingShelf !== null || shelfActions !== null
         || deletingShelf !== null || beanFilterOpen
         || removingShelf !== null || overflowRecipe !== null || quickEdit !== null
-        || ratingNoteOpen;
+        || ratingNoteOpen || machinePicker.open || roasterOffer.state.phase === "offer"
+        || bagManager.covered;
 
     // The sheet's own row, reachable without the long press that opens it. A
     // reader cannot make that gesture, so every verb the sheet offers is also an
@@ -1348,7 +1425,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                 — the Android half of what `accessibilityViewIsModal` does on
                 iOS. The sheets are rendered outside this guarded subtree, so
                 they never hide themselves. */}
-            <YStack testID="home-content" flex={1} backgroundColor={palette.base}
+            <YStack {...STABLE_HOST} testID="home-content" flex={1} backgroundColor={palette.base}
                     accessibilityElementsHidden={screenCovered}
                     importantForAccessibility={screenCovered ? "no-hide-descendants" : "auto"}>
                 {picker.active ? (
@@ -1399,13 +1476,59 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                             now={popoverNow}
                             onRefreshWater={refreshWater}
                             onConnect={connectMachine}
-                            onEasyMode={() => router.push("/easyMode")}
+                            machineId={homeMachine?.id}
+                            machineSerial={homeMachine?.serial ?? null}
+                            animationEnabled={animateBrewChart}
+                            externalShakeKey={panelShakeKey}
+                            inlineTool={inlineTool}
+                            onInlineToolChange={setInlineTool}
+                            onExpandTool={(id, tool) => {
+                                setInlineTool(null);
+                                setPopoverOpen(false);
+                                router.push(machineToolRoute(id, tool));
+                            }}
+                            onEasyMode={() => router.push(homeMachine === undefined ? "/settings"
+                                : easyModeMatchesHome ? "/easyMode"
+                                    : {pathname: "/machineHome", params: {machineId: homeMachine.id}})}
+                            machineLabel={machinePicker.available ? machinePicker.label : undefined}
+                            machineModel={machinePicker.model}
+                            machineColour={machinePicker.colour.ink}
+                            onChooseMachine={machinePicker.show}
                         />
                     )}
+                    // Only with two or more saved. One machine draws the
+                    // green it always has, and a hold does what a tap does.
+                    machine={machinePicker.available
+                        ? {name: machinePicker.label, colour: machinePicker.colour}
+                        : undefined}
                     onMachinePress={() => {
+                        if (popoverOpen && inlineTool !== null) {
+                            const controls = sharedMachineControls();
+                            const snap = controls.getSnapshot();
+                            const expectedSerial = homeMachine?.serial.trim() || null;
+                            const sameMachine = snap.identity === null || homeMachine === undefined
+                                || (snap.identity.deviceId === homeMachine.id
+                                    && (expectedSerial === null || snap.identity.serial === expectedSerial));
+                            const reason = sameMachine
+                                ? inlineCloseBlockReason(snap, inlineTool, homeMachine?.id, homeMachine?.serial, machineStatus !== "connected")
+                                : null;
+                            if (reason !== null) {
+                                setPanelShakeKey((count) => count + 1);
+                                notify({tone: "info", message: reason});
+                                return;
+                            }
+                            if (sameMachine && snap.identity !== null && snap.phase === "ready") {
+                                void controls.closeInBackground().catch(() => {});
+                            }
+                            setInlineTool(null);
+                        }
                         setPopoverNow(Date.now());
                         setPopoverOpen((open) => !open);
                     }}
+                    // Straight to the picker, past the panel: the switch is
+                    // the one thing the hold is for. The picker's own guard
+                    // locks its rows during a brew, so this needs none.
+                    onMachineLongPress={machinePicker.available ? machinePicker.show : undefined}
                     onMachineConnect={connectMachine}
                     onScan={readCard}
                     onImport={() => setImportOpen(true)}
@@ -1421,7 +1544,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                         <ImportTile
                             onOpen={() => setImportOpen(true)}
                             onPasted={(text) => {
-                                const source = parseImportInput(text);
+                                const entry = parseImportEntry(text);
                                 setImportOpen(true);
                                 // The tile's paste shortcut: atomic, but the hook
                                 // degrades it to the found panel with the field
@@ -1431,7 +1554,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                                 // not parse opens the sheet with a plain field
                                 // (the hook's default), indistinguishable from a
                                 // plain tap.
-                                if (source) importer.resolveNow(source, "shortcut");
+                                if (entry) importer.resolveNow(entry.source, "shortcut", entry.decoration);
                             }}/>
                         <CtaTile icon="plus" label="NEW"
                                  accessibilityLabel="Create a recipe"
@@ -1475,6 +1598,40 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                         }/>
                 )}
 
+                {bagSuggestions.reading.status === "error" && (
+                    <Text accessibilityRole="alert" color={palette.warn} paddingHorizontal="$4">
+                        {bagSuggestions.reading.message}
+                    </Text>
+                )}
+                {!picker.active && !inShelfRoom && !editing && ready !== null
+                    && bagSuggestions.today !== null && readyDismissedOn !== bagSuggestions.today && (
+                    <ReadyToBrewCard item={ready} name={ready.recipe.displayName()}
+                        accent={resolveAccent(ready.recipe)}
+                        imageUri={showRecipeCardPhotos ? ready.recipe.imageURL : undefined}
+                        freshnessLine={bagSuggestions.problem
+                            ?? (ready.freshness ? freshnessLine(ready.freshness) : undefined)}
+                        bagLine={[ready.bag.name,
+                            ready.bag.roastedOn
+                                ? `Roasted ${roastDayLabel(ready.bag.roastedOn, bagSuggestions.today)}`
+                                : "Roast date not set",
+                            balanceLine(ready.balance)].join(", ")}
+                        emphasised={ready.balance.kind === "estimate"
+                            && ready.balance.remainingGrams >= ready.recipe.dosage}
+                        onOpen={entry => openRecipe(entry.recipe)}
+                        onBrew={remembered !== ""
+                            ? entry => openBrew(entry.recipe, undefined, entry.bag.id) : undefined}
+                        low={ready.balance.kind === "estimate" && ready.balance.low
+                            ? {line: `${ready.bag.name} is running low`,
+                                reorderUrl: httpsUrl(ready.recipe.coffee?.url)
+                                    ?? httpsUrl(ready.recipe.recipeUrl) ?? undefined} : undefined}
+                        onReorder={bagManager.reorder}
+                        moreLine={bagSuggestions.count > 1 ? `+${bagSuggestions.count - 1} more bags` : undefined}
+                        onMore={bagSuggestions.next}
+                        onDismiss={() => {
+                            if (bagSuggestions.today !== null) setReadyDismissedOn(bagSuggestions.today);
+                        }}/>
+                )}
+
                 {wholeLibraryEmpty ? (
                     <EmptyLibrary/>
                 ) : inShelfRoom && !picker.active ? (
@@ -1492,10 +1649,12 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                         onScroll={onScroll}
                         actionsFor={roomActionsFor}
                         evidence={library.evidence}
+                        bagBadges={bagSuggestions.badges}
                         showCoffeeMarker={showCoffeeMarker}
                         dottedProfile={dottedProfile}
+                        showPicture={showRecipeCardPhotos}
                         editing={editing}
-                        paddingBottom={insets.bottom + 8}/>
+                        paddingBottom={bottomInset + 8}/>
                 ) : libraryQuery.view === "shelves" && !picker.active ? (
                     // The grid steps aside while picking without changing the
                     // remembered view, so cancelling puts the user back where
@@ -1506,7 +1665,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                     // that showed NO MATCHES instead of the shelves would hide
                     // the control the user came to it for.
                     <ShelfGrid shelves={shelves}
-                               marks={library.shelfMarks}
+                               marks={withShelfPhotos(library.shelfMarks, showShelfPhotoPreviews)}
                                invertAuto={invertAutoShelves}
                                hidden={parseHidden(hiddenShelves)}
                                onOpen={libraryQuery.openShelf}
@@ -1516,7 +1675,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                                onHideShelf={(id) =>
                                    setHiddenShelves(toggleHidden(hiddenShelves, id))}
                                onScroll={onScroll}
-                               paddingBottom={insets.bottom + 8}/>
+                               paddingBottom={bottomInset + 8}/>
                 ) : listEmpty ? (
                     nothingTicked ? (
                         <EmptySelection/>
@@ -1549,7 +1708,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                         // last card scrolls clear of the home indicator, rather
                         // than the whole screen stopping short of it.
                         contentContainerStyle={{
-                            paddingBottom: insets.bottom + 8
+                            paddingBottom: bottomInset + 8
                                 + (picker.active ? PICKER_BAR_HEIGHT : 0)
                         }}
                         renderItem={({item}: {item: RecipeListItem}) => item.kind === "heading" ? (
@@ -1561,14 +1720,19 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                                 selected={picker.selected.has(item.recipe.uuid)}
                                 onToggle={() => picker.toggle(item.recipe.uuid)}
                                 showCoffeeMarker={showCoffeeMarker}
-                                dottedProfile={dottedProfile}/>
+                                dottedProfile={dottedProfile}
+                                showPicture={showRecipeCardPhotos}
+                                showCoffeeDetails={showRecipeCardDetails}/>
                         ) : (
                             <SwipeableRecipeRow
                                 recipe={item.recipe}
                                 editing={editing}
                                 showCoffeeMarker={showCoffeeMarker}
                                 dottedProfile={dottedProfile}
+                                showPicture={showRecipeCardPhotos}
+                                showCoffeeDetails={showRecipeCardDetails}
                                 evidence={library.evidence[item.recipe.uuid]}
+                                bagBadge={bagSuggestions.badges[item.recipe.uuid]}
                                 slotMarker={slotMarkers(slotRecord, item.recipe)}
                                 onEasyMode={remembered !== ""
                                     ? () => openEasyModeRecipe(item.recipe, remembered) : undefined}
@@ -1618,7 +1782,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
             {picker.active && !screenCovered && (
                 <ShelfPickerBar count={picker.count}
                                 editing={picker.mode.kind === "editing"}
-                                paddingBottom={insets.bottom}
+                                paddingBottom={bottomInset}
                                 onCancel={stopPicking}
                                 onDone={finishPicking}/>
             )}
@@ -1783,6 +1947,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                 }}/>
 
             <HomeQuickEditSheet
+                bagManager={bagManager}
                 state={quickEdit}
                 onOpenChange={(next) => {
                     if (!next) setQuickEdit(null);
@@ -1790,6 +1955,18 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                 onChange={onQuickEditChange}
                 onBrew={brewQuickEdit}
                 temperatureUnit={temperatureUnit}/>
+
+            <BagManagementSheets manager={bagManager} recipe={quickEdit?.recipe ?? null}/>
+
+            <MachinePickerSheet open={machinePicker.open}
+                                onOpenChange={machinePicker.setOpen}
+                                machines={machinePicker.machines}
+                                activeId={machinePicker.activeId}
+                                connected={machinePicker.connected}
+                                survey={machinePicker.survey}
+                                onRescan={machinePicker.rescan}
+                                blocker={machinePicker.blocker}
+                                onChoose={machinePicker.choose}/>
 
             <ImportSheet
                 open={importOpen}
@@ -1801,6 +1978,9 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                         library.refresh();
                     }
                 }}/>
+
+            <RoasterOfferSheet state={roasterOffer.state}
+                              onAccept={roasterOffer.accept} onDecline={roasterOffer.decline}/>
 
             <NewRecipeSheet open={newOpen} onOpenChange={setNewOpen}
                             onChoose={createRecipe}

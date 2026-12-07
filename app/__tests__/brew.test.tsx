@@ -1,9 +1,10 @@
 import React from "react";
-import {Dimensions, StyleSheet, type StyleProp, type ViewStyle} from "react-native";
+import {Dimensions, Linking, Platform, processColor, StyleSheet, type StyleProp, type ViewStyle} from "react-native";
 import {act, fireEvent, screen, waitFor, within} from "@testing-library/react-native";
 import * as Clipboard from "expo-clipboard";
 import * as Sharing from "expo-sharing";
-import {Linking} from "react-native";
+import * as viewShotModule from "react-native-view-shot";
+import {SafeAreaProvider} from "react-native-safe-area-context";
 
 import Brew from "@/app/brew";
 import {SCREEN_PADDING} from "@/constants/layout";
@@ -11,7 +12,9 @@ import {
     LONGEST_ACTIVE_HEADLINE, OVERFLOW_FOREGROUND_CAUTION, OVERFLOW_MANUAL_OVERRIDE,
     PAUSED_NOTE, RATING_CAN_WAIT
 } from "@/constants/brewCopy";
-import {renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
+import {Providers, renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
+import {resolveAppearance} from "@/constants/colors";
+import {resolveAccent} from "@/library/accent";
 import type {BrewPhase} from "@/library/machine/Machine";
 import type {OverflowSnapshot} from "@/library/brew/OverflowController";
 import type {StoredBrew} from "@/library/BrewDatabase";
@@ -21,6 +24,7 @@ import type {BypassView} from "@/library/brew/bypassState";
 import Recipe, {CUP_TYPE} from "@/library/Recipe";
 import type {QuickEditRecordAdjustments} from "@/library/quickEdit";
 import {HANDOFF_TARGETS} from "@/library/brew/handoff/targets";
+import type {BagRunRequest} from "@/library/bagRun";
 
 const mockUseKeepAwake = jest.fn();
 const mockNotify = jest.fn();
@@ -89,6 +93,7 @@ const mockStart = jest.fn();
 const mockStartInPro = jest.fn();
 let mockView: string | undefined = undefined;
 let mockQuickEditAdjustments: string | undefined = undefined;
+let mockBagSelection: string | undefined = undefined;
 let mockSavedRecipe: Recipe | null = null;
 
 function namedPhase(name: BrewPhase["name"]): BrewPhase {
@@ -195,10 +200,13 @@ jest.mock("@/hooks/useMachine", () => ({
     })
 }));
 
+let mockLabsUnlocked = false;
+
 jest.mock("@/hooks/useSetting", () => {
     const useSetting = (key: string) => {
         if (key === "firstBrewDone") return [mockFirstBrewDone, jest.fn()];
         if (key === "beanconquerorHandoff") return [mockHandoffEnabled, jest.fn()];
+        if (key === "labsUnlocked") return [mockLabsUnlocked, jest.fn()];
         return [undefined, jest.fn()];
     };
     return {__esModule: true, default: useSetting, useSetting};
@@ -219,7 +227,8 @@ jest.mock("expo-router", () => ({
     useLocalSearchParams: () => ({
         view: mockView,
         recipeJSON: mockRecipeJSON,
-        quickEditAdjustments: mockQuickEditAdjustments
+        quickEditAdjustments: mockQuickEditAdjustments,
+        bagSelection: mockBagSelection
     }),
     useNavigation: () => ({setOptions: jest.fn()})
 }));
@@ -228,6 +237,7 @@ beforeEach(() => {
     mockUseKeepAwake.mockClear();
     mockView = undefined;
     mockQuickEditAdjustments = undefined;
+    mockBagSelection = undefined;
     mockSavedRecipe = null;
     mockRecipeJSON = JSON.stringify({
         name: "Ethiopia Guji",
@@ -286,6 +296,112 @@ async function drawDone() {
 }
 
 describe("brew route", () => {
+    it.each<[string, BagRunRequest]>([
+        ["null", {kind: "explicit", bagId: null}],
+        ['"bag-a"', {kind: "explicit", bagId: "bag-a"}],
+        ["{}", {kind: "invalid", reason: "Invalid bag selection."}]
+    ])("passes the transient bag request %s to the accepted owner", async (raw, expected) => {
+        mockBagSelection = raw;
+        await renderWithProviders(<Brew/>);
+        expect(mockStart).toHaveBeenCalledWith(expect.any(Recipe), undefined, expected);
+    });
+
+    it("does not attribute or start a viewed brew even with a bag route parameter", async () => {
+        mockView = "1";
+        mockBagSelection = '"bag-a"';
+        await renderWithProviders(<Brew/>);
+        expect(mockStart).not.toHaveBeenCalled();
+        expect(mockStartInPro).not.toHaveBeenCalled();
+    });
+
+    it.each(["completion", "failure"])("freezes only the actual live image subtree until %s, then captures the new appearance", async (ending) => {
+        const light = {theme: "light", recipeColours: "themed"} as const;
+        const blue = {theme: "blue", recipeColours: "original"} as const;
+        const {mockCapture} = viewShotModule as unknown as {mockCapture: jest.Mock};
+        const originalCapture = mockCapture.getMockImplementation();
+        mockCapture.mockClear();
+        let release!: (uri: string) => void;
+        let reject!: (error: Error) => void;
+        mockCapture.mockImplementation(() => new Promise<string>((resolve, fail) => {
+            release = resolve;
+            reject = fail;
+        }));
+        mockPhase = {name: "done"};
+        mockActiveIndex = 1;
+        mockSamples = [{at: 0, water: 0, cup: 0, pour: 1}, {at: 10_000, water: 40, cup: 30, pour: 1}];
+        const historyStore = {all: () => [record], samples: () => mockSamples};
+        const draw = (choice: typeof light | typeof blue) => (
+            <Providers appearance={choice}><Brew historyStore={historyStore}/></Providers>
+        );
+        const capturedColours = () => within(screen.getByTestId("viewshot"))
+            .getAllByTestId(/./)
+            .map(node => ({style: node.props.style, fill: node.props.fill, stroke: node.props.stroke}));
+        try {
+            const tree = await renderWithProviders(draw(light));
+            const shot = screen.getByTestId("viewshot");
+            const summary = screen.getByTestId("brew-capture");
+            const initial = capturedColours();
+            await fireEvent.press(screen.getByLabelText("Save as image"));
+            await waitFor(() => expect(mockCapture).toHaveBeenCalled());
+            await tree.rerender(
+                <Providers appearance={{theme: "magenta", recipeColours: "themed"}}>
+                    <Brew historyStore={historyStore}/>
+                </Providers>
+            );
+            expect(capturedColours()).toEqual(initial);
+            await tree.rerender(draw(blue));
+            expect(screen.getByTestId("brew-screen")).toHaveStyle({
+                backgroundColor: resolveAppearance(blue).palette.base
+            });
+            expect(screen.getByTestId("viewshot")).toBe(shot);
+            expect(screen.getByTestId("brew-capture")).toBe(summary);
+            expect(capturedColours()).toEqual(initial);
+            expect(screen.getByTestId("brew-capture")).toHaveStyle({
+                backgroundColor: resolveAppearance(light).palette.base
+            });
+            await act(() => {
+                if (ending === "failure") reject(new Error("capture failed"));
+                else release("file:///first.png");
+            });
+            await waitFor(() => expect(screen.getByTestId("brew-capture")).toHaveStyle({
+                backgroundColor: resolveAppearance(blue).palette.base
+            }));
+            const current = capturedColours();
+            expect(screen.getByTestId("brew-capture")).toBe(summary);
+            expect(current).not.toEqual(initial);
+            await fireEvent.press(screen.getByLabelText("Save as image"));
+            await waitFor(() => expect(mockCapture).toHaveBeenCalledTimes(2));
+            expect(capturedColours()).toEqual(current);
+            await act(() => release("file:///second.png"));
+            await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledWith(
+                "file:///second.png", expect.objectContaining({mimeType: "image/png"})
+            ));
+            expect(mockStart).toHaveBeenCalledTimes(1);
+            expect(record.accent).toBe("#C86A3B");
+            if (ending === "failure") expect(mockNotify).toHaveBeenCalledWith({
+                tone: "error", message: "Could not create this image. Please try again."
+            });
+        } finally {
+            mockCapture.mockReset().mockImplementation(originalCapture!);
+        }
+    });
+
+    it("warms the live plan toward the displayed identity rather than the stored colour", async () => {
+        const choice = {theme: "light", recipeColours: "themed"} as const;
+        const appearance = resolveAppearance(choice);
+        const ink = appearance.recipe(resolveAccent(mockRecipe)).ink;
+        mockPhase = namedPhase("grinding");
+        const tree = await renderWithProviders(
+            <Providers appearance={choice}><Brew/></Providers>
+        );
+        // No water samples yet: fit the whole plan breath on the bare chart,
+        // including its trough, rather than a water wash which is not drawn.
+        const expected = appearance.chartInk(ink, [appearance.palette.base], 3.05, 0.45);
+        expect(tree.getByTestId("trace-plan").props.stroke).toEqual(
+            expect.objectContaining({payload: processColor(expected)})
+        );
+    });
+
     it.each([false, true])("shows the finished grind with mini-player reopening %s", async (reopened) => {
         mockView = reopened ? "1" : undefined;
         if (reopened) mockRecipeJSON = undefined;
@@ -502,6 +618,42 @@ describe("brew route", () => {
         expect(getByLabelText("Cancel")).toBeTruthy();
     });
 
+    it("keeps CANCEL clear of a three-button navigation bar", async () => {
+        // Android 15+ draws the app under the navigation bar, and this screen
+        // reaches the bottom of the display, so the actions only clear the
+        // bar if the screen pads by the inset. 48 is the three-button bar,
+        // taller than the 34 the shared providers model an iPhone with.
+        const threeButton = {
+            frame:  {x: 0, y: 0, width: 412, height: 915},
+            insets: {top: 32, left: 0, right: 0, bottom: 48}
+        };
+        await renderWithProviders(
+            <SafeAreaProvider initialMetrics={threeButton}><Brew /></SafeAreaProvider>
+        );
+        // Presence only: a test renderer has no navigation bar to hide
+        // behind. The padding is what keeps CANCEL above it on a phone.
+        expect(screen.getByLabelText("Cancel")).toBeOnTheScreen();
+        const style = StyleSheet.flatten(screen.getByTestId("brew-screen").props.style);
+
+        expect(style.paddingBottom).toBe(SCREEN_PADDING + 48);
+    });
+
+    it("keeps the title and the close chevron clear of the Android status bar", async () => {
+        // Owner screenshot, 2026-10-19: on Android the dot-matrix title and
+        // the chevron were drawn over the clock. Android's modal is a full
+        // page; iOS presents a sheet below the status bar, so it adds nothing.
+        const withStatusBar = {
+            frame:  {x: 0, y: 0, width: 412, height: 915},
+            insets: {top: 32, left: 0, right: 0, bottom: 48}
+        };
+        await renderWithProviders(
+            <SafeAreaProvider initialMetrics={withStatusBar}><Brew /></SafeAreaProvider>
+        );
+        const style = StyleSheet.flatten(screen.getByTestId("brew-screen").props.style);
+
+        expect(style.paddingTop).toBe(SCREEN_PADDING + (Platform.OS === "android" ? 32 : 0));
+    });
+
     it("shows the refusal in amber, with the recipe's own volume", async () => {
         mockPhase = {name: "failed", reason: "blocked", detail: "The tank is low."} as BrewPhase;
         const {getByText} = await renderWithProviders(<Brew />);
@@ -520,7 +672,8 @@ describe("brew route", () => {
         ["malformed JSON", "{"],
         ["a non-object payload", "1"],
         ["an array", "[1]"],
-        ["a non-integer value", JSON.stringify({dose: 20, ratio: 18.5})],
+        ["a non-integer dose", JSON.stringify({dose: 20.5, ratio: 18})],
+        ["a ratio that is not a half point", JSON.stringify({dose: 20, ratio: 18.25})],
         ["an unknown key", JSON.stringify({dose: 20, futureKnob: 1})],
     ])("starts the adjusted recipe without record metadata for %s", async (_name, payload) => {
         const saved = new Recipe();
@@ -568,6 +721,25 @@ describe("brew route", () => {
         expect(started.name).toBe("Quick Ethiopia");
         expect(started.dosage).toBe(20);
         expect(recordAdjustments).toBeUndefined();
+    });
+
+    it("records a quick edit that lands on a half-point ratio, or leaves one", async () => {
+        const saved = new Recipe();
+        saved.uuid = "saved-half";
+        saved.dosage = 18;
+        saved.ratio = 14.5;
+        saved.grindSize = 62;
+        saved.autoFixPourVolumes();
+        const adjusted = new Recipe(undefined, JSON.stringify(saved));
+        adjusted.ratio = 15.5;
+        adjusted.autoFixPourVolumes();
+        mockRecipeJSON = JSON.stringify(adjusted);
+        mockQuickEditAdjustments = JSON.stringify({ratio: 15.5});
+        mockSavedRecipe = saved;
+
+        await renderWithProviders(<Brew />);
+
+        expect(mockStart.mock.calls[0][1]).toEqual({adjustedFromRatio: 14.5});
     });
 
     it("starts a valid quick edit with record metadata from the saved recipe", async () => {
@@ -649,6 +821,17 @@ describe("brew route", () => {
         expect(mockStart).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ["noBeans", "No beans detected. Fill the hopper and tap TRY AGAIN."],
+        ["grindingStopped", "The machine stopped during grinding. Check there are beans in the hopper, then tap TRY AGAIN."]
+    ] as const)("distinguishes %s without changing its retry action", async (reason, message) => {
+        mockPhase = {name: "failed", reason};
+        const {getByText, getByLabelText} = await renderWithProviders(<Brew />);
+
+        expect(getByText(message)).toBeTruthy();
+        expect(getByLabelText("Try again")).toBeTruthy();
+    });
+
     it("names a busy machine instead of blaming the water tank", async () => {
         mockPhase = {
             name: "failed", reason: "blocked", block: "busy",
@@ -703,11 +886,20 @@ describe("brew route", () => {
         // press costs.
         mockPhase = {name: "failed", reason: "noWater"} as BrewPhase;
         const {queryByLabelText, getByText} = await renderWithProviders(<Brew />);
-        expect(getByText("The machine ran out of water.")).toBeTruthy();
+        expect(getByText("No water detected. Fill the tank before brewing again.")).toBeTruthy();
+        expect(queryByLabelText("Try again")).toBeNull();
+    });
+
+    it("reports an unconfirmed cancellation without offering another brew", async () => {
+        mockPhase = {name: "failed", reason: "cancelUnconfirmed"};
+        const {queryByLabelText, getByText} = await renderWithProviders(<Brew />);
+        expect(getByText("Couldn't confirm that the brew stopped. Check the machine before brewing again."))
+            .toBeTruthy();
         expect(queryByLabelText("Try again")).toBeNull();
     });
 
     it("offers the diagnostic log on a blocked failure", async () => {
+        mockLabsUnlocked = true;
         mockPhase = {name: "failed", reason: "blocked", detail: "The tank is low."} as BrewPhase;
         const {getByLabelText} = await renderWithProviders(<Brew />);
         expect(getByLabelText("Copy diagnostic log")).toBeTruthy();
@@ -717,12 +909,14 @@ describe("brew route", () => {
         // The dose is spent and there is no TRY AGAIN button here, but a
         // report of a brew that stopped mid-pour is exactly the case where
         // diagnostics matter most.
+        mockLabsUnlocked = true;
         mockPhase = {name: "failed", reason: "noWater"} as BrewPhase;
         const {getByLabelText} = await renderWithProviders(<Brew />);
         expect(getByLabelText("Copy diagnostic log")).toBeTruthy();
     });
 
     it("does not offer the diagnostic log while a brew is running", async () => {
+        mockLabsUnlocked = true;
         mockPhase = {name: "pouring", pour: 1, pours: 1} as BrewPhase;
         const {queryByLabelText} = await renderWithProviders(<Brew />);
         expect(queryByLabelText("Copy diagnostic log")).toBeNull();
@@ -1248,6 +1442,12 @@ describe("the brew screen says true things", () => {
         expect(style.fontFamily).toBe("Doto-Bold");
         expect(style.fontSize).toBe(13);
     });
+
+    it("gives a long recipe title a second line before it cuts it off", async () => {
+        const {getByTestId} = await renderWithProviders(<Brew />);
+
+        expect(getByTestId("brew-recipe-title").props.numberOfLines).toBe(2);
+    });
 });
 
 async function renderBrew(overrides: {
@@ -1645,23 +1845,12 @@ describe("Beanconqueror handoff on the finished brew", () => {
         expect(history.markSent).not.toHaveBeenCalled();
     });
 
-    it("offers the handoff when the gate is on", async () => {
+    it("offers the handoff on a default install without needing a gate", async () => {
         const {getByLabelText} = await renderWithProviders(
             <Brew historyStore={store()} />
         );
 
         expect(getByLabelText(handoffTarget.buttonLabel)).toBeTruthy();
-    });
-
-    it("keeps the handoff out of a default install", async () => {
-        mockHandoffEnabled = false;
-
-        const {queryByLabelText, getByLabelText} = await renderWithProviders(
-            <Brew historyStore={store()} />
-        );
-
-        expect(getByLabelText("Export the data")).toBeTruthy();
-        expect(queryByLabelText(handoffTarget.buttonLabel)).toBeNull();
     });
 
     it("asks what the coffee was before handing over a brew from beans", async () => {

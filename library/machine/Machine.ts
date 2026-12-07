@@ -1,7 +1,7 @@
 import {
-    BREW_INFO_ROUNDS, ECHO_FRAMES, FRAME_GAP_MS, FRAME_HISTORY_LIMIT, HANDSHAKE_FRESH_MS,
-    HANDSHAKE_WINDOW_MS, INFO_ATTEMPTS, INFO_WAIT_MS, PAUSE_ACK_MS, RECIPE_ACK_MS, SETTLE_CAP_MS,
-    SETTLE_CEILING_MS, STATE_FRESH_MS
+    ECHO_FRAMES, FRAME_GAP_MS, FRAME_HISTORY_LIMIT, HANDSHAKE_FRESH_MS,
+    HANDSHAKE_WINDOW_MS, INFO_FRESH_MS, INFO_WAIT_MS, PAUSE_ACK_MS, RECIPE_ACK_MS, SETTLE_CAP_MS,
+    SETTLE_CEILING_MS, STATE_FRESH_MS, STATE_REPLY_MS
 } from "@/constants/machine";
 import {brewProblems} from "@/library/cardLimits";
 import {clampBypassTemp} from "@/library/bypassLimits";
@@ -10,7 +10,12 @@ import type {SlotDatabase} from "@/library/slots/SlotDatabase";
 import type {SlotAcquireOptions, SlotIdentity} from "@/library/slots/slotWriter";
 import {sameBytes} from "@/library/slots/slotModel";
 
-import {RadioUnavailableError, SlotOperationError} from "./errors";
+import {BrewOwnershipError, BrewUploadError, ControlOperationError, RadioUnavailableError, SlotOperationError} from "./errors";
+import {
+    LOW_WATER_POUR_MESSAGE, MACHINE_WARNING_CONTROL_MESSAGE, NO_BEANS_CONTROL_MESSAGE, NO_WATER_CONTROL_MESSAGE,
+    type ControlIdentity, type ToolId
+} from "./controlModel";
+import type {ControlRecoverySnapshot, ControlRecoveryStore, ControlTerminalProof} from "./controlRecovery";
 
 import {frameLogText, historyLine} from "./frameLog";
 import {
@@ -35,7 +40,7 @@ import {
     type MachineInfo,
     type Notification,
 } from "./protocol";
-import type {ConnectionScope, FoundMachine, MachineTransport} from "./Transport";
+import type {ConnectionScope, FoundMachine, MachineTransport, ScanDecider} from "./Transport";
 
 export type SlotSession = {
     restartFromBeginning: boolean;
@@ -45,6 +50,23 @@ export type SlotSession = {
     invalidate: (error: Error) => void;
     onInvalidated: (listener: (error: Error) => void) => () => void;
     release: (safe: boolean) => void;
+};
+
+export type ControlPurpose = ToolId | "setting" | "recovery" | "exit";
+export type ControlSession = {
+    check: () => void;
+    /** Only a future qualified adapter may supply frames; no encoders are provided here. */
+    send: (frame: Uint8Array, beforeDispatch?: () => void, checkCurrent?: () => void) => Promise<void>;
+    /** Moving recovery may stop; a nonmoving inspection-only handoff may not. */
+    sendStop: (frame: Uint8Array, beforeDispatch?: () => void, checkCurrent?: () => void) => Promise<void>;
+    refreshInfo: (beforeDispatch?: () => void, checkCurrent?: () => void) => Promise<boolean>;
+    assertPourPreflight: (qualifiedActualSource: "tank" | "tap" | null) => void;
+    reserve: () => void;
+    clearRecovery: (proof: ControlTerminalProof) => void;
+    /** Atomic pinned handoff: moving recovery or nonmoving info-only inspection, never mutation. */
+    reacquireForRecovery: () => ControlSession;
+    onInvalidated: (listener: (error: Error) => void) => () => void;
+    release: () => void;
 };
 
 /**
@@ -80,7 +102,8 @@ export type FrameLogEntry = {
 
 /** Why a brew ended badly. Each has its own copy on the brew route. */
 export type BrewFailure =
-    | "noWater" | "noBeans" | "gearPosition" | "doseMismatch" | "idling" | "rejected"
+    | "noWater" | "noBeans" | "grindingStopped" | "gearPosition" | "doseMismatch" | "idling" | "rejected"
+    | "cancelUnconfirmed"
     /**
      * The machine went back to its loaded screen with the brew unfinished.
      *
@@ -261,9 +284,16 @@ const LINK_HISTORY_LIMIT = 200;
  */
 export default class Machine {
     public info: MachineInfo | null = null;
+    /** When `info` arrived, by wall clock. 0 while there is none. */
+    public infoAt = 0;
     public state: number | null = null;
     /** When `state` was last heard, as a wall clock. 0 means never. */
     private stateAt = 0;
+    private controlStateProbe: Promise<void> | null = null;
+    private controlStateAbort: (() => void) | null = null;
+    private static readonly TOOL_IDLE_OR_BOOT_STATES: ReadonlySet<number> = new Set([
+        0x02, 0x04, 0x05, MACHINE_STATE.LOADING
+    ]);
 
     /**
      * What the link has been doing, oldest first.
@@ -295,6 +325,602 @@ export default class Machine {
     private backgrounded = false;
     private connectedId: string | null = null;
     private unsettledCommand = false;
+    private lastControlTxAt = 0;
+    private controlStateSeen = false;
+    private recentControlPurpose: ControlPurpose | null = null;
+    private faultClearedByWaterEvent = false;
+    private controlStore: ControlRecoveryStore | undefined;
+    private controlSession: {token: symbol; invalidate: (error: Error) => void} | null = null;
+
+    installControlRecovery(store: ControlRecoveryStore): () => void {
+        if (this.controlStore !== undefined) {
+            if (this.controlStore !== store) throw new ControlOperationError("The shared control recovery store is already installed.");
+            return () => {};
+        }
+        this.controlStore = store;
+        const unsubscribe = store.subscribe(() => this.announceLink());
+        this.announceLink();
+        return () => {
+            this.controlSession?.invalidate(new ControlOperationError("The shared control owner was reset."));
+            unsubscribe();
+        };
+    }
+
+    /** A global exclusion, including when its device is disconnected or no longer selected. */
+    get controlBlocker(): ControlOperationError | null {
+        return this.controlStore?.blocker ?? (this.controlSession === null ? null
+            : new ControlOperationError("A machine control session owns the connection."));
+    }
+
+    get controlRecovery(): ControlRecoverySnapshot | null {
+        return this.controlStore?.snapshot ?? null;
+    }
+
+    /** Invalid storage throws rather than being mistaken for no reservation. */
+    get controlRecoveryTarget(): string | null {
+        const snapshot = this.controlStore?.snapshot;
+        if (snapshot?.marker == null && snapshot?.error != null) throw snapshot.error;
+        return snapshot?.marker?.deviceId ?? null;
+    }
+
+    private controlProbeBlocked(generation: number, ignoreOp?: {generation: number}): boolean {
+        if (generation !== this.generation || !this.isConnected() || this.backgrounded
+            || this.controlSession !== null || this.slotSession !== null
+            || this.controlStore?.blocker != null
+            || (this.connectedId !== null && this.slotStore?.read(this.connectedId).journal != null)
+            || this.unsettledCommand || isActiveBrewPhase(this.phase)
+            || this.phase.name === "lostContact") {
+            return true;
+        }
+        for (const operation of this.ordinaryOperations) {
+            if (operation !== ignoreOp && operation.generation === generation) return true;
+        }
+        return false;
+    }
+
+    get tankWaterPresent(): boolean | null {
+        return this.waterPresent;
+    }
+
+    private hasLowWaterTank(): boolean {
+        if (this.info === null) return this.waterPresent === false;
+        if (this.info.waterFeed !== "tank") return false;
+        return !this.info.waterEnough || this.waterPresent === false;
+    }
+
+    private isControlFaultState(state: number | null): boolean {
+        return state !== null && (FAULT_BLOCKS[state] !== undefined || state === MACHINE_STATE.WARNING);
+    }
+
+    /**
+     * Queries the machine for a current status frame when control state is missing,
+     * stale, or still sitting in an exited tool/boot screen so switching tools does
+     * not refuse on an expired 15 s state timestamp.
+     */
+    async ensureFreshControlState(options?: {recheckFault?: boolean}): Promise<void> {
+        if (this.controlStateProbe !== null) return this.controlStateProbe;
+        const fresh = this.state !== null && STARTABLE.has(this.state)
+            && Date.now() - this.stateAt <= STATE_FRESH_MS;
+        if (fresh) return;
+        if (this.controlProbeBlocked(this.generation)) return;
+        const isFault = this.isControlFaultState(this.state);
+        const expiredFault = isFault
+            && (options?.recheckFault === true || this.faultClearedByWaterEvent || Date.now() - this.stateAt > STATE_FRESH_MS);
+        const passiveWaitOnly = this.state === MACHINE_STATE.DISPENSING && !this.controlStateSeen;
+        const canProbe = this.state === null
+            || STARTABLE.has(this.state)
+            || Machine.TOOL_IDLE_OR_BOOT_STATES.has(this.state)
+            || (this.controlStateSeen && (
+                this.state === MACHINE_STATE.DISPENSING
+                || this.state === MACHINE_STATE.STARTING
+                || this.state === MACHINE_STATE.BREWING_SUB
+            ))
+            || expiredFault;
+        if (!canProbe && !passiveWaitOnly) return;
+
+        const generation = this.generation;
+        const probeOp = {generation};
+        const finish = this.beginOrdinaryOperation(probeOp);
+        const check = () => {
+            if (this.controlProbeBlocked(generation, probeOp)) {
+                throw new ControlOperationError("The machine state probe was superseded.");
+            }
+        };
+        const isFresh = () => this.state !== null && STARTABLE.has(this.state)
+            && Date.now() - this.stateAt <= STATE_FRESH_MS;
+        let probe!: Promise<void>;
+        probe = (async () => {
+            const abort = new AbortController();
+            let sent8022 = false;
+            let armReplyTimer!: () => void;
+            const waitUntilReady = new Promise<void>((resolve) => {
+                let done = false;
+                let sawNonStartableAfter8022 = false;
+                let homeTimer: ReturnType<typeof setTimeout> | null = null;
+                let timer: ReturnType<typeof setTimeout> | null = null;
+                const finishWait = () => {
+                    if (done) return;
+                    done = true;
+                    if (homeTimer !== null) clearTimeout(homeTimer);
+                    if (timer !== null) clearTimeout(timer);
+                    offFrame();
+                    offLink();
+                    offPhase();
+                    abort.signal.removeEventListener("abort", finishWait);
+                    resolve();
+                };
+                armReplyTimer = () => {
+                    if (done || timer !== null) return;
+                    timer = setTimeout(finishWait, this.stateReplyMs);
+                    timer.unref?.();
+                };
+                const offFrame = this.onFrame((direction, frame, parsed) => {
+                    if (direction !== "received" || generation !== this.generation) return;
+                    if (parsed.kind === "status" && STARTABLE.has(parsed.state)) {
+                        finishWait();
+                        return;
+                    }
+                    if (parsed.kind === "status" && !STARTABLE.has(parsed.state)) {
+                        if (sent8022) sawNonStartableAfter8022 = true;
+                        if (homeTimer !== null) {
+                            clearTimeout(homeTimer);
+                            homeTimer = null;
+                            finishWait();
+                        }
+                        return;
+                    }
+                    if (!sent8022 || parsed.kind !== "event" || parsed.code !== 8022) return;
+                    if (this.state !== null && STARTABLE.has(this.state)) {
+                        // Studio V12.0D.500 replies to 8022 with event 8022 (and no 0x57) when already at home.
+                        this.stateAt = Date.now();
+                        finishWait();
+                        return;
+                    }
+                    const carriedHome = frame.length === 28 && STARTABLE.has(frame[25]);
+                    const allowCarriedHome = this.state === null
+                        || this.controlStateSeen
+                        || Machine.TOOL_IDLE_OR_BOOT_STATES.has(this.state);
+                    if (!sawNonStartableAfter8022 && allowCarriedHome && carriedHome
+                        && !this.isControlFaultState(this.state) && homeTimer === null) {
+                        homeTimer = setTimeout(() => {
+                            const stillAllowed = this.state === null
+                                || this.controlStateSeen
+                                || Machine.TOOL_IDLE_OR_BOOT_STATES.has(this.state);
+                            if (generation === this.generation && !done && !sawNonStartableAfter8022
+                                && stillAllowed && !this.isControlFaultState(this.state)
+                                && !this.controlProbeBlocked(generation, probeOp)) {
+                                this.state = frame[25];
+                                this.stateAt = Date.now();
+                                this.controlStateSeen = false;
+                                this.recentControlPurpose = null;
+                            }
+                            finishWait();
+                        }, Math.min(800, this.stateReplyMs));
+                        homeTimer.unref?.();
+                    }
+                });
+                const abortIfSuperseded = () => {
+                    if (this.controlProbeBlocked(generation, probeOp)) finishWait();
+                };
+                const offLink = this.onLink(abortIfSuperseded);
+                const offPhase = this.onPhase(abortIfSuperseded);
+                abort.signal.addEventListener("abort", finishWait, {once: true});
+            });
+            const onAbort = () => abort.abort();
+            try {
+                if (passiveWaitOnly) {
+                    this.controlStateAbort = onAbort;
+                    armReplyTimer();
+                } else {
+                    check();
+                    if (this.frameGapMs > 0 && this.lastControlTxAt > 0) {
+                        await this.waitControlFrameGap(generation, probeOp, abort.signal, check, isFresh, true);
+                    }
+                    if (isFresh()) { abort.abort(); await waitUntilReady; return; }
+                    const refreshInfoForWater = options?.recheckFault === true
+                        && (isFault || this.hasLowWaterTank());
+                    if (!this.sessionIsFresh() || refreshInfoForWater || this.state === MACHINE_STATE.WARNING) {
+                        await this.writeFrame(buildType1(8100, [185, 1]), check);
+                        this.lastHandshakeAt = Date.now();
+                        this.lastControlTxAt = Date.now();
+                        check();
+                        if (this.frameGapMs > 0) {
+                            await this.waitControlFrameGap(generation, probeOp, abort.signal, check, isFresh, true);
+                        }
+                        if (isFresh()) { abort.abort(); await waitUntilReady; return; }
+                    }
+                    check();
+                    this.controlStateAbort = onAbort;
+                    sent8022 = true;
+                    armReplyTimer();
+                    await this.writeFrame(buildType1(8022), check);
+                    this.lastControlTxAt = Date.now();
+                }
+                await waitUntilReady;
+            } catch {
+                abort.abort();
+                // Caller falls through to acquireControlSession, which surfaces any refusal.
+            } finally {
+                if (this.controlStateAbort === onAbort) this.controlStateAbort = null;
+                finish();
+                if (this.controlStateProbe === probe) this.controlStateProbe = null;
+            }
+        })();
+        this.controlStateProbe = probe;
+        return probe;
+    }
+
+    private async waitControlFrameGap(
+        generation: number,
+        ignoreOp: {generation: number} | undefined,
+        signal: AbortSignal | undefined,
+        check: () => void,
+        shouldResolveEarly?: () => boolean,
+        resolveOnAbort = false
+    ): Promise<void> {
+        check();
+        if (this.frameGapMs <= 0 || this.lastControlTxAt <= 0) return;
+        const remaining = this.frameGapMs - (Date.now() - this.lastControlTxAt);
+        if (remaining <= 0) return;
+        await new Promise<void>((resolve, reject) => {
+            let settled = false;
+            const cleanup = () => {
+                clearTimeout(timer);
+                offNotify();
+                offLink();
+                offPhase();
+                signal?.removeEventListener("abort", onAbort);
+                if (this.controlStateAbort === checkInterrupted) this.controlStateAbort = null;
+            };
+            const finishResolve = () => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                resolve();
+            };
+            const finishReject = (error: Error) => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                reject(error);
+            };
+            const onAbort = () => {
+                if (resolveOnAbort) finishResolve();
+                else finishReject(new ControlOperationError("Control open cancelled before attachment."));
+            };
+            const checkInterrupted = () => {
+                if (generation !== this.generation || !this.isConnected()) {
+                    finishReject(new ControlOperationError("The machine connection changed."));
+                    return;
+                }
+                if (this.controlProbeBlocked(generation, ignoreOp)) {
+                    finishReject(new ControlOperationError("The machine state probe was superseded."));
+                }
+            };
+            const offNotify = shouldResolveEarly
+                ? this.onNotification((parsed) => {
+                    if (parsed.kind === "status" && STARTABLE.has(parsed.state) && shouldResolveEarly()) {
+                        finishResolve();
+                    }
+                })
+                : () => {};
+            const offLink = this.onLink(checkInterrupted);
+            const offPhase = this.onPhase(checkInterrupted);
+            this.controlStateAbort = checkInterrupted;
+            signal?.addEventListener("abort", onAbort, {once: true});
+            const timer = setTimeout(finishResolve, remaining);
+            timer.unref?.();
+        });
+        check();
+    }
+
+    /**
+     * Checks tank water availability before entering Pour so a low or empty tank
+     * does not trigger `+WATER` (`0x0C`) on hardware during tool entry (`8007`).
+     * Refreshes stale/low vitals once when needed so refilling before Retry recovers cleanly.
+     */
+    async ensurePourWaterForControl(signal?: AbortSignal, infoAlreadyFresh = false): Promise<void> {
+        if (signal?.aborted) throw new ControlOperationError("Control open cancelled before attachment.");
+        if (this.state === MACHINE_STATE.NO_WATER
+            || (this.state === MACHINE_STATE.WARNING && this.hasLowWaterTank())) {
+            throw new ControlOperationError(NO_WATER_CONTROL_MESSAGE);
+        }
+        if (this.state === MACHINE_STATE.NO_BEANS) {
+            throw new ControlOperationError(NO_BEANS_CONTROL_MESSAGE);
+        }
+        if (this.info === null || this.info.waterFeed !== "tank") return;
+        if (this.info.waterEnough && this.waterPresent !== false) return;
+        if (infoAlreadyFresh) {
+            throw new ControlOperationError(LOW_WATER_POUR_MESSAGE);
+        }
+
+        const generation = this.generation;
+        const guard = (ignoreOp?: {generation: number}) => {
+            if (signal?.aborted) throw new ControlOperationError("Control open cancelled before attachment.");
+            if (generation !== this.generation || !this.isConnected()) {
+                throw new ControlOperationError("The machine connection changed.");
+            }
+            if (this.controlProbeBlocked(generation, ignoreOp)) {
+                throw new ControlOperationError("The machine is busy or unavailable for controls.");
+            }
+        };
+        guard();
+        await this.waitControlFrameGap(generation, undefined, signal, () => guard());
+        const op = {generation};
+        const finish = this.beginOrdinaryOperation(op);
+        try {
+            await this.askInfo(
+                () => guard(op),
+                async (frame) => {
+                    await this.writeFrame(frame, () => guard(op));
+                    if (generation === this.generation) this.lastControlTxAt = Date.now();
+                },
+                signal
+            );
+        } finally {
+            finish();
+        }
+        if (signal?.aborted) throw new ControlOperationError("Control open cancelled before attachment.");
+        if (generation !== this.generation || !this.isConnected()) {
+            throw new ControlOperationError("The machine connection changed.");
+        }
+        if (this.state === MACHINE_STATE.NO_WATER
+            || (this.state === MACHINE_STATE.WARNING && this.hasLowWaterTank())) {
+            throw new ControlOperationError(NO_WATER_CONTROL_MESSAGE);
+        }
+        if (this.state === MACHINE_STATE.NO_BEANS) {
+            throw new ControlOperationError(NO_BEANS_CONTROL_MESSAGE);
+        }
+        if (this.info?.waterFeed === "tank" && (!this.info.waterEnough || this.waterPresent === false)) {
+            throw new ControlOperationError(LOW_WATER_POUR_MESSAGE);
+        }
+    }
+
+    get controlStateConfirmed(): boolean {
+        return this.controlStateSeen;
+    }
+
+    acquireControlSession(identity: ControlIdentity, purpose: ControlPurpose): ControlSession {
+        return this.acquireControlLease(identity, purpose);
+    }
+
+    /** Acquires a non-moving exit lease while the machine is idle on an open tool screen (`0x02`/`0x04`/`0x05`/`0x03`). */
+    acquireIdleExitSession(identity: ControlIdentity): ControlSession {
+        return this.acquireControlLease(identity, "exit");
+    }
+
+    private acquireControlLease(
+        identity: ControlIdentity, purpose: ControlPurpose, replacing?: symbol, inspectionOnly = false
+    ): ControlSession {
+        const refuse = (message: string): never => { throw new ControlOperationError(message); };
+        if (this.controlStore === undefined) refuse("Install the shared control recovery store first.");
+        const store = this.controlStore!;
+        const marker = store.snapshot.marker;
+        if (store.snapshot.error !== null && (purpose !== "recovery" || marker === null)) throw store.snapshot.error;
+        if (replacing !== undefined && this.controlSession?.token !== replacing) refuse("The control recovery owner changed.");
+        if (this.controlSession !== null && this.controlSession.token !== replacing) {
+            refuse("Another machine control session owns the connection.");
+        }
+        if (purpose === "recovery") {
+            if (marker === null || marker.deviceId !== identity.deviceId || marker.serial !== identity.serial) {
+                refuse("Recovery requires the exact persisted device and serial.");
+            }
+        } else if (store.blocker !== null) throw store.blocker;
+        const actual = this.slotIdentity;
+        if (actual === null || actual.deviceId !== identity.deviceId || actual.serial !== identity.serial) {
+            refuse("The connected peripheral and reported serial must match the control identity.");
+        }
+        const pinned = actual!;
+        const generation = this.generation;
+        const token = Symbol("control");
+        let failure: Error | null = null;
+        let released = false;
+        const listeners = new Set<(error: Error) => void>();
+        const invalidate = (error: Error) => {
+            if (failure !== null || released) return;
+            failure = error;
+            listeners.forEach((listener) => listener(error));
+            this.announceLink();
+        };
+        const assertAvailable = (requireNormal: boolean, atAcquisition = true) => {
+            if (this.backgrounded || this.slotSession !== null
+                || this.slotStore?.read(pinned.deviceId).journal != null
+                || this.unsettledCommand
+                || Array.from(this.ordinaryOperations).some((operation) => operation.generation === generation)
+                || isActiveBrewPhase(this.phase) || this.phase.name === "lostContact") {
+                refuse("The machine is busy or unavailable for controls.");
+            }
+            if (!requireNormal) return;
+            const refuseNonNormal = (): never => {
+                if (this.state === MACHINE_STATE.NO_WATER) return refuse(NO_WATER_CONTROL_MESSAGE);
+                if (this.state === MACHINE_STATE.NO_BEANS) return refuse(NO_BEANS_CONTROL_MESSAGE);
+                if (this.hasLowWaterTank() && (
+                    this.state === null
+                    || this.state === MACHINE_STATE.WARNING
+                    || Machine.TOOL_IDLE_OR_BOOT_STATES.has(this.state)
+                )) {
+                    return refuse(NO_WATER_CONTROL_MESSAGE);
+                }
+                if (this.state === MACHINE_STATE.WARNING) return refuse(MACHINE_WARNING_CONTROL_MESSAGE);
+                return refuse("Controls require a fresh known normal machine state.");
+            };
+            if (!atAcquisition && (purpose === "grind" || purpose === "pour")) {
+                const toolReadyState = purpose === "grind" ? 0x02 : 0x03;
+                if (this.state === null || (!STARTABLE.has(this.state) && this.state !== toolReadyState)) {
+                    refuseNonNormal();
+                }
+                return;
+            }
+            if (this.state === null || !STARTABLE.has(this.state)
+                || (atAcquisition && Date.now() - this.stateAt > STATE_FRESH_MS)) {
+                refuseNonNormal();
+            }
+        };
+        assertAvailable(purpose !== "recovery" && purpose !== "exit" && !inspectionOnly, true);
+        if (purpose === "grind" || purpose === "pour" || purpose === "scale") {
+            this.recentControlPurpose = purpose;
+        } else if (purpose === "setting") {
+            this.recentControlPurpose = null;
+        }
+        const check = () => {
+            if (failure !== null) throw failure;
+            const current = this.slotIdentity;
+            if (released || this.controlSession?.token !== token || generation !== this.generation
+                || current === null || current.deviceId !== pinned.deviceId || current.serial !== pinned.serial
+                || this.backgrounded) {
+                refuse("The control connection changed. The operation is uncertain.");
+            }
+            if (store.snapshot.error !== null && store.snapshot.marker === null) throw store.snapshot.error;
+            if (this.slotSession !== null || this.slotStore?.read(pinned.deviceId).journal != null
+                || isActiveBrewPhase(this.phase) || this.phase.name === "lostContact") {
+                refuse("Another machine operation blocks controls.");
+            }
+            const pending = store.snapshot.marker;
+            if (inspectionOnly && pending !== null) refuse("Nonmoving inspection cannot acquire motor recovery authority.");
+            if (pending !== null && (pending.deviceId !== pinned.deviceId || pending.serial !== pinned.serial
+                || (purpose !== "recovery" && pending.tool !== purpose))) {
+                refuse("The control recovery reservation changed.");
+            }
+            if (purpose === "recovery" && pending === null) refuse("The recovery reservation is no longer held.");
+            if (purpose === "recovery" && pending?.tool !== marker?.tool) refuse("The recovery tool changed.");
+        };
+        this.controlSession = {token, invalidate};
+        this.announceLink();
+        let outstanding = 0;
+        const finishRelease = () => {
+            if (released && outstanding === 0 && this.controlSession?.token === token) {
+                this.controlSession = null;
+                this.announceLink();
+            }
+        };
+        const owned = async <T>(operation: () => Promise<T>): Promise<T> => {
+            check();
+            ++outstanding;
+            try {
+                return await operation();
+            } finally {
+                --outstanding;
+                finishRelease();
+            }
+        };
+        let sent = false;
+        const write = async (frame: Uint8Array, guard = check, beforeDispatch?: () => void) => {
+            guard();
+            const waitMs = !this.frameGapMs ? 0
+                : sent ? this.frameGapMs
+                    : this.lastControlTxAt > 0 ? Math.max(0, this.frameGapMs - (Date.now() - this.lastControlTxAt)) : 0;
+            if (waitMs > 0) {
+                await new Promise<void>((resolve, reject) => {
+                    const onFailure = (error: Error) => {
+                        clearTimeout(timer);
+                        listeners.delete(onFailure);
+                        reject(error);
+                    };
+                    const timer = setTimeout(() => {
+                        listeners.delete(onFailure);
+                        resolve();
+                    }, waitMs);
+                    timer.unref?.();
+                    listeners.add(onFailure);
+                });
+                guard();
+            }
+            sent = true;
+            await this.writeFrame(frame, guard, beforeDispatch);
+            this.lastControlTxAt = Date.now();
+            guard();
+        };
+        const sendFrame = async (frame: Uint8Array, guard = check, beforeDispatch?: () => void) => {
+            guard();
+            if (!this.sessionIsFresh()) {
+                await write(buildType1(8100, [185, 1]), guard);
+                guard();
+                this.lastHandshakeAt = Date.now();
+            }
+            await write(frame, guard, beforeDispatch);
+            guard();
+        };
+        return {
+            check,
+            send: (frame, beforeDispatch, checkCurrent) => owned(async () => {
+                const guard = () => {
+                    check();
+                    checkCurrent?.();
+                    if (inspectionOnly) refuse("Nonmoving recovery permits inspection only.");
+                    if (purpose === "recovery") refuse("Recovery cannot start tools or change settings.");
+                    if (store.snapshot.error !== null) throw store.snapshot.error;
+                    if (purpose === "setting") assertAvailable(true, false);
+                };
+                await sendFrame(frame, guard, beforeDispatch);
+            }),
+            sendStop: (frame, beforeDispatch, checkCurrent) => owned(() => {
+                const guard = () => {
+                    check();
+                    checkCurrent?.();
+                    if (inspectionOnly) refuse("Nonmoving recovery permits inspection only.");
+                };
+                return sendFrame(frame, guard, beforeDispatch);
+            }),
+            refreshInfo: (beforeDispatch, checkCurrent) => owned(async () => {
+                const guard = () => { check(); checkCurrent?.(); };
+                guard();
+                const answered = await this.askInfo(guard, (frame) => write(frame, guard, beforeDispatch));
+                guard();
+                return answered;
+            }),
+            assertPourPreflight: (source) => {
+                check();
+                if (inspectionOnly) refuse("Nonmoving recovery permits inspection only.");
+                if (purpose !== "pour") refuse("Only a fresh pour session can prepare a pour.");
+                if (store.snapshot.error !== null) throw store.snapshot.error;
+                assertAvailable(true, false);
+                // The caller supplies a qualified actual-source reading. The
+                // info frame's waterFeed field is not that qualification.
+                if (source !== "tap" && (source !== "tank" || !this.infoIsFresh()
+                    || this.info?.waterEnough !== true || this.waterPresent === false)) {
+                    refuse("A pour needs a known available water supply.");
+                }
+            },
+            reserve: () => {
+                check();
+                if (inspectionOnly) refuse("Nonmoving recovery permits inspection only.");
+                if (purpose !== "grind" && purpose !== "pour") refuse("Only grind or pour can reserve a possible start.");
+                assertAvailable(true, false);
+                store.reserve({version: 1, ...pinned, tool: purpose as "grind" | "pour"});
+                check();
+            },
+            clearRecovery: (proof) => {
+                check();
+                if (inspectionOnly) refuse("Nonmoving recovery permits inspection only.");
+                store.clear(proof);
+            },
+            reacquireForRecovery: () => {
+                if (released || this.controlSession?.token !== token) refuse("The control recovery owner changed.");
+                if (outstanding !== 0) refuse("The old control operations must settle before recovery handoff.");
+                const replacement = this.acquireControlLease(
+                    pinned, store.snapshot.marker === null ? purpose : "recovery", token, store.snapshot.marker === null
+                );
+                invalidate(new ControlOperationError("The control session was replaced for recovery."));
+                released = true;
+                listeners.clear();
+                return replacement;
+            },
+            onInvalidated: (listener) => {
+                listeners.add(listener);
+                if (failure !== null) listener(failure);
+                return () => { listeners.delete(listener); };
+            },
+            release: () => {
+                if (released) return;
+                invalidate(new ControlOperationError("The control session was released."));
+                released = true;
+                listeners.clear();
+                // Native acceptance and info waits may outlive navigation.
+                // Keep the token until every operation has actually settled.
+                finishRelease();
+            }
+        };
+    }
 
     installSlotDatabase(store: SlotDatabase): void {
         if (this.slotStore !== undefined && this.slotStore !== store) {
@@ -309,6 +935,19 @@ export default class Machine {
         return this.state !== null && STARTABLE.has(this.state);
     }
 
+    /**
+     * The peripheral this machine holds a link to, or null.
+     *
+     * For the brew path's last check before sending: with several machines
+     * saved, the connect can land on a different one from the machine the
+     * screen named, and a recipe must not follow it there. Unlike
+     * `slotIdentity` it needs no reading from the machine, so it is known
+     * the moment the link is up.
+     */
+    get linkedDeviceId(): string | null {
+        return this.isConnected() ? this.connectedId : null;
+    }
+
     get slotIdentity(): SlotIdentity | null {
         const deviceId = this.transport.connectedDeviceId;
         if (!this.isConnected() || deviceId == null || deviceId !== this.connectedId) return null;
@@ -318,12 +957,19 @@ export default class Machine {
 
     setAppState(state: string | null): void {
         this.backgrounded = state !== "active";
-        if (this.backgrounded) this.slotSession?.invalidate(
-            new Error("Easy Mode writing stopped because the app entered the background.")
-        );
+        if (this.backgrounded) {
+            this.controlStateAbort?.();
+            this.slotSession?.invalidate(
+                new Error("Easy Mode writing stopped because the app entered the background.")
+            );
+            this.controlSession?.invalidate(
+                new ControlOperationError("Machine controls stopped because the app entered the background.")
+            );
+        }
     }
 
     assertCanForgetDevice(deviceId: string): void {
+        if (this.controlBlocker !== null) throw this.controlBlocker;
         if (this.slotStore === undefined) return;
         if (this.slotStore.read(deviceId).journal !== null
             || (this.slotSession !== null && this.slotIdentity?.deviceId === deviceId)) {
@@ -331,13 +977,13 @@ export default class Machine {
         }
     }
 
-    private beginOrdinaryOperation(): () => void {
-        const operation = {generation: this.generation};
+    private beginOrdinaryOperation(operation: {generation: number} = {generation: this.generation}): () => void {
         this.ordinaryOperations.add(operation);
         return () => { this.ordinaryOperations.delete(operation); };
     }
 
     private assertOrdinaryOperation(): void {
+        if (this.controlBlocker !== null) throw this.controlBlocker;
         const ids = [this.connectedId, this.transport.connectedDeviceId];
         if (this.slotSession !== null || ids.some((id) => id != null
             && this.slotStore?.read(id).journal != null)) {
@@ -346,6 +992,7 @@ export default class Machine {
     }
 
     acquireSlotSession(identity: SlotIdentity, options?: SlotAcquireOptions): SlotSession {
+        if (this.controlBlocker !== null) throw this.controlBlocker;
         if (this.slotStore === undefined) throw new Error("Install the shared Easy Mode database first.");
         if (this.backgrounded) throw new Error("Easy Mode writing is unavailable in the background.");
         const actual = this.slotIdentity;
@@ -416,6 +1063,7 @@ export default class Machine {
             }
         };
         this.slotSession = {token, invalidate};
+        this.recentControlPurpose = null;
         return {
             restartFromBeginning: journal !== null && options?.restart === true,
             validateFrames: (frames) => {
@@ -600,11 +1248,37 @@ export default class Machine {
      */
     private committed: boolean = false;
 
+    /**
+     * The one cancel (40519) in flight, shared by everyone who wants the
+     * machine cleared, so a second caller waits for it instead of sending
+     * another. Every 40519 beeps.
+     */
+    private cancelling: Promise<void> | null = null;
+    /** The user's CANCEL in flight, so a second tap sends nothing. */
+    private userCancel: Promise<void> | null = null;
+    /**
+     * Bumped by every CANCEL. A brew still in its pre-flight when it moves
+     * stops before sending its recipe.
+     */
+    private cancelTicket = 0;
+    /**
+     * The tank flag the machine pushes as event 40522: false for 0 (empty or
+     * below its low mark), true for 1 (filled). Null until one arrives on this
+     * link. Owner log 2026-10-19: `40522 (0)` before `0x0C no_water`, then
+     * `40522 (1)` once the tank was refilled.
+     */
+    private waterPresent: boolean | null = null;
+
     private frameGapMs: number;
+    private stateReplyMs: number;
     private infoWaitMs: number;
     private handshakeFreshMs: number;
     private settleCapMs: number;
-    /** When the session was last renewed, so it is not renewed needlessly. */
+    /**
+     * When the session was last known to be good, so it is not renewed
+     * needlessly: a handshake, or the machine answering a question asked
+     * without one. Zero means it has to be renewed before anything is asked.
+     */
     private lastHandshakeAt = 0;
 
     /**
@@ -614,16 +1288,19 @@ export default class Machine {
      *     Tests pass 0; nothing else should.
      * @param options.settleCapMs How long a stranded settling phase waits before
      *     it is promoted to done. Tests may shorten it; nothing else should.
+     * @param options.stateReplyMs How long to wait for a state report after a
+     *     cancel or a back-to-home. See `STATE_REPLY_MS`.
      */
     constructor(
         transport: MachineTransport,
         options: {
             frameGapMs?: number; infoWaitMs?: number; handshakeFreshMs?: number;
-            settleCapMs?: number;
+            settleCapMs?: number; stateReplyMs?: number;
         } = {}
     ) {
         this.transport = transport;
         this.frameGapMs = options.frameGapMs ?? FRAME_GAP_MS;
+        this.stateReplyMs = options.stateReplyMs ?? STATE_REPLY_MS;
         this.infoWaitMs = options.infoWaitMs ?? INFO_WAIT_MS;
         this.handshakeFreshMs = options.handshakeFreshMs ?? HANDSHAKE_FRESH_MS;
         this.settleCapMs = options.settleCapMs ?? SETTLE_CAP_MS;
@@ -643,8 +1320,9 @@ export default class Machine {
      *
      * The gap is the point. A burst of Write Without Response frames is not
      * flow-controlled in any way, and the machine simply loses most of it.
+     * Returns false when a newer sequence interrupted the upload.
      */
-    private async sendPaced(frames: Uint8Array[]): Promise<void> {
+    private async sendPaced(frames: Uint8Array[]): Promise<boolean> {
         this.assertOrdinaryOperation();
         const finish = this.beginOrdinaryOperation();
         try {
@@ -652,16 +1330,20 @@ export default class Machine {
             for (let index = 0; index < frames.length; index++) {
                 if (index > 0) await this.gap();
                 // A newer sequence, including cancel, owns the radio.
-                if (this.sequence !== mine) return;
+                if (this.sequence !== mine) return false;
                 await this.send(frames[index]);
             }
+            return this.sequence === mine;
         } finally {
             finish();
         }
     }
 
-    scan(): Promise<FoundMachine[]> {
-        return this.transport.scan();
+    scan(decide?: ScanDecider, seconds?: number): Promise<FoundMachine[]> {
+        // Called bare when nothing is asked for, exactly as it always was.
+        return decide === undefined && seconds === undefined
+            ? this.transport.scan()
+            : this.transport.scan(seconds, decide);
     }
 
     /** What the radio last heard the machine call itself. Delegated, not stored:
@@ -671,6 +1353,10 @@ export default class Machine {
     get advertisedName(): string { return this.transport.advertisedName; }
 
     async connect(id: string): Promise<void> {
+        const recoveryTarget = this.controlRecoveryTarget;
+        if (recoveryTarget !== null && recoveryTarget !== id) {
+            throw new ControlOperationError("Connect only to the machine with pending control recovery.");
+        }
         this.slotSession?.invalidate(new Error("Easy Mode connection was replaced."));
         this.forget();
         const generation = this.generation;
@@ -736,24 +1422,28 @@ export default class Machine {
         // had not beeped, no vitals ever arrived, and the connection log had
         // nothing to say about any of it. The handshake is the one frame that
         // has to land, so its failure is worth a line of its own.
+        // Listening before the handshake: the machine sends its vitals by
+        // itself right after acknowledging it, and nothing else asks for them.
+        const abort = new AbortController();
+        const answered = this.waitForAnyInfo(abort.signal);
         try {
             await this.shakeHands();
         } catch (e) {
+            abort.abort();
             this.note(`handshake not sent — ${(e as Error).message}`);
             throw e;
         }
         this.announceLink();
-        // The gap matters as much here as anywhere. Writing the info request
-        // straight after the handshake is a two-frame burst on a channel with
-        // no flow control, and on hardware the question was simply lost: the
-        // link came up, the machine beeped, and no vitals ever arrived.
-        await this.gap();
         // Connecting is not finished until the machine has said who it is and
         // how much water it has. Waiting here rather than at the brew means a
         // recipe is never sent into the gap, and the settings screen shows
-        // vitals rather than blanks the moment it says "connected".
+        // vitals rather than blanks the moment it says "connected". No 40521:
+        // on V12.0D.500 a bare request is ignored (2026-10-19), and a second
+        // handshake would beep twice for one connect. A machine that stays
+        // quiet is asked once more, with a handshake, at the first BREW.
+        const heard = await answered;
+        if (!heard && this.info === null) this.note("machine did not say how it is doing");
         if (generation !== this.generation) throw new Error("Connection was superseded.");
-        if (this.info === null) await this.askInfo();
     }
 
     private matchesConnection(generation: number, scope?: ConnectionScope): boolean {
@@ -785,13 +1475,52 @@ export default class Machine {
      */
     async ensureInfo(): Promise<boolean> {
         if (this.info !== null) return true;
+        // One handshake. See `askHowItIsDoing`.
         await this.askHowItIsDoing();
         if (this.info === null) this.note("machine did not say how it is doing");
         return this.info !== null;
     }
 
+    /** Wait until a matching notification arrives, the connection generation changes, or timeout/abort elapses. */
+    private waitForNotification<T>(
+        timeoutMs: number,
+        fallback: T,
+        match: (parsed: Notification) => T | undefined,
+        signal?: AbortSignal
+    ): Promise<T> {
+        if (signal?.aborted) return Promise.resolve(fallback);
+        const generation = this.generation;
+        return new Promise((resolve) => {
+            let done = false;
+            const finish = (value: T): void => {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                offNotify();
+                offLink();
+                signal?.removeEventListener("abort", onAbort);
+                resolve(value);
+            };
+            const onAbort = () => finish(fallback);
+            const offNotify = this.onNotification((parsed) => {
+                if (generation !== this.generation) {
+                    finish(fallback);
+                    return;
+                }
+                const matched = match(parsed);
+                if (matched !== undefined) finish(matched);
+            });
+            const offLink = this.onLink(() => {
+                if (generation !== this.generation) finish(fallback);
+            });
+            signal?.addEventListener("abort", onAbort, {once: true});
+            const timer = setTimeout(() => finish(fallback), timeoutMs);
+            timer.unref?.();
+        });
+    }
+
     /**
-     * Wait for the next info frame.
+     * Wait for the next info frame (any info frame).
      *
      * The *next* one, not "one at some point": a caller asking how the machine
      * is doing now must not be handed the answer to a question asked when the
@@ -801,32 +1530,11 @@ export default class Machine {
      *
      * @returns whether the machine answered before the window closed.
      */
-    private waitForInfo(): Promise<boolean> {
-        return new Promise((resolve) => {
-            const finish = (answered: boolean): void => {
-                clearTimeout(timer);
-                off();
-                resolve(answered);
-            };
-            const off = this.onNotification((parsed) => {
-                if (parsed.kind === "info") finish(true);
-            });
-            const timer = setTimeout(() => finish(false), this.infoWaitMs);
-            timer.unref?.();
-        });
+    private waitForAnyInfo(signal?: AbortSignal): Promise<boolean> {
+        return this.waitForNotification(this.infoWaitMs, false,
+            (parsed) => (parsed.kind === "info" ? true : undefined), signal);
     }
 
-    /**
-     * Ask the machine how it is doing, and wait for the answer.
-     *
-     * Asked again before every decision that depends on it, rather than once at
-     * connect. The water level is the reason: somebody who connects, sees the
-     * tank is low, fills it and comes back was told the tank was still low,
-     * because the app was answering from a reading taken minutes earlier while
-     * the machine had long since stopped complaining.
-     *
-     * @returns whether the machine answered.
-     */
     /**
      * Send the session handshake, and remember when.
      *
@@ -834,9 +1542,14 @@ export default class Machine {
      */
     private async shakeHands(): Promise<void> {
         const generation = this.generation;
-        await this.transport.write(buildType1(8100, [185, 1]));
+        const frame = buildType1(8100, [185, 1]);
+        await this.transport.write(frame);
         if (generation !== this.generation) throw new Error("The machine connection changed during the handshake.");
         this.lastHandshakeAt = Date.now();
+        // Logged like every other send. It used to go straight to the radio,
+        // so the frame that makes the machine beep was the one frame missing
+        // from the log that somebody reads to find out why it beeped.
+        this.emitFrame("sent", frame, {kind: "unknown", raw: frame});
     }
 
     /** Whether the machine still counts us as being in a session. */
@@ -844,6 +1557,31 @@ export default class Machine {
         return Date.now() - this.lastHandshakeAt < this.handshakeFreshMs;
     }
 
+    /**
+     * Whether the vitals heard on this link are recent enough to brew on.
+     *
+     * The water flag and the grind dial change only by hand at the machine,
+     * and the official app brews on the reading it took when it connected.
+     * See `INFO_FRESH_MS` for the bound.
+     */
+    private infoIsFresh(): boolean {
+        return this.info !== null && Date.now() - this.infoAt < INFO_FRESH_MS;
+    }
+
+    /**
+     * Renew the session and wait for the vitals the machine sends after it.
+     *
+     * One handshake (one beep) and one wait, never a bare 40521. Settled on
+     * hardware (2026-10-19, V12.0D.500): the machine sends 40521 by itself
+     * right after acknowledging an 8100, and ignores a 40521 request on its
+     * own, even seconds into a fresh session. Every "the session goes stale"
+     * observation before that was this.
+     *
+     * For a user's Refresh, and for a brew with no recent vitals. Nothing
+     * calls it on a timer or on a screen opening, because it beeps.
+     *
+     * @returns whether the machine answered.
+     */
     async askHowItIsDoing(): Promise<boolean> {
         this.assertOrdinaryOperation();
         const finish = this.beginOrdinaryOperation();
@@ -854,72 +1592,45 @@ export default class Machine {
         }
     }
 
-    private async askInfo(): Promise<boolean> {
+    private async askInfo(
+        check?: () => void,
+        write?: (frame: Uint8Array) => Promise<void>,
+        signal?: AbortSignal
+    ): Promise<boolean> {
+        check?.();
         const generation = this.generation;
         const infoBeforeRequest = this.info;
-        // The machine will not answer a question asked outside a session, and
-        // the session goes stale on its own — settled on hardware, where a
-        // 40521 six minutes into a live link was ignored and the same frame
-        // after an 8100 was answered at once. Renewing costs a beep, so it is
-        // skipped when something else has renewed it recently.
-        if (!this.sessionIsFresh()) {
-            await this.shakeHands();
-            await this.gap();
-        }
-        for (let attempt = 0; attempt < INFO_ATTEMPTS; attempt++) {
-            if (attempt > 0) await this.gap();
-            if (generation !== this.generation) throw new Error("The machine connection changed.");
-            // A late answer to the previous attempt can land in the gap, when
-            // no per-attempt listener is mounted. It is still an answer to this
-            // refresh and must not leave the control waiting for another frame.
-            if (this.info !== infoBeforeRequest) return true;
-            // Listening before asking, not after. The answer can arrive inside
-            // the write — the radio delivers on its own thread — and a listener
-            // attached afterwards would miss it and wait out the whole window
-            // for a reply that had already come.
-            const answered = this.waitForInfo();
+        // Listening before the handshake, not after: the info can arrive
+        // inside the write, since the radio delivers on its own thread.
+        const abort = new AbortController();
+        const onOuterAbort = () => abort.abort();
+        signal?.addEventListener("abort", onOuterAbort, {once: true});
+        if (signal?.aborted) abort.abort();
+        const answered = this.waitForAnyInfo(abort.signal);
+        try {
             try {
-                await this.writeInfo();
-            } catch {
-                // A question the radio would not carry is not a reason to
-                // abandon what the caller was actually doing. The brew decides
-                // on the last thing it heard, and fails on its own first frame
-                // if the radio is really gone — with a phase, which this has no
-                // business setting.
+                if (write === undefined) await this.shakeHands();
+                else {
+                    await write(buildType1(8100, [185, 1]));
+                    check?.();
+                    this.lastHandshakeAt = Date.now();
+                }
+            } catch (error) {
+                if (check !== undefined) throw error;
+                if (generation !== this.generation) throw error;
+                // A handshake the radio would not carry is not a reason to abandon
+                // what the caller was doing. The brew decides on what it last
+                // heard, and fails on its own first frame if the radio is gone.
                 return false;
             }
-            if (await answered || this.info !== infoBeforeRequest) return true;
-        }
-        // Silence is evidence, and it outranks the clock. The session is
-        // renewed on a timer because renewing beeps -- but a machine that has
-        // ignored a whole round of questions is not in a session with us,
-        // whatever the timer says. Leaving the timer alone meant every later
-        // attempt asked into the same dead session and got the same silence,
-        // until twenty seconds had passed and the clock happened to agree.
-        this.lastHandshakeAt = 0;
-        return false;
-    }
-
-    /**
-     * Ask the machine to describe itself. The reply arrives as a frame.
-     *
-     * 40521 is documented as a *notification*, and no source records a command
-     * that requests it — the machine may well send it unprompted after the
-     * handshake. Sending it costs nothing if it is ignored, and step 2 of the
-     * hardware checklist is what settles whether it was ever needed.
-     */
-    async requestInfo(): Promise<void> {
-        this.assertOrdinaryOperation();
-        const finish = this.beginOrdinaryOperation();
-        try {
-            await this.writeInfo();
+            check?.();
+            const result = await answered || this.info !== infoBeforeRequest;
+            check?.();
+            return result;
         } finally {
-            finish();
+            signal?.removeEventListener("abort", onOuterAbort);
+            abort.abort();
         }
-    }
-
-    private async writeInfo(): Promise<void> {
-        await this.transport.write(buildType1(EVENT.MACHINE_INFO));
     }
 
     async disconnect(): Promise<void> {
@@ -973,7 +1684,12 @@ export default class Machine {
         this.assertOrdinaryOperation();
         // Native acceptance is not completion of a standalone console action.
         // Keep slots out until a fresh terminal state or a new connection.
-        if (!isActiveBrewPhase(this.phase)) this.unsettledCommand = true;
+        if (!isActiveBrewPhase(this.phase)) {
+            this.unsettledCommand = true;
+            this.controlStateSeen = false;
+            this.recentControlPurpose = null;
+            this.controlStateAbort?.();
+        }
         const finish = this.beginOrdinaryOperation();
         try {
             await this.writeFrame(frame);
@@ -982,7 +1698,8 @@ export default class Machine {
         }
     }
 
-    private async writeFrame(frame: Uint8Array, check?: () => void): Promise<void> {
+    private async writeFrame(frame: Uint8Array, check?: () => void, beforeDispatch?: () => void): Promise<void> {
+        check?.();
         const generation = this.generation;
         // The MTU the radio actually granted, which on Android may be the
         // 20-byte floor. A recipe blob does not fit in that, and a write that
@@ -1000,9 +1717,15 @@ export default class Machine {
         // account we have of what actually reached the machine, and a line
         // written before the radio has accepted the frame says a frame was
         // sent when the write is about to throw.
-        await this.transport.write(frame);
-        if (generation !== this.generation) throw new Error("The machine connection changed during the write.");
+        beforeDispatch?.();
+        try {
+            await this.transport.write(frame);
+        } catch (error) {
+            check?.();
+            throw error;
+        }
         check?.();
+        if (generation !== this.generation) throw new Error("The machine connection changed during the write.");
         // A pause reports the same ARMED state a loaded recipe does, so the
         // only thing that can tell them apart is having sent one. Read off the
         // bytes here rather than tracked by a caller, because the machine
@@ -1059,12 +1782,38 @@ export default class Machine {
         if (parsed.kind === "status") {
             this.state = parsed.state;
             this.stateAt = Date.now();
-            if (STARTABLE.has(parsed.state)) this.unsettledCommand = false;
+            this.faultClearedByWaterEvent = false;
+            if (STARTABLE.has(parsed.state)) {
+                this.unsettledCommand = false;
+                this.controlStateSeen = false;
+                this.recentControlPurpose = null;
+            } else if (this.controlSession !== null
+                || (parsed.state === MACHINE_STATE.DISPENSING && this.recentControlPurpose === "pour")) {
+                this.controlStateSeen = true;
+            }
             this.onState(parsed.state);
         }
         if (parsed.kind === "info") {
+            const wasWaterFaultOrLow = this.state === MACHINE_STATE.NO_WATER || this.hasLowWaterTank();
             this.info = parsed;
+            this.infoAt = Date.now();
+            if ((this.state === MACHINE_STATE.NO_WATER || this.state === MACHINE_STATE.WARNING)
+                && wasWaterFaultOrLow
+                && (parsed.waterFeed !== "tank" || parsed.waterEnough)
+                && this.waterPresent !== false) {
+                this.faultClearedByWaterEvent = true;
+            }
             this.announceLink();
+        }
+        if (parsed.kind === "event" && parsed.code === EVENT.WATER_LOW
+            && parsed.value !== undefined) {
+            // Kept whether or not a brew is running: it is the tank, and the
+            // next brew's pre-flight is what reads it.
+            this.waterPresent = parsed.value !== 0;
+            if (this.waterPresent
+                && (this.state === MACHINE_STATE.NO_WATER || this.state === MACHINE_STATE.WARNING)) {
+                this.faultClearedByWaterEvent = true;
+            }
         }
         if (parsed.kind === "event") this.onEvent(parsed.code, parsed.value);
         // Proof of life during the drawdown. Handled after the frame, so an
@@ -1121,6 +1870,7 @@ export default class Machine {
     }
 
     private setPhase(phase: BrewPhase): void {
+        if (isActiveBrewPhase(phase) || phase.name === "lostContact") this.controlStateAbort?.();
         if (phase.name === "sending") this.startupGrinderPosition = undefined;
         // The acknowledgement timer only asks one question — did the recipe
         // reach the machine? — and any phase other than `sending` has already
@@ -1154,6 +1904,24 @@ export default class Machine {
     }
 
     /**
+     * Machine states that are temporarily non-startable but will become startable
+     * on their own within a short time. These should be auto-retried.
+     *
+     * LOADING (0x1D): Machine is booting/processing handshake after connect
+     * SAVING_SLOTS (0x43): Machine is writing Easy Mode slots
+     * AWAITING_CONFIRM (0x1E): Machine is waiting for user confirmation on the device
+     * PRE_BREW (0x20): Transient state between ARMED and BREWING
+     * STARTING (0x22): Machine is starting up
+     */
+    private static readonly TRANSIENT_BUSY_STATES: ReadonlySet<number> = new Set([
+        MACHINE_STATE.LOADING,
+        MACHINE_STATE.SAVING_SLOTS,
+        MACHINE_STATE.AWAITING_CONFIRM,
+        MACHINE_STATE.PRE_BREW,
+        MACHINE_STATE.STARTING
+    ]);
+
+    /**
      * The machine's state, with an expired fault treated as unknown.
      *
      * Only a fault expires. The alternative to expiring one is refusing a brew
@@ -1166,6 +1934,20 @@ export default class Machine {
         if (FAULT_BLOCKS[this.state] === undefined) return this.state;
         if (Date.now() - this.stateAt > STATE_FRESH_MS) return null;
         return this.state;
+    }
+
+    /**
+     * Check if the machine is currently in a transient busy state that
+     * should be auto-retried.
+     *
+     * Transient states are those that resolve on their own within a short time:
+     * LOADING (0x1D), SAVING_SLOTS (0x43), AWAITING_CONFIRM (0x1E),
+     * PRE_BREW (0x20), STARTING (0x22).
+     */
+    isTransientBusy(): boolean {
+        const state = this.freshState();
+        if (state === null) return false;
+        return (this.constructor as typeof Machine).TRANSIENT_BUSY_STATES.has(state);
     }
 
     /**
@@ -1182,6 +1964,9 @@ export default class Machine {
      * offers nothing, because the dose is already spent.
      */
     brewBlock(recipe: Recipe): BrewBlock | null {
+        if (this.controlBlocker !== null) {
+            return {kind: "busy", message: this.controlBlocker.message};
+        }
         if (!this.isConnected()) {
             return {kind: "notConnected", message: "The machine is not connected."};
         }
@@ -1200,6 +1985,17 @@ export default class Machine {
         // unused tank as low even though its configured supply is available.
         if (this.info.waterFeed === "tank" && !this.info.waterEnough) {
             return {kind: "notEnoughWater", message: "The machine's water tank is low."};
+        }
+        // The tank's own flag, 40522, pushed when it changes. It can say empty
+        // while the vitals still say enough: on 2026-10-19 a `40522 (0)` came
+        // in, the recipe went out anyway, and the machine stopped on
+        // `0x0C no_water` after the brew had started. Refusing here costs
+        // nothing; the machine pushes `40522 (1)` once the tank is filled.
+        if (this.info.waterFeed === "tank" && this.waterPresent === false) {
+            return {
+                kind: "notEnoughWater",
+                message: "The machine says its water tank is empty. Fill it and try again."
+            };
         }
         const state = this.freshState();
         if (state !== null) {
@@ -1225,57 +2021,87 @@ export default class Machine {
      *
      * Resolves once the machine has been committed to, not once the brew is
      * over — the brew's progress arrives as phases.
+     * `verifyTarget` rechecks the selected machine before cleanup or upload.
      */
-    async brew(recipe: Recipe): Promise<void> {
+    async brew(recipe: Recipe, verifyTarget?: () => Promise<void>): Promise<void> {
         this.assertOrdinaryOperation();
+        const generation = this.generation;
         const finish = this.beginOrdinaryOperation();
         try {
-            await this.brewAttempt(recipe);
+            await this.brewAttempt(recipe, verifyTarget);
+        } catch (error) {
+            // A replacement may still be connecting. A dropped link without
+            // a replacement remains eligible for the preflight relink.
+            if (generation !== this.generation && this.connectedId !== null) {
+                throw new BrewOwnershipError(error);
+            }
+            throw error;
         } finally {
             finish();
         }
     }
 
-    private async brewAttempt(recipe: Recipe): Promise<void> {
+    private async brewAttempt(recipe: Recipe, verifyTarget?: () => Promise<void>): Promise<void> {
+        // Pinned to the link this attempt started on, as `connectAttempt` and
+        // `shakeHands` are. The pre-flight below can take several seconds of
+        // asking, and a machine picked by hand meanwhile replaces the link: the
+        // recipe must not go to that machine instead.
+        const generation = this.generation;
         // A fresh attempt: the PRO-mode offer is per-brew, and this was not
         // reached through `switchToProAndRetry`, so the machine may be asked
         // about its mode again if this send also goes nowhere.
         this.retriedInPro = false;
         this.pauseSent = false;
-        // A brew that died on the machine leaves a warning up, and a machine
-        // sitting on a warning will not take a recipe: on device, TRY AGAIN
-        // after a no-beans stop did nothing until the warning was dismissed by
-        // hand. Send it home first -- it is the same pair `cancelBrew` sends.
-        if (this.mayBeShowingAWarning()) await this.sendHome();
-        // Ask how it is doing *now*, every time. Not only when the vitals are
-        // missing: they go stale, and the tank is the whole point of asking.
-        // Telling the user to reconnect is also asking them to do something the
-        // app can do for itself — and on hardware reconnecting did not help,
-        // because the question was being lost rather than refused.
-        // Asked until it answers, not once. The machine loses the question
-        // rather than refusing it, and there is nothing a user's second press
-        // does that this cannot do for them -- so the presses happen here.
-        // Each round opens a fresh session, which beeps; that is the price of
-        // the answer, and the phase says what the beeping is for.
-        for (let round = 0; this.isConnected(); round++) {
-            if (round > 0) {
-                this.setPhase({name: "waking"});
-                await this.gap();
+        this.recentControlPurpose = null;
+        // A CANCEL pressed while this attempt is still preparing must stop it
+        // before the recipe goes out, not after.
+        const ticket = this.cancelTicket;
+        // The vitals this link already heard are used as they are: the
+        // official app brews on its connect-time reading, and asking again
+        // costs a handshake, which beeps (2026-10-19 owner report). Only a
+        // link with no vitals, vitals older than `INFO_FRESH_MS`, or a cached
+        // low tank (which may have been filled since, and would otherwise
+        // refuse the brew on a stale reading) gets one handshake and one wait
+        // for the vitals that follow it. Never a bare 40521: V12.0D.500
+        // ignores it, and three of them cost ten seconds before the beep.
+        const lowTank = this.info !== null
+            && this.info.waterFeed === "tank" && !this.info.waterEnough;
+        // No `waking` phase for it: that is an active brew phase, and a link
+        // dropped during this one wait must be refused as `notConnected`
+        // (which keeps `useBrew`'s one relink), not reported as lost contact.
+        if (this.isConnected() && (!this.infoIsFresh() || lowTank)) {
+            await this.askHowItIsDoing();
+        }
+        // Replaced, not merely lost: a link that dropped is left to
+        // `brewBlock`, which refuses it as `notConnected` and so keeps the
+        // brew path's one relink. A link that is up again under a newer
+        // generation was opened by somebody else, to whatever they chose.
+        if (generation !== this.generation && this.connectedId !== null) {
+            throw new Error("The machine connection changed.");
+        }
+        if (ticket !== this.cancelTicket) return;
+        if (verifyTarget !== undefined) {
+            await verifyTarget();
+            if (ticket !== this.cancelTicket) return;
+            if (generation !== this.generation && this.isConnected()) {
+                throw new Error("The machine connection changed.");
             }
-            const answered = await this.askHowItIsDoing();
-            // A machine that has introduced itself before is asked once and no
-            // more: the ask is for the water level, which goes stale, and it
-            // is not worth another round of beeping to refresh what we already
-            // roughly know. Only a machine we have never heard from at all is
-            // worth pestering, because without it the brew cannot start.
-            if (answered || this.info !== null) break;
-            if (round + 1 >= BREW_INFO_ROUNDS) break;
+        }
+        // Clearing an earlier warning sends commands too. Verify the serial
+        // learned above before touching a machine found by a stale-id scan.
+        await this.clearForBrew();
+        if (ticket !== this.cancelTicket) return;
+        if (generation !== this.generation && this.connectedId !== null) {
+            throw new Error("The machine connection changed.");
         }
         await this.brewOnce(recipe);
     }
 
     private async brewOnce(recipe: Recipe): Promise<void> {
         this.assertOrdinaryOperation();
+        const generation = this.generation;
+        const ticket = this.cancelTicket;
+        const autoStart = this.autoStart;
         const blocked = this.brewBlock(recipe);
         if (blocked !== null) {
             // The phase as well as the throw. The caller gets an exception to
@@ -1297,15 +2123,16 @@ export default class Machine {
         this.pendingCommit = null;
         this.committed = false;
 
+        // No handshake in the burst. The reference re-sends one at the start
+        // of every brew, but the reference connects for each brew, so that
+        // is its connect handshake. On a held link the session opened at
+        // connect (or by the pre-flight above) is the one the official app
+        // brews in, without a second beep.
         try {
             // This whole sequence, gaps and all, mirrors `run_brew` in the
             // reference implementation, which is the only brew sequence we have
             // that is known to work on real hardware.
-            await this.sendPaced([
-                // The handshake again, immediately before the recipe. The one
-                // sent at connect may be many minutes old by now, and the
-                // reference re-sends it at the start of every brew.
-                buildType1(8100, [185, 1]),
+            const sent = await this.sendPaced([
                 // The dose has to travel whether or not there is a bypass: the
                 // machine needs it to grind correctly, and skipping this frame
                 // makes the grind drift. Tea sends no bypass at all -- the
@@ -1339,26 +2166,32 @@ export default class Machine {
                 ]),
                 // The commit is the frame that sets a burr spinning, so it is
                 // the one the user may want to keep for themselves.
-                ...(this.autoStart ? [commit] : [])
+                ...(autoStart ? [commit] : [])
             ]);
-            // The first frame of that burst was a handshake, so the session is
-            // good again and the next question does not need to beep for one.
-            this.lastHandshakeAt = Date.now();
+            if (ticket !== this.cancelTicket) return;
+            if (generation !== this.generation) {
+                throw new BrewUploadError(new Error("The machine connection changed."));
+            }
+            if (!sent) return;
             // The burst carried the commit when auto-start is on, so from here
             // the machine is starting itself and needs nothing from the user.
-            this.committed = this.autoStart;
+            this.committed = autoStart;
         } catch (error) {
+            if (ticket !== this.cancelTicket) return;
             // Without this the brew is left in `sending` with no timer armed —
             // the phase is only ever left by an acknowledgement that can no
             // longer come, so the brew screen would spin for good.
-            this.setPhase({
-                name: "failed", reason: "rejected",
-                detail: error instanceof Error ? error.message : undefined
-            });
-            throw error;
+            if (generation === this.generation) {
+                this.setPhase({
+                    name: "failed", reason: "rejected",
+                    detail: error instanceof Error ? error.message : undefined
+                });
+            }
+            if (error instanceof SlotOperationError) throw error;
+            throw new BrewUploadError(error);
         }
 
-        if (!this.autoStart) {
+        if (!autoStart) {
             // Uploaded, not committed. Nothing is timed from here: the machine
             // is holding a recipe quite happily, and the only thing outstanding
             // is a person.
@@ -1381,6 +2214,8 @@ export default class Machine {
      */
     async startBrew(): Promise<void> {
         this.assertOrdinaryOperation();
+        const generation = this.generation;
+        const ticket = this.cancelTicket;
         const commit = this.pendingCommit;
         if (commit === null) throw new Error("There is no recipe waiting to be started.");
         this.pendingCommit = null;
@@ -1388,11 +2223,18 @@ export default class Machine {
         try {
             await this.send(commit);
         } catch (error) {
-            this.setPhase({
-                name: "failed", reason: "rejected",
-                detail: error instanceof Error ? error.message : undefined
-            });
+            if (ticket !== this.cancelTicket) return;
+            if (generation === this.generation) {
+                this.setPhase({
+                    name: "failed", reason: "rejected",
+                    detail: error instanceof Error ? error.message : undefined
+                });
+            }
             throw error;
+        }
+        if (ticket !== this.cancelTicket) return;
+        if (generation !== this.generation) {
+            throw new Error("The machine connection changed during the brew start.");
         }
         this.committed = true;
         this.armAckTimer();
@@ -1413,16 +2255,43 @@ export default class Machine {
     }
 
     /** Switch the machine to PRO, then send the recipe again. Once. */
-    async switchToProAndRetry(recipe: Recipe): Promise<void> {
+    async switchToProAndRetry(recipe: Recipe, verifyTarget?: () => Promise<void>): Promise<void> {
         this.assertOrdinaryOperation();
-        this.retriedInPro = true;
-        // Byte-exact, confirmed on hardware: "00000000" is PRO, "91327856" EASY.
-        await this.send(buildType2(11511, ascii("00000000")));
-        // The brew opens with a handshake, and without this pause that
-        // handshake would tread on the mode frame -- the one unpaced seam in
-        // the whole sequence, at the position where a lost frame costs most.
-        await this.gap();
-        await this.brewOnce(recipe);
+        const finish = this.beginOrdinaryOperation();
+        try {
+            const generation = this.generation;
+            const ticket = this.cancelTicket;
+            const canContinue = (): boolean => {
+                if (ticket !== this.cancelTicket) return false;
+                if (generation !== this.generation) throw new Error("The machine connection changed.");
+                return true;
+            };
+            if (verifyTarget !== undefined) {
+                await verifyTarget();
+                if (!canContinue()) return;
+            }
+            this.retriedInPro = true;
+            // Byte-exact, confirmed on hardware: "00000000" is PRO, "91327856" EASY.
+            await this.send(buildType2(11511, ascii("00000000")));
+            // The brew opens with a handshake, and without this pause that
+            // handshake would tread on the mode frame -- the one unpaced seam in
+            // the whole sequence, at the position where a lost frame costs most.
+            await this.gap();
+            if (!canContinue()) return;
+            // Renewed after a mode change, as it always was. Nobody has looked at
+            // whether a session survives one, and this path is rare enough that a
+            // beep is the cheaper risk.
+            await this.shakeHands();
+            await this.gap();
+            if (!canContinue()) return;
+            if (verifyTarget !== undefined) {
+                await verifyTarget();
+                if (!canContinue()) return;
+            }
+            await this.brewOnce(recipe);
+        } finally {
+            finish();
+        }
     }
 
     private armAckTimer(): void {
@@ -1470,21 +2339,130 @@ export default class Machine {
     }
 
     /**
-     * Stop whatever is happening and put the machine back on its home screen.
+     * Wait for the next state report `accept` takes, or give up.
      *
-     * Paced, and through `sendPaced` rather than two bare writes: the pacing is
-     * what a burst of Write Without Response needs to survive at all, and going
-     * through it is also what takes the radio away from a brew sequence that
-     * may still be mid-flight.
+     * Listening starts at the call, so call it before sending the frame that
+     * provokes the report: the answer can arrive inside the write.
+     *
+     * @returns the state reported, or null when none came in time.
      */
-    private async sendHome(): Promise<void> {
-        await this.sendPaced([buildType1(40519, [1]), buildType1(8022)]);
+    private waitForState(accept: (state: number) => boolean, signal?: AbortSignal): Promise<number | null> {
+        return this.waitForNotification(this.stateReplyMs, null,
+            (parsed) => (parsed.kind === "status" && accept(parsed.state) ? parsed.state : undefined), signal);
     }
 
-    /** Stop a brew and put the machine back on its home screen. */
-    async cancelBrew(): Promise<void> {
-        await this.sendHome();
-        this.setPhase({name: "cancelled"});
+    /**
+     * Send one cancel (40519) and wait for the machine to say it is startable.
+     *
+     * Every 40519 beeps, so a cancel already in flight is shared rather than
+     * repeated. Owner logs of 2026-10-19 (V12.0D.500) caught two and three of
+     * them a second apart, each one a beep, after the machine had already
+     * reported `0x41` to the first. The old pair, 40519 then 8022 after a
+     * fixed gap, gave the machine no say in when it was done, and a second
+     * caller inside that gap sent a second 40519.
+     *
+     * Through `sendPaced`, which takes the radio away from a brew sequence
+     * that may still be mid-flight. A machine that never reports is waited on
+     * for `STATE_REPLY_MS` and no longer.
+     */
+    private cancelOnce(): Promise<void> {
+        if (this.cancelling !== null) return this.cancelling;
+        const run = async (): Promise<void> => {
+            const generation = this.generation;
+            const settled = this.waitForState((state) => STARTABLE.has(state));
+            await this.sendPaced([buildType1(40519, [1])]);
+            await settled;
+            if (generation !== this.generation) {
+                throw new Error("The machine connection changed during cancellation.");
+            }
+        };
+        const tracked: Promise<void> = run().finally(() => {
+            if (this.cancelling === tracked) this.cancelling = null;
+        });
+        this.cancelling = tracked;
+        return tracked;
+    }
+
+    /**
+     * Get a machine that may be sitting on a warning ready for a recipe.
+     *
+     * Nothing at all after a brew that ended cleanly, as before. Otherwise the
+     * last state the machine reported decides: a startable one (idle,
+     * complete, ready) needs nothing, and anything else gets one cancel. A
+     * link with no state report yet (a fresh reconnect sends none) asks with
+     * 8022 first, the back-to-home the official app sends on connect
+     * (`ble-protocol.md`), and cancels only when the answer is not startable
+     * or no answer comes. No 8022 follows the cancel here: the machine
+     * reporting a startable state is what it was for.
+     */
+    private async clearForBrew(): Promise<void> {
+        if (this.userCancel !== null) {
+            await this.userCancel;
+            return;
+        }
+        if (!this.mayBeShowingAWarning()) return;
+        if (this.cancelling !== null) {
+            await this.cancelling;
+            return;
+        }
+        if (!this.isConnected() || this.info === null) return;
+        let state = this.state;
+        if (state === null) {
+            const generation = this.generation;
+            const ticket = this.cancelTicket;
+            const answered = this.waitForState(() => true);
+            await this.sendPaced([buildType1(8022)]);
+            state = await answered;
+            if (generation !== this.generation) {
+                throw new Error("The machine connection changed during brew preparation.");
+            }
+            if (ticket !== this.cancelTicket) return;
+        }
+        if (state !== null && STARTABLE.has(state)) return;
+        await this.cancelOnce();
+    }
+
+    /**
+     * Stop a brew and put the machine back on its home screen.
+     *
+     * One 40519, then the machine's own report that it has stopped, then the
+     * 8022 the official app sends after a cancel. A second tap while this is
+     * under way joins it and sends nothing.
+     */
+    cancelBrew(): Promise<void> {
+        if (this.userCancel !== null) return this.userCancel;
+        const ticket = ++this.cancelTicket;
+        // A recipe held back for START is withdrawn at once, not when the
+        // machine answers: a START pressed in that window must find nothing.
+        this.pendingCommit = null;
+        const generation = this.generation;
+        const run = async (): Promise<void> => {
+            try {
+                await this.cancelOnce();
+                // Neither the 8022 nor the phase belongs on a replacement link.
+                if (generation !== this.generation) {
+                    throw new Error("The machine connection changed during cancellation.");
+                }
+                await this.sendPaced([buildType1(8022)]);
+                if (generation !== this.generation) {
+                    throw new Error("The machine connection changed during cancellation.");
+                }
+                this.setPhase({name: "cancelled"});
+            } catch (error) {
+                if (generation === this.generation && ticket === this.cancelTicket
+                    && (this.phase.name === "waking" || this.phase.name === "sending"
+                        || this.phase.name === "readyToStart")) {
+                    this.setPhase({name: "failed", reason: "cancelUnconfirmed",
+                        detail: error instanceof Error ? error.message : undefined});
+                }
+                throw error;
+            }
+        };
+        const tracked: Promise<void> = run().finally(() => {
+            if (this.userCancel === tracked) this.userCancel = null;
+        });
+        this.userCancel = tracked;
+        return tracked;
     }
 
     /**
@@ -1531,6 +2509,172 @@ export default class Machine {
         this.assertOrdinaryOperation();
         this.leavePause();
         await this.send(buildType1(COMMAND_RESUME, [1]));
+    }
+
+    // ——— Machine Settings (evidence-backed, V12.0D.500 2026-11-02) ————————
+
+    /**
+     * Set the temperature unit and wait for readback confirmation.
+     *
+     * Sends 8010 with the unit value, then waits for a 40521 info frame
+     * with the updated tempUnit_40 field. Returns the confirmed unit.
+     *
+     * @param unit 0 = Fahrenheit, 1 = Celsius
+     * @returns the unit confirmed by the machine, or null if no readback
+     */
+    async setTemperatureUnit(unit: 0 | 1): Promise<0 | 1 | null> {
+        this.assertOrdinaryOperation();
+        const generation = this.generation;
+        await this.send(buildType1(8010, [unit]));
+        // Wait for the info blob with updated tempUnit_40
+        const info = await this.waitForInfo((info) => info.settingsRaw?.temperatureUnit === unit, 3000);
+        if (info === null || generation !== this.generation) return null;
+        return info.settingsRaw?.temperatureUnit as 0 | 1 ?? null;
+    }
+
+    /**
+     * Set the weight unit and wait for readback confirmation.
+     *
+     * Sends 8005 with the unit value, then waits for a 40521 info frame
+     * with the updated weightUnit_41 field. Returns the confirmed unit.
+     *
+     * @param unit 0 = ml, 1 = g, 2 = oz
+     * @returns the unit confirmed by the machine, or null if no readback
+     */
+    async setWeightUnit(unit: 0 | 1 | 2): Promise<0 | 1 | 2 | null> {
+        this.assertOrdinaryOperation();
+        const generation = this.generation;
+        await this.send(buildType1(8005, [unit]));
+        const info = await this.waitForInfo((info) => info.settingsRaw?.weightUnit === unit, 3000);
+        if (info === null || generation !== this.generation) return null;
+        return info.settingsRaw?.weightUnit as 0 | 1 | 2 ?? null;
+    }
+
+    /**
+     * Set the display brightness and wait for readback confirmation.
+     *
+     * Sends 8103 with the brightness level, then waits for a 40521 info frame
+     * with the updated ledType_38 field. Returns the confirmed level.
+     *
+     * @param level 0 = off/dim, 1 = dim, 8 = mid, 15 = bright
+     * @returns the level confirmed by the machine, or null if no readback
+     */
+    async setBrightness(level: 0 | 1 | 8 | 15): Promise<0 | 1 | 8 | 15 | null> {
+        this.assertOrdinaryOperation();
+        const generation = this.generation;
+        const oldBrightness = this.info?.settingsRaw?.brightness;
+        await this.send(buildType1(8103, [level]));
+        // Machine may report intermediate values; wait for a valid brightness
+        // that differs from the old value (or matches target if old was null).
+        const info = await this.waitForInfo(
+            (info) => info.settingsRaw?.brightness !== undefined
+                && (oldBrightness === undefined || info.settingsRaw?.brightness !== oldBrightness)
+                && [0, 1, 8, 15].includes(info.settingsRaw.brightness!),
+            3000
+        );
+        if (info === null || generation !== this.generation) return null;
+        return info.settingsRaw?.brightness as 0 | 1 | 8 | 15 ?? null;
+    }
+
+    /**
+     * Set the water source and wait for readback confirmation.
+     *
+     * Sends 4508 with the source value, then waits for a 40521 info frame
+     * with the updated waterFeed_36 field. Returns the confirmed source.
+     *
+     * @param source 0 = tank, 1 = tap
+     * @returns the source confirmed by the machine, or null if no readback
+     */
+    async setWaterSource(source: 0 | 1): Promise<0 | 1 | null> {
+        this.assertOrdinaryOperation();
+        const generation = this.generation;
+        await this.send(buildType1(4508, [source]));
+        const info = await this.waitForInfo((info) => info.waterFeed === (source === 1 ? "tap" : "tank"), 3000);
+        if (info === null || generation !== this.generation) return null;
+        return info.waterFeed === "tap" ? 1 : 0;
+    }
+
+    /**
+     * Read the current pour radius setting.
+     *
+     * Sends 11506 (type 2), then waits for a 40521 info frame
+     * with the updated pouringRadius_55 field. Returns the radius value.
+     */
+    async readPourRadius(): Promise<number | null> {
+        this.assertOrdinaryOperation();
+        const generation = this.generation;
+        await this.send(buildType2(11506, new Uint8Array()));
+        const info = await this.waitForInfo((info) => info.settingsRaw?.pourRadius !== undefined, 3000);
+        if (info === null || generation !== this.generation) return null;
+        return info.settingsRaw?.pourRadius ?? null;
+    }
+
+    /**
+     * Read the current vibration amplitude setting.
+     *
+     * Sends 11508 (type 2), then waits for a 40521 info frame
+     * with the updated vibrationInit_59 field. Returns the vibration value.
+     */
+    async readVibrationAmplitude(): Promise<number | null> {
+        this.assertOrdinaryOperation();
+        const generation = this.generation;
+        await this.send(buildType2(11508, new Uint8Array()));
+        const info = await this.waitForInfo((info) => info.settingsRaw?.vibrationAmplitude !== undefined, 3000);
+        if (info === null || generation !== this.generation) return null;
+        return info.settingsRaw?.vibrationAmplitude ?? null;
+    }
+
+    /**
+     * Wait for a 40521 MachineInfo frame matching the predicate.
+     *
+     * @param predicate Function that returns true when the info matches what we expect
+     * @param timeoutMs Maximum time to wait
+     * @returns the MachineInfo if matched, null on timeout
+     */
+    private waitForInfo(
+        predicate: (info: MachineInfo) => boolean,
+        timeoutMs: number
+    ): Promise<MachineInfo | null> {
+        return new Promise((resolve) => {
+            let settled = false;
+            const off = this.onNotification((parsed) => {
+                if (settled) return;
+                if (parsed.kind === "info" && predicate(parsed)) {
+                    settled = true;
+                    off();
+                    // Ensure this.info is updated (receiveFrame does this too,
+                    // but updating here guarantees consistency for the caller)
+                    this.info = parsed;
+                    this.infoAt = Date.now();
+                    this.announceLink();
+                    resolve(parsed);
+                }
+            });
+            const timer = setTimeout(() => {
+                if (!settled) {
+                    settled = true;
+                    off();
+                    resolve(null);
+                }
+            }, timeoutMs);
+            timer.unref?.();
+        });
+    }
+
+    /**
+     * Request a fresh 40521 MachineInfo blob from the machine.
+     *
+     * Sends the 8100 handshake (which triggers the info blob) and waits
+     * for the info frame. Returns the MachineInfo or null on timeout.
+     */
+    async refreshInfo(): Promise<MachineInfo | null> {
+        this.assertOrdinaryOperation();
+        const generation = this.generation;
+        // The handshake triggers the info blob on V12.0D.500
+        await this.send(buildType1(8100, [185, 1]));
+        const info = await this.waitForInfo(() => true, 4000);
+        if (info === null || generation !== this.generation) return null;
+        return info;
     }
 
     /**
@@ -1699,11 +2843,10 @@ export default class Machine {
         if (code === EVENT.COFFEE_RESUMED) return;
 
         if (code === EVENT.ERROR_IDLING) {
-            // During grinding the machine is almost certainly flashing +BEANS:
-            // it stops the burr and idles rather than reporting an empty
-            // hopper as its own event. Outside grinding it is what it says.
+            // An idle event during grinding suggests missing beans, but only
+            // state 0x0F confirms that. Keep the observation distinct.
             this.setPhase(this.phase.name === "grinding"
-                ? {name: "failed", reason: "noBeans"}
+                ? {name: "failed", reason: "grindingStopped"}
                 : {name: "failed", reason: "idling"});
             return;
         }
@@ -1766,6 +2909,7 @@ export default class Machine {
     }
 
     private forget(): void {
+        this.controlSession?.invalidate(new ControlOperationError("The control link was lost. Recovery is retained."));
         ++this.generation;
         ++this.sequence;
         this.ordinaryOperations.clear();
@@ -1792,6 +2936,19 @@ export default class Machine {
         // tank is full and the mode is PRO about a machine it is no longer
         // talking to.
         this.info = null;
+        this.infoAt = 0;
+        this.waterPresent = null;
+        // A cancel waiting on the old link's answer is not one a new link can
+        // share.
+        this.cancelling = null;
+        this.userCancel = null;
+        this.controlStateAbort?.();
+        this.controlStateAbort = null;
+        this.controlStateProbe = null;
+        this.lastControlTxAt = 0;
+        this.controlStateSeen = false;
+        this.recentControlPurpose = null;
+        this.faultClearedByWaterEvent = false;
         this.state = null;
         this.stateAt = 0;
         // Last, so a listener reading `isConnected()` or `info` sees the link

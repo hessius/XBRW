@@ -1,3 +1,4 @@
+import {useAppearance} from "@/hooks/useAppearance";
 import React, {useEffect, useRef, useState} from "react";
 import {AccessibilityInfo, findNodeHandle, ScrollView} from "react-native";
 import {useLocalSearchParams, useNavigation} from "expo-router";
@@ -9,21 +10,40 @@ import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {useLiveBrewBarGuard} from "@/hooks/useLiveBrewBarGuard";
 import {useRecipeLibrary} from "@/hooks/useRecipeLibrary";
 import {incomingEasyModeRecipe, useEasyModeSlots} from "@/hooks/useEasyModeSlots";
+import {useEasyModePlacement} from "@/hooks/useEasyModePlacement";
 import EasyModeSlots, {slotWriteAvailability} from "@/components/EasyModeSlots";
 import {slotOverlayVisible} from "@/components/EasyModeWriteOverlay";
 import XbrwSheet from "@/components/XbrwSheet";
 import ScreenHeader from "@/components/ScreenHeader";
-import {onAccent, palette} from "@/constants/colors";
+
 import DotMatrixText from "@/components/DotMatrixText";
+import FillLabel from "@/components/FillLabel";
 import {isActiveBrewPhase} from "@/library/machine/Machine";
 import {unavailableSlotPort} from "@/library/slots/slotWriter";
-import {unwrittenSlotCount} from "@/library/slots/slotModel";
+import {SLOT_NAMES, unwrittenSlotCount} from "@/library/slots/slotModel";
+import {notify} from "@/components/XbrwToast";
+import {STABLE_HOST} from "@/constants/views";
+import {sharedSettings, useSetting} from "@/hooks/useSetting";
+import {realLibraryDeps} from "@/library/roasterSync";
+import {
+    saveRoasterChoice, SlotRecipeError, subscribedCatalogues, type RoasterRecipeChoice
+} from "@/library/roasterSearch";
+import type {SlotIndex} from "@/library/slots/slotModel";
+import {asMachineModel} from "@/library/machine/machineModel";
 
 export default function EasyModeScreen() {
-    const {recipeJSON} = useLocalSearchParams<{recipeJSON?: string | string[]}>();
+    const appearance = useAppearance();
+    const {palette} = appearance;
+    const {primary} = appearance;
+    const {recipeJSON, place, placeDeviceId} = useLocalSearchParams<{
+        recipeJSON?: string | string[]; place?: string; placeDeviceId?: string
+    }>();
     const navigation = useNavigation();
     const focused = useIsFocused();
-    const {remembered, machine, status, slotPort} = useMachine();
+    const [selectedModel] = useSetting("machineModel");
+    const [easyModeOneTapWrite] = useSetting("easyModeOneTapWrite");
+    const machineModel = asMachineModel(selectedModel);
+    const {remembered, machine, status, slotPort, connect} = useMachine();
     const {ratingNoteOpen} = useLiveBrew();
     const library = useRecipeLibrary();
     const actual = machine.slotIdentity ?? null;
@@ -36,13 +56,22 @@ export default function EasyModeScreen() {
         ?? (slots.record.experiment?.phase === "active" ? slots.record.experiment.serial : null);
     const serialMatches = retainedSerial == null || actual === null || retainedSerial === actual.serial;
     const [incoming] = useState(() => incomingEasyModeRecipe(recipeJSON));
+    const placement = useEasyModePlacement({
+        enabled: easyModeOneTapWrite && place === "1" && remembered !== "" && placeDeviceId === remembered
+            && deviceId === remembered && focused,
+        recipe: incoming.recipe, deviceId, serial, serialMatches, machine, connect, slots
+    });
+    // Read once from the cached feeds: opening or searching the picker costs
+    // no request. A recipe is fetched only when one is picked.
+    const [roasterCatalogues] = useState(() => subscribedCatalogues(sharedSettings()));
+    const [libraryDeps] = useState(() => realLibraryDeps(sharedSettings()));
     const [leavePrompt, setLeavePrompt] = useState<{
         deviceId: string; serial: string | null; exit: () => void
     } | null>(null);
     const writeRef = useRef<React.ComponentRef<typeof Button>>(null);
     const wasDepartureOpen = useRef(false);
     const sameMachine = leavePrompt?.deviceId === deviceId && leavePrompt.serial === serial;
-    const active = slots.running || (slots.attempt !== null && slots.attempt !== undefined
+    const active = placement.pending || slots.running || (slots.attempt !== null && slots.attempt !== undefined
         && ["writing", "saving", "cancelling"].includes(slots.attempt.status));
     const changed = unwrittenSlotCount(slots.record) > 0;
     // Never revive an old departure after a machine change or recovery operation.
@@ -98,6 +127,27 @@ export default function EasyModeScreen() {
         return () => cancelAnimationFrame(frame);
     }, [departureOpen, focused, active, overlay, ratingNoteOpen]);
 
+    /**
+     * FROM YOUR ROASTERS: fetch the recipe, keep it in the library (as ADD TO
+     * SHELF does), then assign the library's copy so the slot's link holds.
+     */
+    async function assignRoaster(
+        index: SlotIndex, choice: RoasterRecipeChoice, signal: AbortSignal
+    ): Promise<{ok: true} | {ok: false; message?: string}> {
+        let recipe;
+        try {
+            recipe = await saveRoasterChoice(choice, libraryDeps, sharedSettings(), signal);
+        } catch (error) {
+            if (signal.aborted) return {ok: false};
+            return {ok: false, message: error instanceof SlotRecipeError
+                ? error.message : "Couldn't load or save that recipe. Try again."};
+        }
+        if (signal.aborted) return {ok: false};
+        library.refresh();
+        // A refusal is reported by the slot hook, which the picker already shows.
+        return slots.assign(index, recipe) ? {ok: true} : {ok: false};
+    }
+
     function stay(): void {
         setLeavePrompt(null);
     }
@@ -116,10 +166,10 @@ export default function EasyModeScreen() {
     }
 
     return (
-        <YStack flex={1} backgroundColor={palette.base}
+        <YStack {...STABLE_HOST} flex={1} backgroundColor={palette.base}
                 accessibilityElementsHidden={ratingNoteOpen}
                 importantForAccessibility={ratingNoteOpen ? "no-hide-descendants" : "auto"}>
-            <YStack testID="easy-mode-screen" flex={1}
+            <YStack {...STABLE_HOST} testID="easy-mode-screen" flex={1}
                 accessibilityElementsHidden={departureOpen || ratingNoteOpen}
                 importantForAccessibility={departureOpen || ratingNoteOpen ? "no-hide-descendants" : "auto"}
                 pointerEvents={departureOpen ? "none" : "auto"}>
@@ -131,23 +181,47 @@ export default function EasyModeScreen() {
                                        {incoming.error}
                                    </Text>
                                )}
+                               {placement.notice !== null && <Text testID="easy-mode-place-notice"
+                                   selectable accessibilityRole="alert" color={palette.danger} padding="$4">
+                                   {placement.notice}
+                               </Text>}
+                               {easyModeOneTapWrite && place === "1"
+                                   && (placeDeviceId !== remembered || deviceId !== remembered) && (
+                                   <Text accessibilityRole="alert" color={palette.danger} padding="$4">
+                                       This placement was opened for a different machine. Choose the machine and try again.
+                                   </Text>
+                               )}
                            </>}
-                           incoming={incoming.recipe} deviceId={deviceId} serial={serial}
+                           incoming={placement.placing || placement.index === null ? incoming.recipe : undefined}
+                           placing={placement.placing ? {
+                               pending: placement.pending, connecting: placement.connecting,
+                               onPlace: index => void placement.place(index)
+                           } : undefined}
+                           deviceId={deviceId} serial={serial}
                            connected={connected} busy={busy}
                            serialMatches={serialMatches} available={slots.available}
                            running={slots.running} error={slots.error}
                            guardLiveBrewBar={focused}
-                           attempt={slots.attempt} onDismissSuccess={slots.resetAttempt}
+                           attempt={slots.attempt} onDismissSuccess={() => {
+                               slots.resetAttempt();
+                               if (placement.confirmed && incoming.recipe !== undefined && placement.index !== null) {
+                                   notify({tone: "success",
+                                       message: `Written. ${incoming.recipe.displayName()} is in slot ${SLOT_NAMES[placement.index]}.`});
+                                   router.back();
+                               }
+                           }}
                            writeControlRef={writeRef}
                            onRestoreOriginal={() => void slots.restoreTeaOriginal()}
                            onDismissWrite={() => void slots.dismissWrite()}
                            onAssign={slots.assign} onWrite={slots.write}
+                           roasterCatalogues={roasterCatalogues} onAssignRoaster={assignRoaster}
+                           machineModel={machineModel} lookupEnabled={focused}
                            onSetScaleEnabled={slots.setScaleEnabled}
                            onRecover={slots.recover} onCancel={slots.cancel}/>
             </YStack>
             <XbrwSheet open={departureOpen} onOpenChange={open => { if (!open) stay(); }}
                 title="BEFORE YOU LEAVE" heightPercent={60}>
-                <ScrollView contentContainerStyle={{gap: 16}}
+                <ScrollView {...STABLE_HOST} contentContainerStyle={{gap: 16}}
                     accessibilityElementsHidden={!departureOpen}
                     importantForAccessibility={departureOpen ? "auto" : "no-hide-descendants"}
                     pointerEvents={departureOpen ? "auto" : "none"}>
@@ -157,10 +231,10 @@ export default function EasyModeScreen() {
                     </Text>
                     {availability !== null && <Text color={palette.dim}>{availability}</Text>}
                     <Button height="auto" minHeight="$4" paddingVertical="$3"
-                        backgroundColor={palette.text} color={onAccent.text}
+                        backgroundColor={primary.fill} color={primary.ink}
                         disabledStyle={{backgroundColor: palette.text, opacity: 0.45}}
                         disabled={availability !== null} onPress={write}>
-                        <DotMatrixText fontSize={12} weight="bold" color={onAccent.text}>WRITE TO MACHINE</DotMatrixText>
+                        <FillLabel fontSize={12} color={primary.ink}>WRITE TO MACHINE</FillLabel>
                     </Button>
                     <Button height="auto" minHeight="$4" paddingVertical="$3"
                         backgroundColor={palette.raised} color={palette.text} borderWidth={1} borderColor={palette.line}
