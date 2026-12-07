@@ -3,17 +3,68 @@ import React from "react";
 import {Pressable, View} from "react-native";
 import Svg, {Line, Path, Rect} from "react-native-svg";
 
-import {buildProfilePath, PROFILE_STROKE_WIDTH} from "@/components/PourProfile";
+import {PROFILE_STROKE_WIDTH} from "@/components/PourProfile";
+import {pauseSeconds, pourSeconds} from "@/library/brew/brewShape";
 
 import type Pour from "@/library/Pour";
+
+function roundCoord(value: number): number {
+    return Math.round(value * 10) / 10;
+}
+
+/**
+ * Builds the recipe builder's stage preview path across equal per-stage bands.
+ *
+ * Each stage owns an equal horizontal band (matching `bandFor` and the tap
+ * targets). Within a band, a stage with a pause (`pauseTime > 0`) rises for
+ * its pour duration and holds a horizontal plateau for its pause duration; a
+ * stage without a pause (`pauseTime <= 0`, including unset `-1`) rises
+ * continuously across its whole band with no plateau, matching the continuous
+ * pour shown during live brewing.
+ */
+export function buildStageProfilePath(pours: Pour[], width: number, height: number): string {
+    if (pours.length === 0) {
+        return "";
+    }
+
+    const volumeOf = (pour: Pour) => Math.max(pour.volume, 0);
+    const total = pours.reduce((sum, pour) => sum + volumeOf(pour), 0);
+    const points: [number, number][] = [[0, height]];
+    const bandWidth = width / pours.length;
+    let poured = 0;
+
+    for (let i = 0; i < pours.length; i++) {
+        const pour = pours[i];
+        poured += volumeOf(pour);
+        const after = total > 0 ? poured / total : 0;
+        const y = height - after * height;
+        const bandStart = i * bandWidth;
+        const bandEnd = (i + 1) * bandWidth;
+        const pauseSec = pauseSeconds(pour);
+
+        if (pauseSec > 0) {
+            const pourSec = pourSeconds(pour);
+            const span = pourSec + pauseSec;
+            const riseEnd = span > 0 ? bandStart + (pourSec / span) * bandWidth : bandStart;
+            if (riseEnd > bandStart) {
+                points.push([riseEnd, y]);
+            }
+            points.push([bandEnd, y]);
+        } else {
+            points.push([bandEnd, y]);
+        }
+    }
+
+    return "M" + points.map(([x, y]) => `${roundCoord(x)} ${roundCoord(y)}`).join(" L");
+}
 
 /**
  * The volume one full box height represents.
  *
  * Whichever of the totals is larger, so the curve, the target and the bypass
- * all fit and share one axis. `buildProfilePath` normalises a curve to its own
- * total, which would put the plateau at full height whatever the target was and
- * make the target line decorative.
+ * all fit and share one axis. `buildStageProfilePath` normalises a curve to its
+ * own total, which would put the plateau at full height whatever the target was
+ * and make the target line decorative.
  *
  * The bypass is added to the target rather than compared with it, because it is
  * drawn standing on the target line: what has to fit is the two of them
@@ -115,7 +166,7 @@ export default function StageProfile({
 
     const stroke = PROFILE_STROKE_WIDTH;
     const bleed = stroke / 2;
-    const path = buildProfilePath(pours, stageWidth, drawn);
+    const path = buildStageProfilePath(pours, stageWidth, drawn);
     const band = selected !== undefined && bandCount > 0
         ? bandFor(selected === "bypass" ? pours.length : selected, bandCount, width)
         : null;
@@ -156,10 +207,10 @@ export default function StageProfile({
                       fill={palette.text} opacity={0.07}/>
             )}
 
-            {/* Translated to the bottom of the box: buildProfilePath draws from
-                y=0 to y=drawn, and the baseline belongs on the floor.
+            {/* Translated to the bottom of the box: buildStageProfilePath draws
+                from y=0 to y=drawn, and the baseline belongs on the floor.
 
-                Both are skipped when there is no curve. `buildProfilePath`
+                Both are skipped when there is no curve. `buildStageProfilePath`
                 returns "" for a recipe with no stages, and the fill below
                 appends a baseline to it, which produced the path `L338 0 Z` —
                 a subpath that starts with a line rather than a move. That is
