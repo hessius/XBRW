@@ -133,7 +133,7 @@ let chosenThisSession = "";
 export function settingsStore(settings: Settings = sharedSettings()): LinkStore {
     return {
         rememberedId: () => settings.get("machineDeviceId"),
-        rememberId: (id) => rememberMachine(settings, id),
+        rememberId: (id, serial) => rememberMachine(settings, id, serial),
         recordMachine: (reading) => applyMachineReading(settings, reading),
         savedMachines: () => loadSavedMachines(settings),
         chosenId: () => chosenThisSession,
@@ -147,7 +147,8 @@ export type MachineReading = {model: string; name: string};
 /** Where the remembered machine is kept. Injected, so the algorithm is testable. */
 export type LinkStore = {
     rememberedId: () => string;
-    rememberId: (id: string) => void;
+    /** False when the machine was not taken as the saved one (another machine's serial). Nothing else is read as a no. */
+    rememberId: (id: string, serial?: string) => boolean | void;
     /**
      * Record what the machine said it was.
      *
@@ -735,12 +736,18 @@ async function attemptLink(
     // machine's keys: in the old order, a switch from Home to Work would have
     // filed Work's model string under Home.
     if (id !== active) {
-        store.rememberId(id);
+        const taken = store.rememberId(id, machine.info?.serial.trim() ?? "");
         // Written to the history because the consequence of it not happening is
         // invisible until much later: a ten-second scan on every connect, and
         // no connection at launch at all, because the launch path has nothing
         // to reach for.
         machine.note(`remembering ${id}`);
+        // Not taken: it is not the saved machine (a different serial), so what it
+        // says about itself must not be written onto the saved one's entry.
+        if (taken === false) {
+            machine.note(`${id} is not the saved machine, so it is left unsaved`);
+            return;
+        }
     }
     // Every successful connect, not only a new machine: firmware can change
     // under an identifier that did not.
