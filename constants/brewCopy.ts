@@ -197,8 +197,7 @@ export const PAUSABLE: ReadonlySet<string> = new Set([
  * start, and this is where they find out why.
  */
 export const PAUSED_NOTE =
-    "The machine is holding the brew where it is. "
-    + "Its own screen will not say so, and only this app can start it again.";
+    "Only this app can start the brew again. The machine won't say it's paused.";
 
 /**
  * Custom overflow protection, in the words the editor and the live brew share.

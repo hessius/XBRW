@@ -576,6 +576,22 @@ describe("brewing", () => {
         await machine.disconnect();
     });
 
+    it("records what it is about to send and what the machine last said", async () => {
+        // #251: a machine poured the previous recipe, and no log said what had
+        // been uploaded before it or what state the machine was in.
+        const {transport, machine} = await readyMachine();
+        const recipe = brewable();
+        recipe.name = "Private name";
+        await machine.brew(recipe);
+
+        const log = machine.linkHistory.map((entry) => entry.text).join("\n");
+        expect(log).toContain("uploading coffee 18 g, 144+144 ml");
+        expect(log).toMatch(/machine state (unknown|0x[0-9a-f]{2} .+heard \d+ s ago)/);
+        expect(log).toContain("previous upload none this session");
+        expect(log).not.toContain("Private name");
+        expect(brewFrames(transport)).toEqual([8102, 8104, 8001, 8002]);
+    });
+
     it("uses the no-grind opcode for a recipe that does not grind", async () => {
         const {transport, machine} = await readyMachine();
         const recipe = brewable();

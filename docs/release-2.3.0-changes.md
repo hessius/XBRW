@@ -1,0 +1,35 @@
+# 2.3.0 change ledger
+
+2.3.0 is about reliability. These changes are on a development branch;
+integration is not release qualification, and nothing here has been tried on a
+phone or a real machine yet. [Release testing](release-2.3.0-testing.md) is open.
+
+## Connection failures say why (#314)
+
+A failed scan or connection now gives its own reason, including Android's
+refusal to scan after too many scans, which is not retried. After a failure,
+anyone can copy a connection report without turning on Labs. MAC addresses,
+device identifiers and serial numbers are shortened in it. The cause of the
+original report (Pixel 10 Pro, Android 17) is still unknown.
+
+## The stage ladder keeps its size (#294)
+
+The ladder no longer shrinks when the last stage starts or while somebody has
+paused the brew. The pause note is said in the stage card, whose height is
+already reserved, and is shorter than before.
+
+## Shared links can open the app (#177)
+
+The native app claims `https://xbrw.app/import` on iOS and Android. Android's
+association file names the key the 2.2.0 APK is signed with. Apple's needs the
+team ID and is not in the repository. Until both files are published in
+production and a new native build is installed, the links open the browser page
+as before. Preview and development Android builds have other signing keys and
+will not open these links by themselves.
+
+## A record of what each brew sent (#251)
+
+Before each upload the connection log records the dose and pour volumes, whether
+the brew starts by itself, the machine's last known state and its age, and the
+previous upload. What is sent to the machine is unchanged. This is evidence for
+the report of a machine brewing the previous recipe, not a fix for it.

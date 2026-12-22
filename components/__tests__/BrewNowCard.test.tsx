@@ -3,7 +3,7 @@ import {StyleSheet} from "react-native";
 import {cleanup} from "@testing-library/react-native";
 
 import BrewNowCard from "@/components/BrewNowCard";
-import {AGITATION_SENTENCE, LONGEST_NOW_SENTENCE, PATTERN_SENTENCE}
+import {AGITATION_SENTENCE, LONGEST_NOW_SENTENCE, PATTERN_SENTENCE, PAUSED_NOTE}
     from "@/constants/brewCopy";
 import {palette} from "@/constants/colors";
 import Pour, {AGITATION, POUR_PATTERN} from "@/library/Pour";
@@ -178,4 +178,16 @@ describe("BrewNowCard", () => {
         // Any text at all means the card put something on the screen.
         expect(queryByText(/\S/)).toBeNull();
     });
+});
+
+it("says a pause inside the height it already holds, with or without a live stage", async () => {
+    // #294: on a line of its own the note thinned the ladder during the pause.
+    expect(PAUSED_NOTE.length).toBeLessThanOrEqual(LONGEST_NOW_SENTENCE.length);
+
+    const {getByText} = await renderWithProviders(
+        <BrewNowCard pour={undefined} accent="#ffffff" resting={false} hold paused/>
+    );
+
+    expect(getByText("PAUSED")).toBeOnTheScreen();
+    expect(getByText(PAUSED_NOTE)).toBeOnTheScreen();
 });

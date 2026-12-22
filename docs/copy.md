@@ -704,6 +704,7 @@ The brew screen (`app/brew.tsx`) and the phase copy it draws from
 | `brew.now.pattern.spiral` | `components/BrewNowCard.tsx:27` (`PATTERN_WORD`) | Doto pattern word. | `SPIRAL` |
 | `brew.now.pattern.agitation` | `components/BrewNowCard.tsx:28` (`PATTERN_WORD`) | Doto pattern word. | `AGITATION` |
 | `brew.now.heading` | `components/BrewNowCard.tsx:43` | Doto heading for the live stage. `${...}` are RESTING/POURING, the pattern word and the temperature. | `${resting ? "RESTING" : "POURING"} · ${PATTERN_WORD[kind]} · ${temperature}°` |
+| `brew.now.paused` | `components/BrewNowCard.tsx`; `constants/brewCopy.ts` (`PAUSED_NOTE`) | Doto heading and sentence in the live stage card while somebody has paused the brew. | `PAUSED` / `Only this app can start the brew again. The machine won't say it's paused.` |
 | `brew.pattern.centered` | `constants/brewCopy.ts:134` (`PATTERN_SENTENCE.centered`) | Prose clause describing the centred pour. | `Centre pour` |
 | `brew.pattern.circular` | `constants/brewCopy.ts:135` (`PATTERN_SENTENCE.circular`) | Prose clause describing the circular pour. | `Circular pour` |
 | `brew.pattern.spiral` | `constants/brewCopy.ts:136` (`PATTERN_SENTENCE.spiral`) | Prose clause describing the spiral pour. | `Spiral pour` |

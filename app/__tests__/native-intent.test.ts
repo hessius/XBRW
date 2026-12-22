@@ -1,5 +1,6 @@
 import appConfig from "@/app.json";
 import {redirectSystemPath} from "@/app/+native-intent";
+import {fullImportURL} from "@/test-utils/importPageFixtures";
 
 jest.mock("expo-share-intent", () => ({
     getShareExtensionKey: () => "xbrecipewriterShareKey"
@@ -32,6 +33,13 @@ describe("redirectSystemPath", () => {
 
         expect(redirectSystemPath({path, initial: true})).toBeNull();
         expect(redirectSystemPath({path, initial: false})).toBeNull();
+    });
+
+    it.each([true, false])("stays put for an https import link too, initial=%s", (initial) => {
+        const url = fullImportURL();
+        url.hostname = "xbrw.app";
+
+        expect(redirectSystemPath({path: url.toString(), initial})).toBeNull();
     });
 
     it("lets a malformed import link through to the router", () => {

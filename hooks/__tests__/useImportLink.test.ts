@@ -2,6 +2,7 @@ import {renderHook, act} from "@testing-library/react-native";
 import * as Linking from "expo-linking";
 
 import {useImportLink} from "@/hooks/useImportLink";
+import {fullImportURL} from "@/test-utils/importPageFixtures";
 
 let listener: ((event: {url: string}) => void) | undefined;
 const remove = jest.fn();
@@ -120,5 +121,23 @@ describe("useImportLink", () => {
 
         expect(first).not.toHaveBeenCalled();
         expect(second).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["cold", "warm"])("delivers an https link once with its coffee details: %s start", async (start) => {
+        const url = fullImportURL();
+        url.hostname = "xbrw.app";
+        const onLink = jest.fn();
+        if (start === "cold") initial.mockResolvedValue(url.toString());
+
+        await renderHook(() => useImportLink(onLink));
+        await act(async () => {
+            if (start === "warm") listener?.({url: url.toString()});
+        });
+
+        expect(onLink).toHaveBeenCalledTimes(1);
+        expect(onLink).toHaveBeenCalledWith(expect.objectContaining({
+            recipeName: "Producer's morning recipe",
+            coffee: expect.objectContaining({name: "Bag coffee", roaster: "Example Roastery"})
+        }), url.toString());
     });
 });

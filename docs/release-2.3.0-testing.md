@@ -1,0 +1,42 @@
+# 2.3.0 testing checklist
+
+Record the exact commit, native build, phone, system version, machine and
+firmware for each result. Automated tests do not qualify Bluetooth hardware.
+
+## Connection failures (#314)
+
+- [ ] iPhone and Android: connect with the machine switched off. The message
+  suggests closing the official xBloom app, and Copy connection report appears
+  without Labs.
+- [ ] Paste the report. It says how many Bluetooth devices were heard, and shows
+  no full MAC address, device identifier or serial number.
+- [ ] Connect while the official app holds the machine, then again after closing
+  it.
+- [ ] Android: fail to connect repeatedly until scanning is refused. The message
+  says to wait a minute, and connecting works after that.
+
+## Stage ladder (#294)
+
+- [ ] Brew three or more stages. The ladder keeps its size when the last stage
+  starts and through drawdown.
+- [ ] Pause during a pour and during a rest, then resume. The ladder does not
+  move, PAUSED and its note are fully readable, and the stage comes back.
+- [ ] Repeat the pause on the smallest supported phone and with large text.
+
+## Shared links (#177)
+
+Needs a build made after the native change. The Android check needs the release
+signing key, and both need the association files live on `xbrw.app`.
+
+- [ ] Tap an `https://xbrw.app/import?...` link in Notes or Messages with the app
+  closed, and again with it open. The import opens once, with coffee details.
+- [ ] Open `https://xbrw.app/`. It stays in the browser.
+- [ ] Without the app installed, the link opens the import page.
+
+## Brew record (#251)
+
+- [ ] Brew two different recipes in a row. The connection log has one uploading
+  line for each; the second names the first as the previous upload, and what the
+  machine pours matches the second.
+- [ ] Cancel a recipe that is waiting for start, then brew another. Record what
+  the log says and what was poured.

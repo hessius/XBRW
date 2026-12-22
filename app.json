@@ -3,7 +3,7 @@
     "name": "XBRW++",
     "slug": "xbrwplusplus",
     "owner": "hessius",
-    "version": "2.2.0",
+    "version": "2.3.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": [
@@ -16,6 +16,9 @@
       "supportsTablet": false,
       "userInterfaceStyle": "automatic",
       "bundleIdentifier": "com.hessius.xbrwplusplus",
+      "associatedDomains": [
+        "applinks:xbrw.app"
+      ],
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -36,7 +39,29 @@
       "permissions": [
         "android.permission.NFC"
       ],
-      "package": "com.hessius.xbrwplusplus"
+      "package": "com.hessius.xbrwplusplus",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "xbrw.app",
+              "path": "/import"
+            },
+            {
+              "scheme": "https",
+              "host": "xbrw.app",
+              "path": "/import/"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ]
     },
     "web": {
       "bundler": "metro",

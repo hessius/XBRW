@@ -30,7 +30,7 @@ import {parseBagRunRequest} from "@/library/bagRun";
 import {BLOCKED_HEADLINE, BLOCKED_WATER_HEADLINE, blockedWaterCopy,
         ENDED_ON_MACHINE_NOTE, FAILURE_COPY,
         FIRST_BREW_REMINDER, LONGEST_ACTIVE_HEADLINE, NO_RETRY, PAUSABLE,
-        OVERFLOW_PAUSED_HEADLINE, PAUSED_NOTE, PHASE_COPY,
+        OVERFLOW_PAUSED_HEADLINE, PHASE_COPY,
         PRO_MODE_PROMPT, RATING_CAN_WAIT} from "@/constants/brewCopy";
 import {mix} from "@/constants/colors";
 import {useBrewExport, type BrewExportSource} from "@/hooks/useBrewExport";
@@ -761,7 +761,8 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                         unmounts there gives its height back to the band
                         region above, redrawing the ladder mid-brew. */}
                     <BrewNowCard pour={livePour} accent={accent} resting={resting}
-                                 hold={running} />
+                                 hold={running}
+                                 paused={phase.name === "paused" && !overflowPause} />
                 </>
             )}
 
@@ -778,10 +779,6 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                         : (phase.name === "failed" ? phase.detail : undefined)
                           ?? "The machine would not take this brew."}
                 </Text>
-            )}
-
-            {phase.name === "paused" && !overflowPause && (
-                <Text color={palette.warn} fontSize={13}>{PAUSED_NOTE}</Text>
             )}
 
             {/* Outside the band region, so the ladder's budget already has
