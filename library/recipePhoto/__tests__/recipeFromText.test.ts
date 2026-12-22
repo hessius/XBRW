@@ -51,6 +51,20 @@ describe("a coffee bag", () => {
     });
 });
 
+describe("waits", () => {
+    it("runs a wait to the next pour, past a swirl in between", () => {
+        const reading = read(page("15 g coffee | 250 g water", "0:00 Pour 50 g of water to bloom",
+            "0:10 - 0:15 Gently swirl", "0:45 - 1:00 Pour up to 100 g total", "1:10 Pour up to 250 g total"));
+        expect(volumes(reading)).toEqual([50, 50, 150]);
+        expect(pauses(reading)).toEqual([28, 8, 0]);
+    });
+
+    it("says so when the picture gives none", () => {
+        const reading = read(page("Coffee 20 g", "Water 300 g", "1st pour 120g", "2nd pour 180g"));
+        expect(reading.checks.join(" ")).toContain("no pauses between the pours");
+    });
+});
+
 describe("pours or running totals", () => {
     it("reads unmarked figures as totals when the last one is the water", () => {
         const reading = read(page("15g coffee", "250g water", "0:00 50g", "0:45 150g", "1:30 250g"));

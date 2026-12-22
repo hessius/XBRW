@@ -95,15 +95,13 @@ function resolveVolumes(steps: readonly Step[], water: number | undefined, dose:
 }
 
 /** Seconds of waiting after each step's water stops. */
-function resolvePauses(steps: readonly Step[], volumes: readonly number[], flows: readonly number[],
-                       endOf: (step: Step) => number | undefined, tea: boolean): number[] {
+function resolvePauses(steps: readonly Step[], volumes: readonly number[], flows: readonly number[]): number[] {
     return steps.map((step, index) => {
         if (step.pause !== undefined) return step.pause;
-        // A steep's time is how long the leaves sit, which is what the pause is.
-        if (tea) return step.duration ?? 0;
         const pouring = Math.round(volumes[index] / (flows[index] / 10));
-        const end = endOf(step);
-        if (index < steps.length - 1 && step.start !== undefined && end !== undefined) {
+        // The next step that pours. "0:10 swirl" in between ends nothing.
+        const end = steps[index + 1]?.start;
+        if (step.start !== undefined && end !== undefined) {
             return Math.max(0, end - step.start - pouring);
         }
         // A duration on the last step is the drawdown, and the machine is done by then.
@@ -191,11 +189,7 @@ export function recipeFromText(lines: readonly TextLine[], options: Options): Ph
         const flows = measured.map((step) =>
             step.flow !== undefined && step.flow >= FLOW_RATE.min && step.flow <= FLOW_RATE.max
                 ? step.flow : DEFAULT_FLOW);
-        const nextStart = (step: Step): number | undefined => {
-            const after = allSteps.slice(allSteps.findIndex((other) => other.text === step.text) + 1);
-            return after.find((other) => other.start !== undefined)?.start;
-        };
-        const pauses = resolvePauses(measured, volumes, flows, nextStart, false);
+        const pauses = resolvePauses(measured, volumes, flows);
         const stepTemperatures = measured.flatMap((step) => step.temperature ?? []);
         const fallback: Reading | undefined = wide ?? stepTemperatures[0];
         let current = fallback?.value ?? DEFAULT_COFFEE_TEMPERATURE;
@@ -240,6 +234,10 @@ export function recipeFromText(lines: readonly TextLine[], options: Options): Ph
         });
         if (measured.some((step, index) => step.pause === undefined && pauses[index] > 0)) {
             checks.push("The pauses are worked out from the times in the picture, less the time xBloom takes to pour.");
+        }
+        if (measured.length > 1 && measured.every((step) =>
+            step.pause === undefined && step.start === undefined && step.duration === undefined)) {
+            filledIn.push("no pauses between the pours");
         }
         if (measured.length > 0 && measured.every((step) => step.pattern === undefined)) {
             filledIn.push("a centred pour");

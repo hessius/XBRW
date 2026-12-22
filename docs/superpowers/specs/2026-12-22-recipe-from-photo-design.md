@@ -1,8 +1,8 @@
 # Recipe from a photo or screenshot (#309)
 
 Status: built for 2.4.0, not yet tried on a phone. Base: `develop` at `a3bee8f`.
-The native code has not been compiled: the session that wrote it had neither
-Xcode nor the Android SDK.
+The Android module compiles, and the merged manifest has no CAMERA permission.
+The iOS module has not been compiled: that needs Xcode.
 
 ## Flow
 
@@ -37,8 +37,8 @@ Rules that matter:
   in the manifest the BrewMind browser refuses to open its own camera. It is
   blocked in `app.json`, and the module hands the photo to the camera app instead.
 - **Google's usage figures.** ML Kit reports usage to Google, against the app's
-  "no analytics" text. The screen and PRIVACY.md now say so. Jesper has been asked
-  to choose between this, iPhone only, and an open-source reader on Android.
+  "no analytics" text. The screen and PRIVACY.md now say so. Jesper chose
+  this on 2026-12-22 over iPhone only and an open-source reader on Android.
 - **No language model.** Rules can be tested and say what they were unsure of.
 - An app built without the module does not show the door.
 
@@ -46,7 +46,7 @@ Rules that matter:
 
 - Accuracy on real bags and screenshots is unknown. COPY THE TEXT THAT WAS READ
   gives the text with its boxes, which can go into the tests as a fixture.
-- Compile and run on an iPhone and an Android phone. On Android, also open the
-  camera inside BrewMind, and check that the merged manifest has no CAMERA.
+- Compile the iOS module, and run on an iPhone and an Android phone. On Android,
+  also open the camera inside BrewMind.
 - An Android phone that ends the app while the camera is open loses the photo.
 - Only Latin script, and labels in English.

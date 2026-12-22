@@ -67,7 +67,7 @@ export default function NetworkScreen() {
                         None of them happen in the background. There is no XBRW++
                         account to sign in to, no analytics of ours and no crash
                         reporting, and the app speaks to a server only when
-                        something you did asks it to. The exception is Google's
+                        something you did asks it to. The exception is Google&apos;s
                         text reader on Android, which is listed last.
                     </Paragraph>
                 </YStack>
