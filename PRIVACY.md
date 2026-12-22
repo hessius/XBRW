@@ -2,7 +2,10 @@
 
 **XBRW++**
 
-Last updated: 2026-09-29
+Last updated: 2026-12-22
+
+XBRW++ is developed by Jesper Hessius. This policy covers the iPhone and
+Android versions of the app.
 
 ## The short version
 
@@ -23,7 +26,7 @@ the developer to see any of it unless you choose to share a recipe.
 
 ## When XBRW++ uses the network
 
-Five cases, all of which only happen because of something you did. The app
+The cases below, all of which start with something you did. The app
 also lists them on a screen of its own, under Settings and "What leaves this
 device", with what each request carries and a link to the code that makes it.
 That screen is checked by a test that walks the source for calls to the
@@ -81,6 +84,24 @@ from your library. Searching and filtering happen on your device, over the rows
 already fetched. The in-app list of every request spells those bodies out in
 full.
 
+**Following a roaster.** If you subscribe to a roaster's list of coffees, or turn
+on a built-in list, the app fetches that list from the address it was published
+at: when you open the app, at most once every 12 hours, and when you tap
+Refresh. The publisher sees your IP address and which list was asked for, and
+nothing else. Pausing or ending the subscription stops it. The built-in xBloom
+Collective list, when enabled, comes from a service run by XBRW++.
+
+**Building a recipe in BrewMind.** If you choose BrewMind under New recipe, the
+app opens BrewMind's website inside the app. BrewMind sees what any website
+sees, including your IP address and any cookies it sets, and whatever you type
+or upload there, such as a photo of a coffee bag. That is covered by BrewMind's
+privacy policy, not this one. The app sends it nothing from your library.
+
+**Opening an import link in a browser.** An xbrw.app import link opened in a
+browser instead of the app is answered by a page run by XBRW++. The link,
+including the coffee details in it, reaches that page's server, which asks
+xBloom for the recipe. No account or library data is involved.
+
 **Loading a photo.** Recipes from xBloom carry a picture: the pod's coffee, or
 the avatar of whoever shared it. Wherever one is shown, in the hub, in an import
 preview, or on a recipe already saved in your library, the app fetches it from
@@ -90,7 +111,7 @@ xBloom's, not ours, so it is not a fixed one; the app drops any address that is
 not HTTPS, and sends it nothing else. This is the only case that can happen while you are
 looking only at your own library.
 
-**Those five are the only things that use the network.** Leave them alone and
+**Those are the only things that use the network.** Leave them alone and
 XBRW++ sends nothing anywhere: reading cards, writing cards, editing, backup
 and restore all work with the network off.
 
@@ -113,9 +134,10 @@ one, XBRW++ does not switch the radio on at all. The link goes to the
 machine and nowhere else: no brew, no recipe and no machine identifier is sent
 over the network, and nothing about a brew is recorded off your device. The
 machine's identifier is stored on your device so a later session can reconnect
-without scanning, and "Forget this machine" in Settings deletes it. XBRW++
-declares no Bluetooth background mode, so the link is dropped when the app
-leaves the foreground.
+without scanning, and "Forget this machine" in Settings deletes it. On iPhone,
+XBRW++ declares the Bluetooth background mode so that a brew in progress can be
+followed while the app is in the background. On Android it runs no background
+service.
 
 **Clipboard.** Read only in direct response to a paste action you take, in
 order to pick up an xBloom link. The app does not read the clipboard in the

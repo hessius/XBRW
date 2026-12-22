@@ -100,4 +100,21 @@ describe("SupportTile", () => {
         expect(screen.getByText(SUPPORT_BODY)).toBeTruthy();
         openURL.mockRestore();
     });
+
+    describe("in the Google Play build", () => {
+        const before = process.env.EXPO_PUBLIC_DISTRIBUTION;
+        beforeEach(() => {
+            process.env.EXPO_PUBLIC_DISTRIBUTION = "play";
+        });
+        afterEach(() => {
+            if (before === undefined) delete process.env.EXPO_PUBLIC_DISTRIBUTION;
+            else process.env.EXPO_PUBLIC_DISTRIBUTION = before;
+        });
+
+        it("shows neither the header action nor the tile", async () => {
+            await renderWithProviders(<><SupportAction/><SupportTile/></>);
+            expect(screen.queryByText(SUPPORT_TITLE)).toBeNull();
+            expect(screen.queryByRole("link")).toBeNull();
+        });
+    });
 });

@@ -4,6 +4,7 @@ import {Text, XStack, YStack} from "tamagui";
 
 import DotIcon from "@/components/DotIcon";
 import {openLink} from "@/components/openLink";
+import {supportLinkAllowed} from "@/constants/distribution";
 import {useAppearance} from "@/hooks/useAppearance";
 
 /** Where the tap goes. */
@@ -15,6 +16,7 @@ export const SUPPORT_BODY =
 
 export function SupportAction() {
     const {palette, onBrand} = useAppearance();
+    if (!supportLinkAllowed()) return null;
     return (
         <Pressable testID="support-action" accessibilityRole="link"
                    accessibilityLabel={`${SUPPORT_TITLE}. Opens in your browser.`}
@@ -61,6 +63,7 @@ export function SupportAction() {
  */
 export default function SupportTile() {
     const {palette, onBrand} = useAppearance();
+    if (!supportLinkAllowed()) return null;
     return (
         // One label for the whole tile, the way `SettingsActionRow` composes
         // its label and detail: the body is the reason for the tap, not a hint,

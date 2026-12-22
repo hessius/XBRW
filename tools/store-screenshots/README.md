@@ -102,6 +102,22 @@ There is no privacy slide any more. It claimed "No cloud. No account.", which
 2.0 made untrue, and the honest shorter version was not worth a slot that could
 show a feature instead.
 
+## Google Play
+
+`/play` holds the Google Play graphics: eight phone screenshots at 1080x1920 and
+the 1024x500 feature graphic. Play refuses anything taller than 2:1, so the
+iPhone sizes cannot be reused. The page has no iPhone frame, no mention of the
+official app and no roasters' packaging, for the reasons given at the top of
+`src/app/play/page.tsx`.
+
+```bash
+bun run export:play          # -> out/play/, with the dev server running
+```
+
+It uses the iPhone captures with the status bar cropped off until there are
+Android ones. Replace them before the production release: put the Android files
+in `public/screenshots/android/` and change `SOURCE` in the page.
+
 ## The promo banner
 
 A 1920x1080 landscape banner for Discord, not a store asset. Apple never sees

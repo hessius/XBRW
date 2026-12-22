@@ -11,6 +11,7 @@ import LinkText from "@/components/LinkText";
 import LivingMark from "@/components/LivingMark";
 import ScreenHeader from "@/components/ScreenHeader";
 import {SUPPORT_URL} from "@/components/SupportTile";
+import {supportLinkAllowed} from "@/constants/distribution";
 import Wordmark from "@/components/Wordmark";
 import {notify} from "@/components/XbrwToast";
 
@@ -259,7 +260,9 @@ export default function AboutScreen({settings}: Props = {}) {
                     <LinkText label="XBRecipeWriterPlus, by Serge Baranov" url={FORK_URL}/>
                     <LinkText label="Source code" url={REPO_URL}/>
                     <LinkText label="Report an issue" url={ISSUES_URL}/>
-                    <LinkText label="Buy me a coffee" url={SUPPORT_URL}/>
+                    {supportLinkAllowed()
+                        ? <LinkText label="Buy me a coffee" url={SUPPORT_URL}/>
+                        : null}
                 </AboutSection>
 
                 <AboutSection title="Third-party licences">

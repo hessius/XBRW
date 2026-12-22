@@ -191,4 +191,21 @@ describe("AboutScreen", () => {
         expect(openURL).toHaveBeenCalledWith(SUPPORT_URL);
         openURL.mockRestore();
     });
+
+    describe("in the Google Play build", () => {
+        const before = process.env.EXPO_PUBLIC_DISTRIBUTION;
+        beforeEach(() => {
+            process.env.EXPO_PUBLIC_DISTRIBUTION = "play";
+        });
+        afterEach(() => {
+            if (before === undefined) delete process.env.EXPO_PUBLIC_DISTRIBUTION;
+            else process.env.EXPO_PUBLIC_DISTRIBUTION = before;
+        });
+
+        it("leaves the donation link out and keeps the others", async () => {
+            await renderWithProviders(<AboutScreen/>);
+            expect(screen.queryByRole("link", {name: "Buy me a coffee"})).toBeNull();
+            expect(screen.getByRole("link", {name: "Source code"})).toBeTruthy();
+        });
+    });
 });
