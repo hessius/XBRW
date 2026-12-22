@@ -360,6 +360,14 @@ describe("useBrewRun", () => {
         expect(result.current.activeIndex).toBe(2);
     });
 
+    it("keeps every stage lit while the bypass water pours", async () => {
+        const h = harness();
+        const {result} = await renderHook(() => useBrewRun(recipe(), h.store));
+        await h.setPhase({name: "pouring", pour: 2, pours: 2});
+        await h.setPhase({name: "bypass"});
+        expect(result.current.activeIndex).toBe(2);
+    });
+
     it("keeps every stage lit through settling, not faded to un-started", async () => {
         // Settling is neither pouring nor over, but every stage has physically
         // poured. Left as null, activeIndex drops the whole ladder to the

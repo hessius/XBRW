@@ -25,6 +25,7 @@ sizes, and only two of four stages during the brew.
   them. While they show, they replace the pour rate and the sparkline.
 - The ladder gets free height before the chart does, and counts each stage at
   the height its text really needs. It scrolls only when the stages do not fit.
+- Finished stages stay lit while bypass water pours. They used to look unstarted.
 - The first-brew reminder stays for the whole of that brew, and the overflow
   status keeps its tallest height.
 
