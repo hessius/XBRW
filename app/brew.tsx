@@ -2,7 +2,8 @@ import * as Clipboard from "expo-clipboard";
 import {useLocalSearchParams} from "expo-router";
 import router from "@/hooks/steadyRouter";
 import React, {useEffect, useState} from "react";
-import {KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View}
+import {KeyboardAvoidingView, PixelRatio, Platform, Pressable, ScrollView, StyleSheet,
+        useWindowDimensions, View}
     from "react-native";
 import ViewShot from "react-native-view-shot";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
@@ -29,7 +30,7 @@ import {notify} from "@/components/XbrwToast";
 import {parseBagRunRequest} from "@/library/bagRun";
 import {BLOCKED_HEADLINE, BLOCKED_WATER_HEADLINE, blockedWaterCopy,
         ENDED_ON_MACHINE_NOTE, FAILURE_COPY,
-        FIRST_BREW_REMINDER, LONGEST_ACTIVE_HEADLINE, NO_RETRY, PAUSABLE,
+        FIRST_BREW_REMINDER, NO_RETRY, PAUSABLE,
         OVERFLOW_PAUSED_HEADLINE, PHASE_COPY,
         PRO_MODE_PROMPT, RATING_CAN_WAIT} from "@/constants/brewCopy";
 import {mix} from "@/constants/colors";
@@ -47,6 +48,8 @@ import {resolveAccent} from "@/library/accent";
 import {overflowFor} from "@/library/brew/overflowConfig";
 import type {OverflowSnapshot} from "@/library/brew/OverflowController";
 import {allocateBands} from "@/library/brew/bands";
+import {STAGE_RUNG_TEXT} from "@/library/brew/stageLadderGeometry";
+import {dotoRowHeight} from "@/library/dotoMetrics";
 import {finalOutcome} from "@/library/brew/BrewRecord";
 import {brewFigureAdjustments} from "@/library/brew/brewFigures";
 import {dialNote} from "@/library/brew/dialAfterBrew";
@@ -199,10 +202,12 @@ function quickEditRecordFromRoute(
 /** A bordered press. The screen has four of them and they differ only in colour. */
 function Action({label, color, onPress}: {label: string; color: string; onPress: () => void}) {
     return (
-        <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}>
+        <Pressable style={styles.action} accessibilityRole="button" accessibilityLabel={label}
+                   onPress={onPress}>
             <YStack alignItems="center" paddingVertical="$3.5" borderRadius="$4"
                     borderWidth={1} borderColor={color}>
-                <DotMatrixText fontSize={12} weight="bold" letterSpacing={2} color={color}>
+                <DotMatrixText fontSize={12} weight="bold" letterSpacing={2} color={color}
+                               numberOfLines={1}>
                     {label.toUpperCase()}
                 </DotMatrixText>
             </YStack>
@@ -322,11 +327,20 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
 
     const [flexHeight, setFlexHeight] = useState(0);
     const usableBandHeight = Math.max(0, flexHeight - BREW_BAND_GAP);
-    const bands = allocateBands(usableBandHeight, recipe.pours.length);
+    const bands = allocateBands(
+        usableBandHeight,
+        recipe.pours.length + (run?.bypass === undefined ? 0 : 1),
+        dotoRowHeight(STAGE_RUNG_TEXT, PixelRatio.getFontScale())
+    );
+    const overflowMaxHeight = Math.max(72, Math.round(windowHeight * 0.2));
     const [doneHeight, setDoneHeight] = useState(0);
     const doneFade = useScrollFade();
     const [firstBrewDone, setFirstBrewDone] = useSetting("firstBrewDone");
+    // As it was when the screen opened. The setting turns true at the first
+    // pour, and a line that leaves then moves the ladder mid-brew.
+    const [remindFirstBrew] = useState(!firstBrewDone);
     const [labsUnlocked] = useSetting("labsUnlocked");
+    const [overflowHeight, setOverflowHeight] = useState(0);
 
     useEffect(() => {
         if (phase.name === "pouring" && !firstBrewDone) setFirstBrewDone(true);
@@ -524,6 +538,12 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     const resting = livePour !== undefined
         && (stageWater[liveIndex ?? 0] ?? 0) >= Math.max(livePour.volume, 0)
         && pauseSeconds(livePour) > 0;
+
+    // From the press on BREW to the end of the drawdown the screen keeps one
+    // layout, connecting included: that moment is `idle`, before the run is.
+    const steady = running || (phase.name === "idle" && !viewing);
+    const manualPause = phase.name === "paused" && !overflowPause;
+    const cardSpeaks = manualPause || (livePour !== undefined && !headline);
 
     return (
         // The finished brew puts a text field at the bottom of a modal, below a
@@ -744,11 +764,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                         {...(flow === null
                             ? {}
                             : {flow: flow.cup, pourRate: flow.water, flowTail: flowTailValues})}
-                        // From the first frame, not from the drawdown's start.
-                        // The row sits outside the measured band region, so
-                        // opening it during the last stage took its height
-                        // from the ladder mid-brew (#294).
-                        reserveDrawdown={beverageKind !== "tea" && running}
+                        inlineDrawdown
                         {...(beverageKind === "tea" || liveDrawdownFigure.drawdown === null
                             ? {}
                             : {drawdown: liveDrawdownFigure.drawdown})}
@@ -756,18 +772,34 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                         contentWidth={width - SCREEN_PADDING * 2}
                     />
 
-                            {/* Held for the whole run. Between the last pour and the
-                        summary there is no live stage, and a card that
-                        unmounts there gives its height back to the band
-                        region above, redrawing the ladder mid-brew. */}
-                    <BrewNowCard pour={livePour} accent={accent} resting={resting}
-                                 hold={running}
-                                 paused={phase.name === "paused" && !overflowPause} />
+                    {/* One place for what is happening now, the same height
+                        from the first frame to the summary. The card and the
+                        phase line never speak together, and each used to hold
+                        its own height while the other did: half the screen's
+                        free space, empty, with the ladder squeezed above it
+                        (#294). */}
+                    {steady ? (
+                        <View testID="brew-now-slot">
+                            <BrewNowCard pour={cardSpeaks ? livePour : undefined}
+                                         accent={accent} resting={resting}
+                                         hold paused={manualPause} />
+                            {!cardSpeaks && (
+                                <View style={styles.phaseOverCard}>
+                                    <PhaseHeadline text={headline} color={headlineColor}
+                                                   opacity={headlineOpacity} />
+                                </View>
+                            )}
+                        </View>
+                    ) : (
+                        <BrewNowCard pour={livePour} accent={accent} resting={resting} />
+                    )}
                 </>
             )}
 
-            <PhaseHeadline text={headline} color={headlineColor}
-                           opacity={headlineOpacity} reserve={running} />
+            {!steady && (
+                <PhaseHeadline text={headline} color={headlineColor}
+                               opacity={headlineOpacity} />
+            )}
 
             {blocked && (
                 <Text color={palette.warn} fontSize={13}>
@@ -782,16 +814,22 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
             )}
 
             {/* Outside the band region, so the ladder's budget already has
-                its height taken off; bounded, and scrolls when text is large. */}
+                its height taken off; bounded, and scrolls when text is large.
+                It keeps the tallest height it has had, or a shorter state
+                would hand the rest to the ladder mid-brew. */}
             {showOverflow && overflowStatus && (
                 <ScrollView testID="overflow-status-region"
-                            style={{flexGrow: 0, maxHeight: Math.max(72, Math.round(windowHeight * 0.2))}}>
+                            onContentSizeChange={(_, height) =>
+                                setOverflowHeight((was) => Math.max(was, height))}
+                            style={{flexGrow: 0, flexShrink: 0,
+                                    minHeight: Math.min(overflowHeight, overflowMaxHeight),
+                                    maxHeight: overflowMaxHeight}}>
                     <OverflowStatus status={overflowStatus}
                                     now={run?.overflowNow ?? overflowStatus.nextCheckAt ?? 0} />
                 </ScrollView>
             )}
 
-            {!firstBrewDone && running && (
+            {remindFirstBrew && steady && (
                 <Text color={palette.warn} fontSize={13}>{FIRST_BREW_REMINDER}</Text>
             )}
 
@@ -812,8 +850,10 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                 <Text color={palette.danger} fontSize={13}>{error}</Text>
             )}
 
-            {running ? (
-                <YStack gap="$3">
+            {/* One row in every phase, so PAUSE arriving at the first grind
+                does not take a second row from the ladder. */}
+            {steady ? (
+                <XStack testID="brew-actions" gap="$3">
                     {phase.name === "readyToStart" && (
                         // The frame this sends is the one that sets a burr
                         // spinning, so it is a press of its own rather than
@@ -833,9 +873,19 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                         <Action label="Resume" color={palette.success}
                                 onPress={() => void resumeBrew()} />
                     )}
-                    <Action label="Cancel" color={palette.danger}
-                            onPress={() => void cancelBrew()} />
-                </YStack>
+                    {running ? (
+                        <Action label="Cancel" color={palette.danger}
+                                onPress={() => void cancelBrew()} />
+                    ) : (
+                        // Nothing to cancel until the run has begun. The row
+                        // is held, so its arrival moves nothing.
+                        <View style={styles.heldAction} accessibilityElementsHidden
+                              importantForAccessibility="no-hide-descendants"
+                              pointerEvents="none">
+                            <Action label="" color={palette.base} onPress={() => {}} />
+                        </View>
+                    )}
+                </XStack>
             ) : (
                 <YStack gap="$3">
                     {offerRetry && (
@@ -937,39 +987,13 @@ const ARMED_AT_START: OverflowSnapshot = {
     mode: "armed", retainedGrams: null, nextCheckAt: null, telemetryAvailable: false
 };
 
-/**
- * The phase line, holding the tallest running sentence while a brew is live.
- *
- * It is a sibling of the measured band region, so a phase whose copy wraps to
- * a second line takes that height out of the ladder and changes every rung's
- * thickness mid-brew. Reserved only while running: a terminal sentence may
- * legitimately be taller than any running one, and by then the screen is
- * changing anyway.
- */
-function PhaseHeadline({text, color, opacity, reserve}: {
-    text: string; color: string; opacity: number; reserve: boolean;
-}) {
-    const line = (
+/** The phase line. A live brew draws it over the held card; an ending, on its own. */
+function PhaseHeadline({text, color, opacity}: {text: string; color: string; opacity: number}) {
+    return (
         <DotMatrixText testID="brew-headline" fontSize={14} weight="bold"
                        letterSpacing={1.8} color={color} style={{opacity}}>
             {text}
         </DotMatrixText>
-    );
-    if (!reserve) return line;
-    return (
-        <View>
-            <View accessibilityElementsHidden
-                  importantForAccessibility="no-hide-descendants">
-                <DotMatrixText testID="brew-headline-reserve" fontSize={14}
-                               weight="bold" letterSpacing={1.8} color={color}
-                               style={{opacity: 0}}>
-                    {LONGEST_ACTIVE_HEADLINE}
-                </DotMatrixText>
-            </View>
-            <View style={{position: "absolute", top: 0, left: 0, right: 0}}>
-                {line}
-            </View>
-        </View>
     );
 }
 
@@ -979,6 +1003,11 @@ const TOUCH_TARGET = 44;
 const CLOSE_PADDING = (TOUCH_TARGET - CLOSE_ICON) / 2;
 
 const styles = StyleSheet.create({
+    /** Shares a row, and fills one when it is alone or in a column. */
+    action:        {flexGrow: 1},
+    heldAction:    {flexGrow: 1, opacity: 0},
+    phaseOverCard: {position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
+                    justifyContent: "center"},
     /**
      * A 16-point glyph at the top of a modal sheet is a target you miss, and on
      * device this chevron read as broken while dragging the sheet worked.

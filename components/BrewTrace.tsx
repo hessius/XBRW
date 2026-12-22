@@ -126,6 +126,8 @@ const TEMP_BAR_STEM = 6;
 const TEMP_LABEL = 11;
 /** Clearance between a reading's baseline and the rule it labels. */
 const TEMP_LABEL_GAP = 4;
+/** Width of the ground-coloured outline that keeps the plan off the digits. */
+const TEMP_LABEL_HALO = 6;
 
 function tempLabelHeadroom(): number {
     return drawnFontSize(TEMP_LABEL) + TEMP_LABEL_GAP;
@@ -452,43 +454,6 @@ export default function BrewTrace({
                     <Path testID="trace-water-fill" d={waterFill} fill={`url(#${waterFillId})`}
                           stroke="none" />
                 )}
-                {tempDraws.map((mark) => {
-                    const label = `${mark.temperature}°`;
-                    const labelPosition = tempLabelX(mark.x + mark.width / 2, label, width);
-                    const stemX = mark.x + mark.width / 2;
-                    return (
-                        <React.Fragment key={`temp-${mark.key}`}>
-                            <Line
-                                testID={mark.lineTestID}
-                                x1={mark.x} y1={mark.y}
-                                x2={mark.x + mark.width} y2={mark.y}
-                                stroke={temperatureInk}
-                                strokeWidth={TEMP_BAR_STROKE}
-                                strokeLinecap="round"
-                                fill="none"
-                            />
-                            <Line
-                                testID={mark.stemTestID}
-                                x1={stemX} y1={mark.y}
-                                x2={stemX} y2={mark.y + TEMP_BAR_STEM}
-                                stroke={temperatureInk}
-                                strokeWidth={TEMP_BAR_STROKE}
-                                strokeLinecap="round"
-                                fill="none"
-                            />
-                            <SvgText
-                                testID={mark.labelTestID}
-                                x={labelPosition.x}
-                                y={tempLabelY(mark.y)}
-                                textAnchor={labelPosition.textAnchor}
-                                fill={temperatureInk}
-                                {...dotMatrixSvgProps({fontSize: TEMP_LABEL})}
-                            >
-                                {label}
-                            </SvgText>
-                        </React.Fragment>
-                    );
-                })}
                 {bypassBox && bypass && bypassMark === undefined && tempBand !== undefined
                  && hasSetTemperature(bypass.temperature) && (
                     (() => {
@@ -532,6 +497,58 @@ export default function BrewTrace({
                         fill="none"
                     />
                 )}
+                {tempDraws.map((mark) => {
+                    const label = `${mark.temperature}°`;
+                    const labelPosition = tempLabelX(mark.x + mark.width / 2, label, width);
+                    const stemX = mark.x + mark.width / 2;
+                    return (
+                        <React.Fragment key={`temp-${mark.key}`}>
+                            <Line
+                                testID={mark.lineTestID}
+                                x1={mark.x} y1={mark.y}
+                                x2={mark.x + mark.width} y2={mark.y}
+                                stroke={temperatureInk}
+                                strokeWidth={TEMP_BAR_STROKE}
+                                strokeLinecap="round"
+                                fill="none"
+                            />
+                            <Line
+                                testID={mark.stemTestID}
+                                x1={stemX} y1={mark.y}
+                                x2={stemX} y2={mark.y + TEMP_BAR_STEM}
+                                stroke={temperatureInk}
+                                strokeWidth={TEMP_BAR_STROKE}
+                                strokeLinecap="round"
+                                fill="none"
+                            />
+                            {/* The plan climbs through a late stage's reading
+                                on a steep recipe. Cut out around the digits,
+                                it passes behind them. */}
+                            <SvgText
+                                x={labelPosition.x}
+                                y={tempLabelY(mark.y)}
+                                textAnchor={labelPosition.textAnchor}
+                                {...dotMatrixSvgProps({fontSize: TEMP_LABEL})}
+                                fill={palette.base}
+                                stroke={palette.base}
+                                strokeWidth={TEMP_LABEL_HALO}
+                                strokeLinejoin="round"
+                            >
+                                {label}
+                            </SvgText>
+                            <SvgText
+                                testID={mark.labelTestID}
+                                x={labelPosition.x}
+                                y={tempLabelY(mark.y)}
+                                textAnchor={labelPosition.textAnchor}
+                                fill={temperatureInk}
+                                {...dotMatrixSvgProps({fontSize: TEMP_LABEL})}
+                            >
+                                {label}
+                            </SvgText>
+                        </React.Fragment>
+                    );
+                })}
                 {channelGrounds}
                 {cupPath !== "" && (
                     <Path

@@ -12,11 +12,24 @@ anyone can copy a connection report without turning on Labs. MAC addresses,
 device identifiers and serial numbers are shortened in it. The cause of the
 original report (Pixel 10 Pro, Android 17) is still unknown.
 
-## The stage ladder keeps its size (#294)
+## One steady stage ladder (#294)
 
-The ladder no longer shrinks when the last stage starts or while somebody has
-paused the brew. The pause note is said in the stage card, whose height is
-already reserved, and is shorter than before.
+The live brew screen keeps one layout from connecting to the last drop, so the
+ladder no longer changes size. A phone test of the first attempt showed two
+sizes, and only two of four stages during the brew.
+
+- Pause, Resume, Start and Cancel share one row, so Pause no longer adds one.
+- The phase line is drawn in the stage card's place. Each used to hold its own
+  height while the other spoke.
+- Drawdown and delay are said in the flow row instead of a row held empty for
+  them. While they show, they replace the pour rate and the sparkline.
+- The ladder gets free height before the chart does, and counts each stage at
+  the height its text really needs. It scrolls only when the stages do not fit.
+- The first-brew reminder stays for the whole of that brew, and the overflow
+  status keeps its tallest height.
+
+The pause note is said in the stage card and is shorter than before. The chart's
+plan line passes behind the temperature labels.
 
 ## Shared links can open the app (#177)
 

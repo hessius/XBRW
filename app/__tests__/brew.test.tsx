@@ -9,7 +9,7 @@ import {SafeAreaProvider} from "react-native-safe-area-context";
 import Brew from "@/app/brew";
 import {SCREEN_PADDING} from "@/constants/layout";
 import {
-    LONGEST_ACTIVE_HEADLINE, OVERFLOW_FOREGROUND_CAUTION, OVERFLOW_MANUAL_OVERRIDE,
+    FIRST_BREW_REMINDER, OVERFLOW_FOREGROUND_CAUTION, OVERFLOW_MANUAL_OVERRIDE,
     PAUSED_NOTE, RATING_CAN_WAIT
 } from "@/constants/brewCopy";
 import {Providers, renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
@@ -588,7 +588,8 @@ describe("brew route", () => {
         });
 
         await waitFor(() =>
-            expect(mockBandAllocationArgs.at(-1)).toEqual([387, mockRecipe.pours.length])
+            expect(mockBandAllocationArgs.at(-1)?.slice(0, 2))
+                .toEqual([387, mockRecipe.pours.length])
         );
     });
 
@@ -600,7 +601,8 @@ describe("brew route", () => {
         });
 
         await waitFor(() =>
-            expect(mockBandAllocationArgs.at(-1)).toEqual([0, mockRecipe.pours.length])
+            expect(mockBandAllocationArgs.at(-1)?.slice(0, 2))
+                .toEqual([0, mockRecipe.pours.length])
         );
     });
 
@@ -1084,25 +1086,68 @@ describe("brew route", () => {
         expect(summaryProps.availableHeight).toBe(720);
     });
 
-    it("holds the headline's height for every phase of a live brew", async () => {
-        // A long phase sentence wraps where "Grinding…" does not, and the
-        // headline is a sibling of the measured band region, so the ladder
-        // redrew itself in the middle of a brew.
-        mockPhase = {name: "settling"} as BrewPhase;
-        mockActiveIndex = 1;
-        const {getByTestId} = await renderWithProviders(<Brew />);
-        expect(getByTestId("brew-headline-reserve", {includeHiddenElements: true})
-            .props.children).toBe(LONGEST_ACTIVE_HEADLINE);
+    it("keeps one layout from connecting to the last drop", async () => {
+        // #294. The stage ladder is drawn in what the rest of the screen
+        // leaves, so anything that comes or goes during a brew resizes it.
+        // Every phase has to give the same rows below the ladder.
+        const phases: BrewPhase[] = [
+            {name: "idle"}, namedPhase("waking"), namedPhase("sending"),
+            namedPhase("readyToStart"), namedPhase("armed"), namedPhase("pressPlay"),
+            namedPhase("grinding"), namedPhase("pouring"), namedPhase("bypass"),
+            {name: "settling"},
+            {name: "paused", pour: 1, pours: 1, was: {name: "pouring", pour: 1, pours: 1}}
+        ];
+        const {rerender} = await renderWithProviders(<Brew />);
+        const layouts: string[] = [];
+        for (const phase of phases) {
+            mockPhase = phase;
+            mockActiveIndex = phase.name === "pouring" ? 0 : null;
+            await rerender(<Brew />);
+            const rows = screen.getByTestId("brew-screen").children
+                .map((row) => typeof row === "string" ? row : row.props.testID ?? "row");
+            layouts.push(rows.join(" "));
+            expect(screen.getByTestId("brew-actions")).toHaveStyle({flexDirection: "row"});
+            // Holds the height whether or not the card has something to say.
+            expect(within(screen.getByTestId("brew-now-slot"))
+                .getByTestId("brew-now-card", {includeHiddenElements: true})).toBeTruthy();
+        }
+        expect(layouts[0]).toContain("brew-now-slot brew-actions");
+        expect(new Set(layouts).size).toBe(1);
     });
 
-    it("lets a terminal sentence take the height it needs", async () => {
-        // Terminal copy is longer than anything a running brew says, and a
-        // reserve would clip it. By then the screen is changing anyway.
+    it("says the phase in the card's place, and never both", async () => {
+        mockPhase = {name: "settling"} as BrewPhase;
+        mockActiveIndex = 0;
+        const {rerender} = await renderWithProviders(<Brew />);
+        expect(within(screen.getByTestId("brew-now-slot")).getByText("Drawdown…")).toBeTruthy();
+        expect(screen.queryByTestId("brew-now-sentence")).toBeNull();
+
+        mockPhase = namedPhase("pouring");
+        await rerender(<Brew />);
+        expect(screen.getByTestId("brew-now-sentence")).toBeTruthy();
+        expect(screen.queryByTestId("brew-headline")).toBeNull();
+    });
+
+    it("keeps the first brew's reminder until that brew is over", async () => {
+        // The setting turns true at the first pour. A line that left then
+        // would move the ladder.
+        mockFirstBrewDone = false;
+        mockPhase = namedPhase("grinding");
+        const {rerender} = await renderWithProviders(<Brew />);
+        expect(screen.getByText(FIRST_BREW_REMINDER)).toBeTruthy();
+
+        mockFirstBrewDone = true;
+        mockPhase = namedPhase("pouring");
+        await rerender(<Brew />);
+        expect(screen.getByText(FIRST_BREW_REMINDER)).toBeTruthy();
+    });
+
+    it("gives an ending its own line, with nothing held above it", async () => {
         mockPhase = {name: "cancelled"} as BrewPhase;
         mockActiveIndex = 1;
-        const {queryByTestId} = await renderWithProviders(<Brew />);
-        expect(queryByTestId("brew-headline-reserve", {includeHiddenElements: true}))
-            .toBeNull();
+        const {getByTestId, queryByTestId} = await renderWithProviders(<Brew />);
+        expect(getByTestId("brew-headline")).toBeTruthy();
+        expect(queryByTestId("brew-now-slot")).toBeNull();
     });
 
     it("keeps the now card's footprint after the last stage", async () => {
@@ -1663,21 +1708,6 @@ describe("live flow and drawdown", () => {
         await renderWithProviders(<Brew />);
 
         expect(screen.queryByTestId("figures-drawdown")).toBeNull();
-        expect(screen.getByTestId("figures-detail-slot")).toBeTruthy();
-    });
-
-    it("holds the drawdown row's height from the start, so the ladder never shrinks for it", async () => {
-        // #294: the row used to open during the last stage and take its height
-        // from the measured region the ladder is drawn in.
-        mockSamples = [];
-        mockElapsed = 0;
-        mockActiveIndex = null;
-        mockPhase = {name: "grinding"} as BrewPhase;
-
-        await renderWithProviders(<Brew />);
-
-        expect(screen.getByTestId("figures-detail-slot")).toBeTruthy();
-        expect(screen.queryByTestId("figures-drawdown")).toBeNull();
     });
 
     it("does not reset the live drawdown on a noisy plateau", async () => {
@@ -1703,7 +1733,7 @@ describe("live flow and drawdown", () => {
         expect(screen.getByText("0:12")).toBeTruthy();
     });
 
-    it("keeps the drawdown row reserved while bypass is running inside it", async () => {
+    it("keeps the drawdown clock while bypass is running inside it, without a second row", async () => {
         const poured = sampleStream(6, {water: 3, cup: 3, pour: 1});
         const lastPour = poured[poured.length - 1];
         mockSamples = [
@@ -1729,7 +1759,7 @@ describe("live flow and drawdown", () => {
         await renderWithProviders(<Brew />);
 
         expect(screen.getByText("0:04")).toBeTruthy();
-        expect(screen.getByTestId("figures-detail-slot")).toBeTruthy();
+        expect(screen.queryByTestId("figures-detail-slot")).toBeNull();
     });
 
     it("shows no drawdown clock during a planned pause between stages", async () => {
@@ -1985,7 +2015,7 @@ describe("brew route custom overflow protection", () => {
         mockOverflow = armed;
         await renderWithProviders(<Brew />);
         expect(screen.getByText(PAUSED_NOTE)).toBeOnTheScreen();
-        expect(screen.getByText("Paused.")).toBeOnTheScreen();
+        expect(screen.getByTestId("brew-now-heading")).toHaveTextContent("PAUSED");
     });
 
     it.each([

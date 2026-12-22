@@ -24,10 +24,14 @@ firmware for each result. Automated tests do not qualify Bluetooth hardware.
 
 ## Stage ladder (#294)
 
-- [ ] Brew three or more stages. The ladder keeps its size when the last stage
-  starts and through drawdown.
-- [ ] Pause during a pour and during a rest, then resume. The ladder does not
-  move, PAUSED and its note are fully readable, and the stage comes back.
+- [ ] Brew four stages. All four are visible with thick bars, and nothing in the
+  ladder or the chart moves from connecting, sending and grinding to the last
+  pour and the drawdown.
+- [ ] The drawdown clock and delay appear in the flow row without moving anything.
+- [ ] Pause during a pour and during a rest, then resume. Nothing moves, PAUSED
+  and its note are fully readable, and the stage comes back.
+- [ ] Brew with bypass water, and a recipe with more stages than fit. The ladder
+  scrolls to the live stage only when it has to.
 - [ ] Repeat the pause on the smallest supported phone and with large text.
 
 ## Shared links (#177)
