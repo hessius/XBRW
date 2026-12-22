@@ -36,6 +36,8 @@ import {poursFromPlan} from "@/library/brew/BrewRecord";
 import {dialNote, grindRecipeBadges, type GrindFigure} from "@/library/brew/dialAfterBrew";
 import {drawdownFigures, retrospectiveFlowSeries} from "@/library/brew/flowRate";
 import {hasDrawableRateRun} from "@/library/brew/rateChartGeometry";
+import FinishedUnseenSheet from "@/components/FinishedUnseenSheet";
+import {canFinishUnseen, withPlannedFigures, type FinishedUnseen} from "@/library/brew/finishedUnseen";
 import {canHandOff, HANDOFF_TARGETS} from "@/library/brew/handoff/targets";
 import {ladderFrontier} from "@/library/brew/ladderState";
 import {buildTeaCycleViews} from "@/library/brew/teaCycle";
@@ -57,7 +59,8 @@ import RecipeDatabase from "@/library/RecipeDatabase";
 import type Recipe from "@/library/Recipe";
 import {RECORD_ACTION_GAP, SCREEN_PADDING} from "@/constants/layout";
 import type {StoredBrew} from "@/library/BrewDatabase";
-import {HANDOFF_ALREADY_SENT, ENDED_ON_MACHINE_NOTE, pausedNote, pauseReasonsNote}
+import {ENDED_ON_MACHINE_NOTE, FINISHED_UNSEEN_ACTION, finishedUnseenNote, HANDOFF_ALREADY_SENT,
+    pausedNote, pauseReasonsNote}
     from "@/constants/brewCopy";
 import {STABLE_HOST} from "@/constants/views";
 
@@ -69,7 +72,7 @@ let sharedLookup: RecipeLookup | undefined;
 const JUDGEMENT_ACTION_GAP = "$4";
 
 type RecordAction = {
-    key: "handoff" | "export" | "compare" | "story";
+    key: "finish" | "handoff" | "export" | "compare" | "story";
     label: string;
     busy: boolean;
     accessibilityLabel?: string;
@@ -174,7 +177,7 @@ type Props = {
  */
 export default function BrewRecord({recipeLookup}: Props) {
     const {palette} = useAppearance();
-    const {id, latest} = useLocalSearchParams<{id?: string; latest?: string}>();
+    const {id, latest, finish} = useLocalSearchParams<{id?: string; latest?: string; finish?: string}>();
     const {width} = useWindowDimensions();
     const insets = useSafeAreaInsets();
 
@@ -185,7 +188,7 @@ export default function BrewRecord({recipeLookup}: Props) {
     // of kilobytes. Doing it in render causes re-parsing on every rotation.
     // When `latest=1` is set (navigated from the brew screen) use the most
     // recent brew in the history.
-    const [opened] = useState(() => {
+    const [opened, setOpened] = useState(() => {
         if (id) return open(id);
         if (latest === "1") {
             const first = brews[0];
@@ -218,6 +221,9 @@ export default function BrewRecord({recipeLookup}: Props) {
     // here and not in the batch path: once is a courtesy, once per brew across
     // a selection is a questionnaire.
     const [pickingComparison, setPickingComparison] = useState(false);
+    // The brew screen sends a lost brew here with the question already asked.
+    const [askingFinish, setAskingFinish] = useState(
+        () => finish === "1" && opened !== null && canFinishUnseen(opened.record));
     const [storyOpen, setStoryOpen] = useState(false);
     // A second export, not a second mechanism. The story card is a different
     // composition at a different ratio and so needs a capture target of its
@@ -272,6 +278,9 @@ export default function BrewRecord({recipeLookup}: Props) {
     // means revisiting this selection rather than assuming it appears here.
     const [handoffTarget] = HANDOFF_TARGETS;
     const showHandoff = canHandOff(record);
+    // What the brew came to, with the plan standing in where contact was lost.
+    // The trace and the ladder stay with what was measured.
+    const logged = withPlannedFigures(record);
     const accent = historicalAccent(record.accent);
 
     // Measured from the first drop, because that is where the sample stream is
@@ -279,7 +288,7 @@ export default function BrewRecord({recipeLookup}: Props) {
     // against which the trace, which knows nothing of them, would be drawn
     // short. Older rows have no `pouringAt` and fall back to the old meaning.
     const zero = (record.pouringAt ?? 0) > 0 ? record.pouringAt! : record.startedAt;
-    const durationSeconds = (record.endedAt - zero) / 1000;
+    const durationSeconds = (logged.endedAt - zero) / 1000;
 
     // The record's own plan, or the live recipe for rows written before brews
     // kept one. A snapshot is preferred even when the recipe still exists: it
@@ -319,11 +328,11 @@ export default function BrewRecord({recipeLookup}: Props) {
     const bypass = bypassViewFromRecord(record.bypass);
     // The scale's running total includes the bypass, so the brew water is the
     // total less what the bypass put in. Same reasoning as the live screen.
-    const brewWater = Math.max(0, record.waterTotal - (bypass?.delivered ?? 0));
+    const brewWater = Math.max(0, logged.waterTotal - (logged.bypass?.delivered ?? 0));
     const hasComparisonCandidate = brews.some(
         (brew) => brew.recipeUuid === record.recipeUuid && brew.id !== record.id
     );
-    const figures = brewFigures(record);
+    const figures = brewFigures(logged);
     const drawdown = drawdownFigures(record);
     const grind = dialNote(record);
     const adjustments = brewFigureAdjustments(record);
@@ -349,13 +358,19 @@ export default function BrewRecord({recipeLookup}: Props) {
         router.push({pathname: "/brewCompare", params: {a: record.id, b: other.id}});
     }
 
+    function answerFinish(answer: FinishedUnseen | null): void {
+        sharedBrewDatabase().finishUnseen(record.id, answer);
+        const {finishedUnseen: _was, ...rest} = record;
+        setOpened({samples, record: answer === null ? rest : {...rest, finishedUnseen: answer}});
+    }
+
     function closeComparisonPicker(): void {
         setPickingComparison(false);
         setComparisonCandidates([]);
     }
 
     const screenCovered = handoff.namingBean || handoff.ratingBeforeSend || pickingComparison
-        || ratingNoteOpen || storyOpen;
+        || ratingNoteOpen || storyOpen || askingFinish;
 
     // The one description of this brew, given to both drawings of it. The
     // record screen adds its width, its measured height and its taps; the
@@ -380,7 +395,7 @@ export default function BrewRecord({recipeLookup}: Props) {
         accent,
         plannedSeconds:    plannedSecs,
         water:             brewWater,
-        cup:               record.cupTotal,
+        cup:               logged.cupTotal,
         seconds:           durationSeconds,
         activeIndex:       ladderFrontier(record.outcome, delivered),
         stageWater:        delivered,
@@ -391,6 +406,8 @@ export default function BrewRecord({recipeLookup}: Props) {
         // the louder fact, so it keeps the slot where both are true.
         note:              record.outcome === "endedOnMachine"
             ? ENDED_ON_MACHINE_NOTE
+            : record.finishedUnseen !== undefined
+            ? finishedUnseenNote(record.finishedUnseen.cup)
             : pausedNote(record.pausedSeconds),
         stagesUnavailable: snapshot.length === 0 && recipe === null,
         bypass,
@@ -475,7 +492,15 @@ export default function BrewRecord({recipeLookup}: Props) {
         wide:  true,
         onPress: handoff.requestSend
     } : null;
+    const finishAction: RecordAction | null = canFinishUnseen(record) ? {
+        key:     "finish",
+        label:   record.finishedUnseen === undefined ? FINISHED_UNSEEN_ACTION : "Change cup weight",
+        busy:    false,
+        wide:    true,
+        onPress: () => setAskingFinish(true)
+    } : null;
     const actionPairs: RecordActionPair[] = [
+        [finishAction, null],
         [compareAction, null],
         [handoffAction, null],
         [
@@ -629,6 +654,10 @@ export default function BrewRecord({recipeLookup}: Props) {
             </ScrollView>
             </YStack>
 
+            {canFinishUnseen(record) && (
+                <FinishedUnseenSheet open={askingFinish} onOpenChange={setAskingFinish}
+                                     current={record.finishedUnseen} onAnswer={answerFinish}/>
+            )}
             <BeanNameSheet open={handoff.namingBean} onOpenChange={handoff.setNamingBean}
                            requireName={record.bag !== undefined}
                            suggestion={record.bag?.bagName ?? beanNameFromRecipe(record.recipeName) ?? ""}

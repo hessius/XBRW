@@ -178,11 +178,20 @@ function recipeHeading(record: BrewRecord): string | undefined {
     return name === "" ? undefined : name;
 }
 
+/** Says which figures nobody measured, for a brew whose end the app did not see. */
+function unseenLine(record: BrewRecord): string | undefined {
+    if (record.finishedUnseen === undefined) return undefined;
+    return "Connection lost during this brew. Water and time are the recipe's plan, not measured. "
+        + (record.finishedUnseen.cup === undefined
+            ? "The cup was not weighed."
+            : "The cup weight was entered by hand.");
+}
+
 export function brewNote(record: BrewRecord, backfilled: BackfilledField[] = []): string {
     const foot = footer(record);
     const source = backfillLine(backfilled);
     const page = recipePageLine(record);
-    const footerWithSource = [foot, source, page]
+    const footerWithSource = [foot, unseenLine(record), source, page]
         .filter((part) => part !== undefined)
         .join("\n");
     const heading = recipeHeading(record);

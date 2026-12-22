@@ -220,10 +220,12 @@ jest.mock("@/library/RecipeDatabase", () => jest.fn(() => ({
 })));
 
 const mockPush = jest.fn();
+const mockReplace = jest.fn();
 const mockBack = jest.fn();
 
 jest.mock("expo-router", () => ({
-    router: {back: (...a: unknown[]) => mockBack(...a), push: (...a: unknown[]) => mockPush(...a)},
+    router: {back: (...a: unknown[]) => mockBack(...a), push: (...a: unknown[]) => mockPush(...a),
+             replace: (...a: unknown[]) => mockReplace(...a)},
     useLocalSearchParams: () => ({
         view: mockView,
         recipeJSON: mockRecipeJSON,
@@ -939,6 +941,16 @@ describe("brew route", () => {
         const copied = (Clipboard.setStringAsync as jest.Mock).mock.lastCall?.[0] as string;
         expect(copied).toContain("Error: Lost contact.");
         expect(copied).toContain("CBErrorDomain 6");
+    });
+
+    it("asks how a lost brew ended, on its record", async () => {
+        const plan = [{pourNumber: 1, volume: 200, temperature: 92, flowRate: 35,
+            agitation: 0, pourPattern: 1, pauseTime: 0}] as unknown as StoredBrew["plan"];
+        mockPhase = {name: "lostContact"} as BrewPhase;
+        mockRecord = {...record, outcome: "lostContact", plan};
+        const {getByLabelText} = await renderWithProviders(<Brew />);
+        await fireEvent.press(getByLabelText("Did it finish?"));
+        expect(mockReplace).toHaveBeenCalledWith("/brewRecord?id=brew-1&finish=1");
     });
 
     it("copies only this attempt's history, and confirms with a toast", async () => {

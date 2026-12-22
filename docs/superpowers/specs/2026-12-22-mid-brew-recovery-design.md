@@ -1,6 +1,7 @@
 # Recovering a brew when the link drops
 
-Status: proposed for 2.4.0. Nothing here is built except the first section.
+Status: for 2.4.0. The drop reason and the backup log (section 3) are built. The rest
+is proposed.
 
 ## The report
 
@@ -71,7 +72,12 @@ When reconnecting fails, ask "Did the brew finish?".
 - **No or dismissed:** the record stays `lostContact`, as now. It can be
   answered later from history.
 
-The record stores which figures are planned. Planned figures stay out of the
+The brew screen sends the user to the record to answer, because the rating and
+the Beanconqueror button are already there. The answer can be changed or taken
+back. The brew then counts for the recipe and can be rated.
+
+The record stores the user's answer and leaves the measured figures alone. The
+planned ones are worked out from the saved plan when shown or sent. Planned figures stay out of the
 measured averages, and the record screen labels them. Beanconqueror gets no
 flow trace for the missing part, and its note says which values are planned.
 
@@ -84,7 +90,7 @@ run either rejoins or goes to the backup log.
 ## Order of work
 
 1. Drop reason and report (built).
-2. Backup log. It does not depend on how the machine behaves.
+2. Backup log (built). It does not depend on how the machine behaves.
 3. Listen-only reconnect, once the hardware questions are answered.
 4. Saving the run while it is going.
 

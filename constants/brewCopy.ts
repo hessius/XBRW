@@ -137,6 +137,23 @@ export const PRO_MODE_PROMPT =
  */
 export const ENDED_ON_MACHINE_NOTE = "ENDED ON THE MACHINE";
 
+/** The question asked about a brew the app lost contact with. */
+export const FINISHED_UNSEEN_ACTION = "Did it finish?";
+export const FINISHED_UNSEEN_TITLE = "Did the brew finish?";
+export const FINISHED_UNSEEN_BODY =
+    "XBRW++ lost contact before the end. If the brew finished, it is saved with the recipe's "
+    + "water and time, marked as planned. Add the cup weight if you weighed it.";
+export const FINISHED_UNSEEN_YES = "Yes, it finished";
+export const FINISHED_UNSEEN_NO = "No, it did not";
+export const FINISHED_UNSEEN_BAD_CUP = "Enter a weight in grams, up to 2000, or leave it empty.";
+
+/** Says which figures on the record nobody measured. */
+export function finishedUnseenNote(cup: number | undefined): string {
+    return cup === undefined
+        ? "LOST CONTACT · WATER AND TIME PLANNED · CUP NOT WEIGHED"
+        : "LOST CONTACT · WATER AND TIME PLANNED";
+}
+
 /**
  * The note shown on a brew the user held paused.
  *

@@ -1,4 +1,5 @@
 import type {BrewFailure} from "@/library/machine/Machine";
+import type {FinishedUnseen} from "./finishedUnseen";
 import type {PodCoffee} from "@/library/podCoffee";
 import type {QuickEditRecordAdjustments} from "@/library/quickEdit";
 import type {BagRunSnapshot} from "@/library/bagRun";
@@ -303,6 +304,11 @@ export type BrewRecord = {
      * watched it closely enough to know why it stopped.
      */
     watched?: boolean;
+    /**
+     * The user's word that a `lostContact` brew finished. Absent otherwise.
+     * See `finishedUnseen.ts`.
+     */
+    finishedUnseen?: FinishedUnseen;
     /**
      * The saved recipe's dose, when this brew changed dose for one run.
      *

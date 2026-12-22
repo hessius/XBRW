@@ -29,8 +29,10 @@ const quotedCountedOutcomes = COUNTED_OUTCOMES
  * line prints the average beside the count, and two figures drawn from
  * different sets would quietly lie about each other.
  */
-export const COUNTED_SQL = `(outcome IN (${quotedCountedOutcomes}))`;
-export const MEASURED_SQL = `(${COUNTED_SQL} AND watched = 1)`;
+/** A brew the app lost, which the user says finished. A cup, but not a measured one. */
+const FINISHED_UNSEEN_SQL = "(outcome = 'lostContact' AND finishedUnseen <> '')";
+export const COUNTED_SQL = `(outcome IN (${quotedCountedOutcomes}) OR ${FINISHED_UNSEEN_SQL})`;
+export const MEASURED_SQL = `(${COUNTED_SQL} AND watched = 1 AND NOT ${FINISHED_UNSEEN_SQL})`;
 export const TIMED_SQL = `(${MEASURED_SQL} AND pouringAt > 0)`;
 export const RATED_SQL = `(${COUNTED_SQL} AND rating > 0)`;
 
@@ -65,6 +67,7 @@ export function brewEvidenceAggregates({
 type CountedFields = {
     /** Raw SQLite rows hydrate `outcome` from TEXT before it is narrowed. */
     outcome: string;
+    finishedUnseen?: object;
 };
 
 type MeasuredFields = CountedFields & {
@@ -83,11 +86,16 @@ type RatedFields = CountedFields & {
  * Whether the row is evidence that the recipe produced a cup.
  *
  * History keeps every outcome, but recipe evidence starts here: only a normal
- * completion and a machine-ended completion answer "how many times was this
- * recipe brewed?" with a cup the user could drink.
+ * completion, a machine-ended completion and a lost brew the user says
+ * finished answer "how many times was this recipe brewed?" with a cup the user
+ * could drink.
  */
-export function countsAsBrewed({outcome}: CountedFields): boolean {
-    return COUNTED_OUTCOMES.includes(outcome as BrewOutcome);
+export function countsAsBrewed(fields: CountedFields): boolean {
+    return COUNTED_OUTCOMES.includes(fields.outcome as BrewOutcome) || endedUnseen(fields);
+}
+
+function endedUnseen({outcome, finishedUnseen}: CountedFields): boolean {
+    return outcome === "lostContact" && finishedUnseen !== undefined;
 }
 
 /**
@@ -100,6 +108,7 @@ export function countsAsBrewed({outcome}: CountedFields): boolean {
  */
 export function isMeasured(fields: MeasuredFields): boolean {
     return countsAsBrewed(fields)
+        && !endedUnseen(fields)
         && (fields.watched === undefined
             || fields.watched === true
             || fields.watched === 1);

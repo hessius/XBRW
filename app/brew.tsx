@@ -28,7 +28,7 @@ import DotMatrixText from "@/components/DotMatrixText";
 import MachineDot from "@/components/MachineDot";
 import {notify} from "@/components/XbrwToast";
 import {parseBagRunRequest} from "@/library/bagRun";
-import {BLOCKED_HEADLINE, BLOCKED_WATER_HEADLINE, blockedWaterCopy,
+import {BLOCKED_HEADLINE, FINISHED_UNSEEN_ACTION, BLOCKED_WATER_HEADLINE, blockedWaterCopy,
         ENDED_ON_MACHINE_NOTE, FAILURE_COPY,
         FIRST_BREW_REMINDER, NO_RETRY, PAUSABLE,
         OVERFLOW_PAUSED_HEADLINE, PHASE_COPY,
@@ -61,6 +61,7 @@ import {
     flowTail,
     retrospectiveFlowSeries
 } from "@/library/brew/flowRate";
+import {canFinishUnseen} from "@/library/brew/finishedUnseen";
 import {canHandOff, HANDOFF_TARGETS} from "@/library/brew/handoff/targets";
 import {handoffNeedsName} from "@/library/brew/handoff/backfill";
 import {beanNameFromRecipe} from "@/library/brew/handoff/beanName";
@@ -845,6 +846,14 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
             )}
             {/* For everybody. A link lost mid-brew leaves no error in Settings
                 to hang the report on, so this is the only place to offer it. */}
+            {phase.name === "lostContact" && run?.record != null && canFinishUnseen(run.record) && (
+                // On the record, where the rating and the handoff already are.
+                <XStack>
+                    <ExportButton label={FINISHED_UNSEEN_ACTION} busy={false}
+                                  onPress={() => router.replace(
+                                      `/brewRecord?id=${run.record!.id}&finish=1`)} />
+                </XStack>
+            )}
             {phase.name === "lostContact" && (
                 <DiagnosticLogButton label="Copy connection report"
                                      onPress={() => copyConnectionReport(machine, PHASE_COPY.lostContact)} />

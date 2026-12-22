@@ -11,6 +11,7 @@ import {
 } from "@/library/brew/brewPopulation";
 import type {BrewFailure} from "./machine/Machine";
 import {isBeverageKind, isRating, isTeaCycleObservations} from "./brew/BrewRecord";
+import {isFinishedUnseen, type FinishedUnseen} from "./brew/finishedUnseen";
 import {isPauseIntervals} from "./brew/pauseIntervals";
 import {
     BEAN_FIELDS,
@@ -138,6 +139,8 @@ type BrewRow = {
     pinned: number | null;
     /** 1 on a brew the app saw; 0 only on one a person logged by hand. */
     watched: number | null;
+    /** JSON, the user's word that a lost brew finished. `''` when nobody said. */
+    finishedUnseen: string;
     /** 0 on rows written before it and on unadjusted brews. */
     adjustedFromDose: number;
     /** 0 on rows written before it and on unadjusted brews. */
@@ -223,6 +226,7 @@ export function ensureBrewTables(db: SQLite.SQLiteDatabase): void {
                 note TEXT NOT NULL DEFAULT '',
                 pinned INTEGER NOT NULL DEFAULT 0,
                 watched INTEGER NOT NULL DEFAULT 1,
+                finishedUnseen TEXT NOT NULL DEFAULT '',
                 adjustedFromDose INTEGER NOT NULL DEFAULT 0,
                 adjustedFromRatio INTEGER NOT NULL DEFAULT 0,
                 adjustedFromGrind INTEGER NOT NULL DEFAULT 0,
@@ -280,6 +284,9 @@ export function ensureBrewTables(db: SQLite.SQLiteDatabase): void {
     }
     if (!columns.some((column) => column.name === "beverageKind")) {
         db.execSync("ALTER TABLE brews ADD COLUMN beverageKind TEXT NOT NULL DEFAULT '';");
+    }
+    if (!columns.some((column) => column.name === "finishedUnseen")) {
+        db.execSync("ALTER TABLE brews ADD COLUMN finishedUnseen TEXT NOT NULL DEFAULT '';");
     }
     if (!columns.some((column) => column.name === "pausedSeconds")) {
         db.execSync("ALTER TABLE brews ADD COLUMN pausedSeconds INTEGER NOT NULL DEFAULT 0;");
@@ -570,9 +577,10 @@ class BrewDatabase {
                                 dose, ratio,
                                 grindSize, grinderRpm, grinderUsed,
                                 dialBefore, dialAfter, coffee, recipeUrl,
-                                origin, roast, process, fermentation, sentAt, hasStream, beverageKind, bag)
+                                origin, roast, process, fermentation, sentAt, hasStream, beverageKind, bag,
+                                finishedUnseen)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                     ?, ?,                      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+                     ?, ?,                      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
             [
                 record.id, record.recipeUuid, record.recipeName, record.accent,
                 record.startedAt, record.pouringAt ?? 0, record.drawdownAt ?? 0,
@@ -617,7 +625,8 @@ class BrewDatabase {
                 record.sentAt ?? 0,
                 hasStream ? 1 : 0,
                 record.beverageKind ?? "",
-                record.bag === undefined ? "" : JSON.stringify(record.bag)
+                record.bag === undefined ? "" : JSON.stringify(record.bag),
+                record.finishedUnseen === undefined ? "" : JSON.stringify(record.finishedUnseen)
             ]
         );
     }
@@ -962,6 +971,19 @@ class BrewDatabase {
         if (sets.length === 0) return;
         this.db.runSync(
             `UPDATE brews SET ${sets.join(", ")} WHERE id = ?;`, [...params, id]
+        );
+    }
+
+    /**
+     * Keep the user's word on how a lost brew ended, or take it back with null.
+     *
+     * Only for a brew the app lost: every other outcome was seen.
+     */
+    public finishUnseen(id: string, answer: FinishedUnseen | null): void {
+        if (answer !== null && !isFinishedUnseen(answer)) return;
+        this.db.runSync(
+            "UPDATE brews SET finishedUnseen = ? WHERE id = ? AND outcome = 'lostContact';",
+            [answer === null ? "" : JSON.stringify(answer), id]
         );
     }
 
@@ -1328,6 +1350,7 @@ function hydrate(row: BrewRow): StoredBrew {
     const stageWater = jsonOf<number>(row.stageWater);
     const teaCycles = teaCyclesFromStoredColumn(row.teaCycles, row.id);
     const bypass = bypassFromStoredColumn(row.bypass);
+    const finishedUnseen = finishedUnseenFromStoredColumn(row.finishedUnseen);
     const coffee = coffeeFromStoredColumn(row.coffee);
     return {
         id: row.id,
@@ -1364,6 +1387,7 @@ function hydrate(row: BrewRow): StoredBrew {
         // what it was before this column existed and the round trip stays
         // honest about "absent means the app saw it".
         ...(row.watched === 0 ? {watched: false} : {}),
+        ...(finishedUnseen === null ? {} : {finishedUnseen}),
         // Same optional-number convention as the recipe snapshot below. These
         // are emitted only when non-zero so an unadjusted brew serialises
         // exactly like one written before quick edits existed.
@@ -1435,6 +1459,16 @@ function teaCyclesFromStoredColumn(value: string, brewId: string): TeaCycleObser
         return parsed;
     } catch (error) {
         console.warn(`BrewDatabase: could not read teaCycles for brew ${brewId}`, error);
+        return null;
+    }
+}
+
+function finishedUnseenFromStoredColumn(value: string): FinishedUnseen | null {
+    if (!value) return null;
+    try {
+        const parsed: unknown = JSON.parse(value);
+        return isFinishedUnseen(parsed) ? parsed : null;
+    } catch {
         return null;
     }
 }
