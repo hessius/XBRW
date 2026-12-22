@@ -192,7 +192,7 @@ describe("AboutScreen", () => {
         openURL.mockRestore();
     });
 
-    describe("in the Google Play build", () => {
+    describe("in a build without the donation link", () => {
         const before = process.env.EXPO_PUBLIC_DISTRIBUTION;
         beforeEach(() => {
             process.env.EXPO_PUBLIC_DISTRIBUTION = "play";
