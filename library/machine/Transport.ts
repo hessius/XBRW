@@ -54,6 +54,14 @@ export interface MachineTransport {
     readonly connectedDeviceId?: string | null;
     readonly connectionGeneration?: number;
     scan(seconds?: number, decide?: ScanDecider): Promise<FoundMachine[]>;
+    /**
+     * How many Bluetooth devices of any kind the last scan heard.
+     *
+     * Diagnostic only. "No xBloom found" has two very different causes: a
+     * radio that heard nothing at all is a problem on the phone, and one that
+     * heard twenty other devices is a machine that is off, away or taken.
+     */
+    readonly lastScanHeard?: number;
     /** What the connected machine says it is, or empty when it will not say. */
     readonly modelNumber: string;
     /** The name the machine advertised when it was found. */
@@ -127,6 +135,33 @@ function refuseUnusableRadio(state: BleState): void {
     }
 }
 
+/** `ScanCallback.SCAN_FAILED_SCANNING_TOO_FREQUENTLY`. */
+const SCAN_TOO_FREQUENT = 6;
+/** Statuses that mean a scan simply ended: stopped, or its window closed. */
+const SCAN_ENDED = [0, 10];
+
+/**
+ * The failure behind an `onStopScan` status, or null for an ordinary end.
+ *
+ * Android accepts a scan and refuses it afterwards, through a callback the
+ * native module reports only as this status. Unread, a refused scan looked
+ * exactly like an empty room, and the user was told to check a machine that
+ * was never looked for.
+ */
+function scanRefusal(status: number | undefined): Error | null {
+    if (Platform.OS !== "android" || status === undefined || SCAN_ENDED.includes(status)) return null;
+    // Not retried, unlike the rest: another scan straight away is what Android
+    // is refusing, and asking again only keeps the refusal going.
+    if (status === SCAN_TOO_FREQUENT) {
+        return new RadioUnavailableError(
+            "Android has paused Bluetooth scanning because of too many scans. Wait a minute, then try again."
+        );
+    }
+    return new Error(
+        `Android could not scan for Bluetooth devices (error ${status}). Turn Bluetooth off and on, then try again.`
+    );
+}
+
 /** The recognisable part of a UUID, for a log line a person has to read. */
 function shortUuid(uuid: string): string {
     const match = /^0000([0-9a-f]{4})-/i.exec(uuid);
@@ -167,6 +202,7 @@ export class BleTransport implements MachineTransport {
     get advertisedName(): string {
         return this.deviceId === null ? "" : this.advertisedNames.get(this.deviceId) ?? "";
     }
+    public lastScanHeard: number | undefined = undefined;
     private started = false;
     private frameListeners = new Set<(frame: Uint8Array, source?: string, scope?: ConnectionScope) => void>();
     private disconnectListeners = new Set<(scope?: ConnectionScope) => void>();
@@ -279,12 +315,15 @@ export class BleTransport implements MachineTransport {
         await this.start();
         await this.waitForRadio();
         const found = new Map<string, FoundMachine>();
+        const heard = new Set<string>();
+        this.lastScanHeard = undefined;
         // Resolved by whichever comes first: a machine, or the window closing.
         // A machine that is switched on and next to the phone advertises within
         // a second or two, and sitting out the remaining eight while the user
         // watches a spinner is most of why this felt so much slower than the
         // official app. There is only ever one machine to find.
         let stop: () => void = () => {};
+        let refusal: Error | null = null;
         const finished = new Promise<void>((resolve) => { stop = resolve; });
         // Only for a `decide` that answers `settle`: a saved machine is in
         // range but not the default, and the default gets a short grace to
@@ -293,6 +332,7 @@ export class BleTransport implements MachineTransport {
 
         const subscription = BleManager.onDiscoverPeripheral(
             (peripheral: BleDiscoverPeripheralEvent) => {
+                heard.add(peripheral.id);
                 const name = peripheral.name ?? peripheral.advertising?.localName ?? "";
                 // Some units advertise the service UUID, some only the name.
                 // Scanning filtered by service alone misses the latter.
@@ -328,6 +368,10 @@ export class BleTransport implements MachineTransport {
                 }
             }
         );
+        const stopSubscription = BleManager.onStopScan(({status}) => {
+            refusal = scanRefusal(status);
+            if (refusal !== null) stop();
+        });
         try {
             // Unfiltered, because firmware that advertises the name without the
             // service UUID would be invisible to a filtered scan. The name and
@@ -337,8 +381,11 @@ export class BleTransport implements MachineTransport {
         } finally {
             if (settleTimer !== null) clearTimeout(settleTimer);
             subscription.remove();
+            stopSubscription.remove();
             await BleManager.stopScan().catch(() => {});
         }
+        if (refusal !== null) throw refusal;
+        this.lastScanHeard = heard.size;
         return [...found.values()];
     }
 

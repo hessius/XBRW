@@ -1339,11 +1339,20 @@ export default class Machine {
         }
     }
 
-    scan(decide?: ScanDecider, seconds?: number): Promise<FoundMachine[]> {
-        // Called bare when nothing is asked for, exactly as it always was.
-        return decide === undefined && seconds === undefined
-            ? this.transport.scan()
-            : this.transport.scan(seconds, decide);
+    async scan(decide?: ScanDecider, seconds?: number): Promise<FoundMachine[]> {
+        try {
+            // Called bare when nothing is asked for, exactly as it always was.
+            const found = await (decide === undefined && seconds === undefined
+                ? this.transport.scan()
+                : this.transport.scan(seconds, decide));
+            const heard = this.transport.lastScanHeard;
+            this.note(`scan heard ${found.length} xBloom`
+                + (heard === undefined ? "" : ` among ${heard} Bluetooth devices`));
+            return found;
+        } catch (e) {
+            this.note(`scan failed — ${(e as Error).message}`);
+            throw e;
+        }
     }
 
     /** What the radio last heard the machine call itself. Delegated, not stored:

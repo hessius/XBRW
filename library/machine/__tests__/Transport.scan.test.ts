@@ -7,9 +7,11 @@
  * lower machine has answered, otherwise listen out the window, and leave no
  * timer behind.
  */
+import {Platform} from "react-native";
 import BleManager, {type BleDiscoverPeripheralEvent} from "react-native-ble-manager";
 
 import {SAVED_MACHINE_SETTLE_MS} from "@/constants/machine";
+import {RadioUnavailableError} from "@/library/machine/errors";
 import {scanVerdict} from "@/library/machine/savedMachines";
 import {BleTransport, type FoundMachine} from "@/library/machine/Transport";
 
@@ -28,6 +30,7 @@ jest.mock("react-native-ble-manager", () => ({
         scan: jest.fn().mockResolvedValue(undefined),
         stopScan: jest.fn().mockResolvedValue(undefined),
         onDiscoverPeripheral: jest.fn(),
+        onStopScan: jest.fn(() => ({remove: jest.fn()})),
         onDidUpdateState: jest.fn(() => ({remove: jest.fn()}))
     }
 }));
@@ -127,4 +130,70 @@ it("keeps the signal strength it heard each machine at", async () => {
     hear("home");
 
     expect((await scan.result)[0].rssi).toBe(-60);
+});
+
+describe("a scan Android refuses after accepting it", () => {
+    const was = Platform.OS;
+    beforeEach(() => { Platform.OS = "android"; });
+    afterEach(() => { Platform.OS = was; });
+
+    /** Start a bare scan and have the radio report `status` as its end. */
+    async function endWith(status: number) {
+        let ended: (event: {status?: number}) => void = () => {};
+        const remove = jest.fn();
+        (BleManager.onStopScan as jest.Mock).mockImplementationOnce((callback) => {
+            ended = callback;
+            return {remove};
+        });
+        const transport = new BleTransport();
+        const result = transport.scan(10).then((found) => found, (error: Error) => error);
+        await jest.advanceTimersByTimeAsync(0);
+        ended({status});
+        return {transport, result, remove};
+    }
+
+    it("fails at once with the reason, rather than reporting an empty room", async () => {
+        const {transport, result, remove} = await endWith(2);
+
+        const error = await result as Error;
+        expect(error.message).toContain("error 2");
+        // Worth another go, so not the class `openLink` gives up on.
+        expect(error).not.toBeInstanceOf(RadioUnavailableError);
+        expect(transport.lastScanHeard).toBeUndefined();
+        expect(remove).toHaveBeenCalled();
+    });
+
+    it("does not invite a retry when the refusal is for scanning too often", async () => {
+        const {result} = await endWith(6);
+
+        expect(await result).toBeInstanceOf(RadioUnavailableError);
+    });
+
+    it("treats the window closing as an ordinary end", async () => {
+        const {result} = await endWith(10);
+        await jest.advanceTimersByTimeAsync(10_000);
+
+        expect(await result).toEqual([]);
+    });
+
+    it("reads no failure into iOS's own statuses", async () => {
+        Platform.OS = "ios";
+        const {result} = await endWith(2);
+        await jest.advanceTimersByTimeAsync(10_000);
+
+        expect(await result).toEqual([]);
+    });
+});
+
+it("counts every device it heard once, xBloom or not", async () => {
+    const transport = new BleTransport();
+    const result = transport.scan(10);
+    await jest.advanceTimersByTimeAsync(0);
+    for (const id of ["tv", "watch", "tv"]) {
+        discover?.({id, name: "Something", rssi: -70, advertising: {}} as BleDiscoverPeripheralEvent);
+    }
+    await jest.advanceTimersByTimeAsync(10_000);
+
+    expect(await result).toEqual([]);
+    expect(transport.lastScanHeard).toBe(2);
 });

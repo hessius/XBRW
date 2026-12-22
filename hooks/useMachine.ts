@@ -700,7 +700,7 @@ async function attemptLink(
     const scanForMachine = async (): Promise<string> => {
         const found = await exclusiveScan(machine);
         if (found.length === 0) {
-            throw new Error("Could not find a machine. Check it is switched on and nearby.");
+            throw new Error("Could not find a machine. Check it is switched on and nearby, and close the xBloom app if it is open.");
         }
         return found[0].id;
     };

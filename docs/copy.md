@@ -1152,6 +1152,10 @@ to the actual linked machine. Model and Forget live in the management sheet.
 | `machine.section.connect.connect` | `components/MachineSection.tsx:96` | Row label when not connected. | `Connect to my machine` |
 | `machine.section.connected.desc` | `components/MachineSection.tsx:98` | Sub-note when connected. Only drawn before any machine is saved; with a saved machine its row already says Connected and this row is hidden. | `The link is held while XBRW++ is open.` |
 | `machine.section.disconnected.desc` | `components/MachineSection.tsx:99` | Sub-note when not connected. | `Your xBloom Studio has to be on and nearby. If another phone is connected to it, close XBRW++ or the xBloom app there.` |
+| `machine.section.report.label` | `components/MachineSection.tsx` | Row shown after a failed connection. Copies a report for a bug report. | `Copy connection report` |
+| `machine.section.report.desc` | `components/MachineSection.tsx` | Sub-note on that row. | `Paste it into a bug report. It leaves out your machine's serial number and full Bluetooth ID.` |
+| `machine.section.report.copied` | `components/MachineSection.tsx` | Success toast. | `Connection report copied` |
+| `machine.section.report.failed` | `components/MachineSection.tsx` | Error toast. | `Could not copy the connection report.` |
 | `machine.section.vital.serial` | `components/MachineSection.tsx:108` | Vital label. | `Serial` |
 | `machine.section.vital.model` | `components/MachineSection.tsx:109` | Vital label. | `Model` |
 | `machine.section.vital.bluetooth` | `components/MachineSection.tsx` | Vital label; value is the saved Bluetooth identifier (a MAC address on Android, a UUID on iOS). Moved here from the status line. | `Bluetooth ID` |
@@ -1274,7 +1278,9 @@ These are thrown and surfaced on the machine card's error line
 | `machine.error.needsPermission` | `hooks/useMachine.ts:194` | Connect blocked: permission denied. | `XBRW++ needs permission to use Bluetooth.` |
 | `machine.error.cancelled` | `hooks/useMachine.ts:207` | Connect cancelled. | `Connecting was cancelled.` |
 | `machine.error.couldNotConnect` | `hooks/useMachine.ts:218` | Connect failed generically. | `Could not connect to the machine.` |
-| `machine.error.notFound` | `hooks/useMachine.ts:226` | No machine found while scanning. | `Could not find a machine. Check it is switched on and nearby.` |
+| `machine.error.notFound` | `hooks/useMachine.ts:226` | No machine found while scanning. | `Could not find a machine. Check it is switched on and nearby, and close the xBloom app if it is open.` |
+| `machine.error.scanTooFrequent` | `library/machine/Transport.ts` (`scanRefusal`) | Android refused a scan because the app scanned too often. | `Android has paused Bluetooth scanning because of too many scans. Wait a minute, then try again.` |
+| `machine.error.scanRefused` | `library/machine/Transport.ts` (`scanRefusal`) | Android refused a scan for another reason. `${...}` is Android's error number. | `Android could not scan for Bluetooth devices (error ${status}). Turn Bluetooth off and on, then try again.` |
 | `machine.error.btOff` | `library/machine/Transport.ts:91` | Bluetooth is off. | `Bluetooth is switched off. Turn it on and try again.` |
 | `machine.error.btPermission` | `library/machine/Transport.ts:95` | Bluetooth permission denied. | `XBRW++ does not have permission to use Bluetooth. Allow it in Settings and try again.` |
 | `machine.error.btUnsupported` | `library/machine/Transport.ts:99` | Device lacks BLE. | `This device cannot use Bluetooth Low Energy.` |

@@ -45,6 +45,7 @@ jest.mock("react-native-ble-manager", () => ({
         onDisconnectPeripheral: jest.fn(() => ({remove: jest.fn()})),
         onDiscoverPeripheral: jest.fn(() => ({remove: jest.fn()})),
         checkState: jest.fn().mockResolvedValue("on"),
+        onStopScan: jest.fn(() => ({remove: jest.fn()})),
         onDidUpdateState: jest.fn(() => ({remove: jest.fn()}))
     }
 }));

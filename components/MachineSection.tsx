@@ -1,5 +1,7 @@
 import React, {useState} from "react";
-import {Pressable} from "react-native";
+import {Platform, Pressable} from "react-native";
+import * as Application from "expo-application";
+import * as Clipboard from "expo-clipboard";
 import router from "@/hooks/steadyRouter";
 import {Text, XStack, YStack} from "tamagui";
 
@@ -13,6 +15,7 @@ import {useAppearance} from "@/hooks/useAppearance";
 import {useMachine} from "@/hooks/useMachine";
 import {useSetting} from "@/hooks/useSetting";
 import type {Settings} from "@/library/Settings";
+import {connectionReport} from "@/library/machine/connectionReport";
 import {MACHINE_MODELS, asMachineModel, isMachineModel, type MachineModel} from "@/library/machine/machineModel";
 import {
     machineColourOf,
@@ -200,6 +203,34 @@ export default function MachineSection({settings, onOpenMachine, onAddMachine}: 
             onPress={openSettings}/>
     );
 
+    function copyConnectionReport() {
+        // Android names the phone; iOS offers no model without another module.
+        const constants = Platform.constants as {Manufacturer?: string; Model?: string};
+        const report = connectionReport({
+            app: `${Application.nativeApplicationVersion ?? "unknown"} (${Application.nativeBuildVersion ?? "unknown"})`,
+            system: `${Platform.OS === "ios" ? "iOS" : "Android"} ${Platform.Version}`,
+            phone: [constants.Manufacturer, constants.Model].filter(Boolean).join(" "),
+            error,
+            events: machine.linkHistory
+        });
+        Clipboard.setStringAsync(report).then(
+            () => notify({tone: "success", message: "Connection report copied"}),
+            () => notify({tone: "error", message: "Could not copy the connection report."})
+        );
+    }
+
+    /*
+     * For everybody, not only Labs. Somebody whose machine will not connect
+     * has no brew to fail and no reason to know about the console, and without
+     * this the only thing they could send us was "it does not connect" (#314).
+     */
+    const reportRow = error !== null && status !== "connected" && status !== "connecting" && (
+        <SettingsActionRow
+            label="Copy connection report"
+            detail="Paste it into a bug report. It leaves out your machine's serial number and full Bluetooth ID."
+            onPress={copyConnectionReport}/>
+    );
+
     const connectionDetail = (model: MachineModel) => model === "original"
         ? `${CONNECT_NEEDS_ORIGINAL} Only the Studio has been tested.`
         : CONNECT_NEEDS_STUDIO;
@@ -250,6 +281,7 @@ export default function MachineSection({settings, onOpenMachine, onAddMachine}: 
                 {statusLine}
                 {openSettingsRow}
                 {connectRow(asMachineModel(machineModel))}
+                {reportRow}
             </SettingsSection>
         );
     }
@@ -319,6 +351,7 @@ export default function MachineSection({settings, onOpenMachine, onAddMachine}: 
                                     : "Connects to it until the app is closed.")}
                                 onPress={() => switchTo(entry, name)}/>
                         )}
+                        {active && reportRow}
                         <SettingsActionRow
                             label="Machine settings and tools"
                             onPress={() => router.push({pathname: "/machineHome", params: {machineId: entry.id}})}/>
