@@ -39,9 +39,13 @@ Android uses [GitHub Releases](https://github.com/hessius/XBRW/releases/latest),
 not Google Play. Product (`bean.url`), producer recipe (`recipe.url`) and
 **View on xBloom** destinations are separate.
 
-No current store binary's Universal Link / Android App Link support is claimed.
-Published association files, signing identities, a fresh fingerprinted native
-build and installed-device acceptance are separate gates.
+From 2.3.0 the native app claims `https://xbrw.app/import`, so that the link can
+open the app directly, and both association files are in
+`public/.well-known/`. A link the app cannot read is explained there, as it is
+on the page. No current store binary's
+Universal Link / Android App Link support is claimed: production publication of
+both files, a fresh native build and installed-device acceptance are separate
+gates.
 
 ## Ready-to-use buttons
 

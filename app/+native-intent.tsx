@@ -1,5 +1,5 @@
 import {getShareExtensionKey} from "expo-share-intent";
-import {parseBrewMindLink} from "@/library/brewmindLink";
+import {isImportPageLink, parseBrewMindLink} from "@/library/brewmindLink";
 
 /**
  * Decide what a URL arriving from the system should do to the navigation stack.
@@ -25,11 +25,12 @@ import {parseBrewMindLink} from "@/library/brewmindLink";
  * `[...unmatched]`. On a cold start that happens *before* the library screen
  * mounts, so the screen that would have acted on the link never sees it and
  * the link is swallowed. The library screen reads it from the linking URL
- * itself, exactly as the share intent is read.
+ * itself, exactly as the share intent is read. That holds for a link to the
+ * import page it cannot read, too: the library screen says so.
  */
 export function redirectSystemPath({path}: {path: string; initial: boolean}): string | null {
     try {
-        if (parseBrewMindLink(path) !== null) return null;
+        if (parseBrewMindLink(path) !== null || isImportPageLink(path)) return null;
         return path.includes(`dataUrl=${getShareExtensionKey()}`) ? null : path;
     } catch {
         // The scheme lookup reads app config, and a throw here can take the app

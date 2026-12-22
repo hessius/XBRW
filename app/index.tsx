@@ -1083,6 +1083,10 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [liveShareUrl, resetShareIntent]);
 
+    function sayLinkUnreadable() {
+        notify({tone: "error", message: "This import link is not supported."});
+    }
+
     /**
      * Act on an import link, wherever it came from.
      *
@@ -1102,7 +1106,10 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         lastImportLink.current = {url, at: now};
 
         const source = parseImportInput(link.share);
-        if (!source) return;
+        if (!source) {
+            sayLinkUnreadable();
+            return;
+        }
 
         // "shared", not a new intent. The value came from outside the field,
         // so the field is hidden while the lookup runs, and a failure restores
@@ -1114,7 +1121,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     }
 
     // Every link the system delivers, launch URL and later events alike.
-    useImportLink(openImportLink);
+    useImportLink(openImportLink, sayLinkUnreadable);
 
     function openImportShare(url: string) {
         const source = parseImportInput(url);

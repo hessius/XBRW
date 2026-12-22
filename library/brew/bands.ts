@@ -9,12 +9,12 @@
  * All figures are points.
  */
 
-/** The trace takes the first of the slack: it is the thing worth looking at. */
+/** What the trace keeps however many stages there are, and what it grows to. */
 export const TRACE_FLOOR = 120;
 export const TRACE_CAP = 200;
 export const TRACE_MAX = 300;
 
-/** Then the rung bars thicken. */
+/** The rung bars take the first of the slack. */
 export const BAR_FLOOR = 9;
 export const BAR_CAP = 28;
 export const BAR_MAX = 44;
@@ -97,66 +97,57 @@ export function summaryBands(
 /**
  * Share `flexHeight` between the trace and the ladder.
  *
+ * The ladder is served first. It is the recipe, and it used to come after the
+ * trace, which took everything up to its cap and left four stages at the bar
+ * floor on a phone with room to spare (#294).
+ *
  * @param flexHeight the measured height available to the trace and the ladder
- *                   together, with the nav row, figures, now card and action
- *                   already taken out
- * @param stages     how many rungs the ladder will draw
+ *                   together, with everything else already taken out
+ * @param rungs      how many rungs the ladder will draw, a bypass included
+ * @param textHeight the height of a rung's own text. A rung is never shorter
+ *                   than this whatever its bar is, so a floor below it promised
+ *                   room that was not there and cut the last stages off
  */
-export function allocateBands(flexHeight: number, stages: number): Bands {
-    if (stages <= 0) {
+export function allocateBands(
+    flexHeight: number, rungs: number, textHeight: number = BAR_FLOOR
+): Bands {
+    if (rungs <= 0) {
         return {
             traceHeight: Math.min(TRACE_MAX, Math.max(TRACE_FLOOR, flexHeight)),
             barHeight: BAR_FLOOR, rungGap: GAP_FLOOR, scrolls: false
         };
     }
 
-    // For 3 stages, the trace tends to dominate the allocation because it has
-    // the highest priority and a large cap (TRACE_CAP=200). This leaves the
-    // ladder compressed. We give the ladder a better share by reducing the
-    // trace's soft cap and increasing the ladder's caps when there are few
-    // stages.
-    const isThreeStages = stages === 3;
-    const traceSoftCap = isThreeStages ? TRACE_FLOOR + 60 : TRACE_CAP; // 180 instead of 200
-    const barSoftCap = isThreeStages ? BAR_CAP + 4 : BAR_CAP; // 32 instead of 28
-    const gapSoftCap = isThreeStages ? GAP_CAP + 4 : GAP_CAP; // 24 instead of 20
+    // The row is this tall either way, so the bar may as well fill it.
+    const rowFloor = Math.max(BAR_FLOOR, textHeight);
+    const bands = {
+        traceHeight: TRACE_FLOOR,
+        barHeight:   Math.min(BAR_MAX, rowFloor),
+        rungGap:     GAP_FLOOR
+    };
+    let slack = flexHeight - TRACE_FLOOR - rungs * (rowFloor + GAP_FLOOR);
+    if (slack < 0) return {...bands, scrolls: true};
 
-    const floors = TRACE_FLOOR + stages * (BAR_FLOOR + GAP_FLOOR);
-    let slack = flexHeight - floors;
-    if (slack < 0) {
-        return {
-            traceHeight: TRACE_FLOOR, barHeight: BAR_FLOOR, rungGap: GAP_FLOOR,
-            scrolls: true
-        };
-    }
+    const grow = (band: keyof typeof bands, cap: number, each: number) => {
+        const more = Math.max(0, Math.min(cap - bands[band], Math.floor(slack / each)));
+        bands[band] += more;
+        slack -= more * each;
+    };
 
     // Pass one, in priority order, up to each band's soft cap. The caps are
     // what stop the first band in the queue from taking everything.
-    let traceHeight = Math.min(traceSoftCap, TRACE_FLOOR + slack);
-    slack -= traceHeight - TRACE_FLOOR;
-
-    let barHeight = Math.min(barSoftCap, BAR_FLOOR + Math.floor(slack / stages));
-    slack -= (barHeight - BAR_FLOOR) * stages;
-
-    let rungGap = Math.min(gapSoftCap, GAP_FLOOR + Math.floor(slack / stages));
-    slack -= (rungGap - GAP_FLOOR) * stages;
+    grow("barHeight", BAR_CAP, rungs);
+    grow("traceHeight", TRACE_CAP, 1);
+    grow("rungGap", GAP_CAP, rungs);
 
     // Pass two, same order, against hard ceilings. Without it every point the
-    // soft caps refused fell out of the bottom of the screen as black -- which
-    // is #88 in one sentence: BAR_CAP saturated at 15 and the rest went to a
-    // gap that had no cap at all, so a 15 pt bar sat in an 85 pt row.
-    const traceMore = Math.min(TRACE_MAX - traceHeight, slack);
-    traceHeight += traceMore;
-    slack -= traceMore;
-
-    const barMore = Math.min(BAR_MAX - barHeight, Math.floor(slack / stages));
-    barHeight += barMore;
-    slack -= barMore * stages;
-
-    const gapMore = Math.min(GAP_MAX - rungGap, Math.floor(slack / stages));
-    rungGap += gapMore;
+    // soft caps refused fell out of the bottom of the screen as black (#88).
+    grow("barHeight", BAR_MAX, rungs);
+    grow("traceHeight", TRACE_MAX, 1);
+    grow("rungGap", GAP_MAX, rungs);
 
     // Anything still left is breathing room. The ladder is centred in it by
     // `BrewStageLadder`: space around well-proportioned content reads as
     // deliberate, where stretched content reads as a fault.
-    return {traceHeight, barHeight, rungGap, scrolls: false};
+    return {...bands, scrolls: false};
 }

@@ -8,7 +8,7 @@ the branch, ownership or destructive-action gates here.
 
 ## Current integration base
 
-The active development line is `develop`; the next planned version is 2.2.0.
+The active development line is `develop`; the next planned version is 2.3.0.
 Task branches start from a freshly fetched, pinned `origin/develop` commit.
 The shipped 2.1.0 source is tagged `v2.1.0` and was reconciled into develop
 before promotion to main. Use the ordinary task/PR workflow; do not recreate

@@ -1,10 +1,9 @@
 import React from "react";
-import {screen} from "@testing-library/react-native";
+import {screen, within} from "@testing-library/react-native";
 import {Dimensions, PixelRatio} from "react-native";
 
 import BrewFigures, {
     brewFigureAdjustmentMeasures,
-    detailRowMinHeight,
     flowRowMinHeight
 } from "@/components/BrewFigures";
 import {FLOW_SPARKLINE_HEIGHT} from "@/components/FlowSparkline";
@@ -49,7 +48,7 @@ describe("BrewFigures", () => {
             <BrewFigures beverageKind="tea" contentWidth={333}
                          water={90} cup={85} seconds={126} accent={TEST_ACCENT}
                          grind={{kind: "off"}} drawdown={0} delay={0} drawdownRate={0}
-                         reserveDrawdown
+                         inlineDrawdown
                          adjustments={{temperature: {offset: -2, temperatures: [88]}}}/>
         );
         for (const label of ["WATER", "CUP", "TIME", "90", "85", "2:06", "TEMP"]) {
@@ -265,16 +264,27 @@ describe("BrewFigures", () => {
         expect(screen.queryByTestId("figures-flow-slot")).toBeNull();
     });
 
-    it("reserves the live drawdown row height when asked", async () => {
-        await renderWithProviders(
+    it("says the live drawdown in the flow row, without a second row", async () => {
+        // #294: a second row took its height from the stage ladder.
+        const at = (extra: object) => (
             <BrewFigures contentWidth={DEFAULT_CONTENT_WIDTH}
                 water={120} cup={90} seconds={60} accent={TEST_ACCENT}
-                reserveDrawdown
+                reserveFlow inlineDrawdown flow={2} pourRate={0} {...extra}
             />
         );
-        expect(screen.getByTestId("figures-detail-slot"))
-            .toHaveStyle({minHeight: detailRowMinHeight()});
-        expect(screen.queryByTestId("figures-drawdown")).toBeNull();
+        const {rerender} = await renderWithProviders(at({}));
+        expect(screen.getByText("POUR 0.0 ML/S")).toBeTruthy();
+
+        await rerender(at({drawdown: 12, delay: 3}));
+
+        const slot = within(screen.getByTestId("figures-flow-slot"));
+        expect(slot.getByText("0:12")).toBeTruthy();
+        expect(slot.getByText("+3")).toBeTruthy();
+        expect(slot.getByText("2.0 G/S")).toBeTruthy();
+        expect(slot.queryByText("POUR 0.0 ML/S")).toBeNull();
+        expect(screen.queryByTestId("figures-detail-slot")).toBeNull();
+        expect(screen.getByTestId("figures-flow-slot"))
+            .toHaveStyle({minHeight: flowRowMinHeight()});
     });
 
     it("puts the average rate below drawdown in the three-column row", async () => {

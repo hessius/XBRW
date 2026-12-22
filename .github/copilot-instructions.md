@@ -10,7 +10,7 @@ runbook. These rules apply to delegated agents and documentation tasks too.
 
 Start isolated task worktrees from a freshly fetched, pinned `origin/develop`
 commit. Version 2.1.0 is shipped at `v2.1.0`; its source was reconciled into
-develop before promotion to main. The next planned version is 2.2.0, using the
+develop before promotion to main. The next planned version is 2.3.0, using the
 same task/PR workflow rather than a separate permanent version branch.
 Never choose the base from the current checkout, write tasks directly on shared
 integration/main branches, or switch another session's checkout. Check status,
@@ -240,12 +240,13 @@ RNTL v14 has removed both `UNSAFE_getAllByType` and `root.findAllByType`. A test
   Studio is the fallback; preserve explicit Original recipes without grind
   conversion. There is no automatic launch or post-install handoff. Production
   host `https://xbrw.app` (with `https://xbrwplusplus.vercel.app` as the Vercel
-  project alias) serves the web landing and `/import` browser page; native
-  Universal Links / Android App Links association in a store binary, shared feed
+  project alias) serves the web landing and `/import` browser page. `app.json`
+  claims that page for the app, and `public/.well-known/` holds both association
+  files; their production publication, device acceptance of the links, shared feed
   B (#281) and production release promotion remain separate gates.
 
 - `NfcOverlay.tsx` is the scanning ceremony for both platforms. On iOS it sits above the system NFC sheet; on Android, where there is no system sheet at all, it *is* the entire experience. (It replaced the old Android-only `AndroidNFCDialog`.) NFC code paths check `nfc.getIsClosed()` before surfacing errors, since a user-cancelled Android scan throws.
-- Marketing version lives in `app.json` (`expo.version`, currently `2.2.0`); `runtimeVersion.policy` is `fingerprint`, so native compatibility follows native inputs rather than that version alone. A native-affecting change requires a new native build and device qualification, never an update to an older runtime. EAS build profiles: `development`, `preview`, `production`. Note `eas.json` sets `appVersionSource: "remote"`, so EAS holds the build number server-side.
+- Marketing version lives in `app.json` (`expo.version`, currently `2.3.0`); `runtimeVersion.policy` is `fingerprint`, so native compatibility follows native inputs rather than that version alone. A native-affecting change requires a new native build and device qualification, never an update to an older runtime. EAS build profiles: `development`, `preview`, `production`. Note `eas.json` sets `appVersionSource: "remote"`, so EAS holds the build number server-side.
 - **`app.json` `scheme` is an array and the order matters.** `expo-share-intent` builds the share extension's handoff key from the *first* entry, and the native extension is compiled against it, so reordering silently breaks sharing. `xbrecipewriter` stays first; `xbrw` is an alias. A test in `app/__tests__/native-intent.test.ts` fails if anyone reorders it.
 - Licensing: all three repos in the fork chain are unlicensed upstream, so `LICENSE` grants MIT over *this* repo's contributions only, and `NOTICE` draws that line. Don't relabel the tree as plain MIT.
 

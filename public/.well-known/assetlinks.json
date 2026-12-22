@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.hessius.xbrwplusplus",
+      "sha256_cert_fingerprints": [
+        "B0:03:F1:8B:1E:4D:7B:F2:80:ED:AC:00:48:4D:22:E8:CD:10:18:A2:2D:A0:DA:7E:C8:62:3B:06:47:F9:3F:98"
+      ]
+    }
+  }
+]

@@ -23,11 +23,27 @@ describe("allocateBands", () => {
         });
     });
 
-    it("gives the first of the slack to the trace", () => {
+    it("gives the first of the slack to the bars", () => {
         const stages = 4;
-        const room = TRACE_FLOOR + stages * (BAR_FLOOR + GAP_FLOOR) + 30;
+        const room = TRACE_FLOOR + stages * (BAR_FLOOR + GAP_FLOOR) + 40;
 
-        expect(allocateBands(room, stages).traceHeight).toBe(TRACE_FLOOR + 30);
+        expect(allocateBands(room, stages)).toEqual({
+            traceHeight: TRACE_FLOOR, barHeight: BAR_FLOOR + 10, rungGap: GAP_FLOOR,
+            scrolls: false
+        });
+    });
+
+    it("counts a rung as at least its text, so every stage it promises is on screen", () => {
+        // #294: four stages were promised room at nine points a bar, their
+        // text needed nineteen, and the last two were cut off.
+        const room = TRACE_FLOOR + 4 * (19 + GAP_FLOOR);
+
+        expect(allocateBands(room, 4, 19)).toEqual({
+            traceHeight: TRACE_FLOOR, barHeight: 19, rungGap: GAP_FLOOR, scrolls: false
+        });
+        expect(allocateBands(room - 1, 4, 19).scrolls).toBe(true);
+        // The largest system text is taller than any bar should be.
+        expect(allocateBands(900, 4, 60).barHeight).toBe(BAR_MAX);
     });
 
     it("never grows the trace past its ceiling", () => {
@@ -37,13 +53,14 @@ describe("allocateBands", () => {
         expect(allocateBands(room, stages).traceHeight).toBe(TRACE_MAX);
     });
 
-    it("gives the second of the slack to the bars", () => {
+    it("gives the second of the slack to the trace", () => {
         const stages = 4;
-        const spare = TRACE_CAP - TRACE_FLOOR;
-        const room = TRACE_FLOOR + stages * (BAR_FLOOR + GAP_FLOOR) + spare + 8;
+        const bars = stages * (BAR_CAP - BAR_FLOOR);
+        const room = TRACE_FLOOR + stages * (BAR_FLOOR + GAP_FLOOR) + bars + 8;
 
-        // Eight points over four stages is two points of bar each.
-        expect(allocateBands(room, stages).barHeight).toBe(BAR_FLOOR + 2);
+        expect(allocateBands(room, stages)).toMatchObject({
+            traceHeight: TRACE_FLOOR + 8, barHeight: BAR_CAP
+        });
     });
 
     it("never grows a bar past its ceiling", () => {
@@ -83,15 +100,15 @@ describe("allocateBands", () => {
         });
     });
 
-    it("gives the second helping to the trace first", () => {
+    it("gives the second helping to the bars first", () => {
         const stages = 4;
         const soft = (TRACE_CAP - TRACE_FLOOR)
             + stages * ((BAR_CAP - BAR_FLOOR) + (GAP_CAP - GAP_FLOOR));
         const room = TRACE_FLOOR + stages * (BAR_FLOOR + GAP_FLOOR) + soft + 20;
         const bands = allocateBands(room, stages);
 
-        expect(bands.traceHeight).toBe(TRACE_CAP + 20);
-        expect(bands.barHeight).toBe(BAR_CAP);
+        expect(bands.barHeight).toBe(BAR_CAP + 5);
+        expect(bands.traceHeight).toBe(TRACE_CAP);
     });
 
     it("leaves nothing black at four stages on a real phone", () => {
@@ -140,7 +157,7 @@ describe("allocateBands", () => {
     it("restores the three-point gap floor now that markers do not overhang", () => {
         expect(GAP_FLOOR).toBe(3);
         expect(allocateBands(300, 12)).toEqual({
-            traceHeight: 156, barHeight: 9, rungGap: 3, scrolls: false
+            traceHeight: 120, barHeight: 12, rungGap: 3, scrolls: false
         });
     });
 
@@ -168,11 +185,11 @@ describe("SUMMARY_BANDS", () => {
     });
 
     it("agrees with the live screen where a ladder is comfortably filled", () => {
-        // A four-stage brew on a mid-range phone height settles at exactly the
+        // A four-stage brew given room for them settles at exactly the
         // soft caps, so the summary and the live screen draw the same bars.
         // This is the cross-check that the two paths cannot silently drift:
         // if either the caps or SUMMARY_BANDS moved alone, this would fail.
-        const live = allocateBands(400, 4);
+        const live = allocateBands(392, 4);
         expect(live.barHeight).toBe(SUMMARY_BANDS.barHeight);
         expect(live.rungGap).toBe(SUMMARY_BANDS.rungGap);
     });

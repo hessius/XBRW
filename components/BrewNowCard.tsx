@@ -5,7 +5,7 @@ import {YStack} from "tamagui";
 
 import DotMatrixText from "@/components/DotMatrixText";
 import {glyphForPattern, type GlyphKind} from "@/components/PourGlyph";
-import {AGITATION_SENTENCE, LONGEST_NOW_SENTENCE, PATTERN_SENTENCE}
+import {AGITATION_SENTENCE, LONGEST_NOW_SENTENCE, PATTERN_SENTENCE, PAUSED_NOTE}
     from "@/constants/brewCopy";
 
 import {pauseSeconds} from "@/library/brew/brewShape";
@@ -27,6 +27,14 @@ type Props = {
      * rung in the ladder, mid-brew, for no reason the user can see.
      */
     hold?: boolean;
+    /**
+     * Somebody paused the brew, so the card says that instead of the stage.
+     *
+     * Said here rather than on a line of its own because this card's height is
+     * already reserved: a new line took its height from the ladder for as long
+     * as the pause lasted (#294).
+     */
+    paused?: boolean;
 };
 
 /**
@@ -67,12 +75,13 @@ function say(pour: Pour, resting: boolean): {heading: string; sentence: string} 
  * type, so a second big number here would be a duplicate. The value of this
  * card is the sentence.
  */
-export default function BrewNowCard({pour, accent, resting, hold = false}: Props) {
+export default function BrewNowCard({pour, accent, resting, hold = false, paused = false}: Props) {
     const appearance = useAppearance();
     const {palette} = appearance;
-    if (pour === undefined && !hold) return null;
+    if (pour === undefined && !hold && !paused) return null;
 
-    const said = pour === undefined ? undefined : say(pour, resting);
+    const said = paused ? {heading: "PAUSED", sentence: PAUSED_NOTE}
+        : pour === undefined ? undefined : say(pour, resting);
 
     return (
         <YStack {...STABLE_HOST}
@@ -92,7 +101,8 @@ export default function BrewNowCard({pour, accent, resting, hold = false}: Props
             {/* One line, always. The heading is short enough on any phone, and
                 pinning it means only the sentence below decides the height. */}
             <DotMatrixText testID="brew-now-heading" fontSize={11} weight="bold"
-                           letterSpacing={1.6} color={appearance.recipe(accent).ink} numberOfLines={1}>
+                           letterSpacing={1.6} numberOfLines={1}
+                           color={paused ? palette.warn : appearance.recipe(accent).ink}>
                 {said?.heading ?? HELD_HEADING}
             </DotMatrixText>
             <View>
@@ -113,7 +123,7 @@ export default function BrewNowCard({pour, accent, resting, hold = false}: Props
                 {said !== undefined && (
                     <View style={{position: "absolute", top: 0, left: 0, right: 0}}>
                         <DotMatrixText testID="brew-now-sentence" fontSize={11}
-                                       color={palette.dim}>
+                                       color={paused ? palette.warn : palette.dim}>
                             {said.sentence}
                         </DotMatrixText>
                     </View>
