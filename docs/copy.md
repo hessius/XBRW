@@ -170,11 +170,33 @@ tray, and the overflow sheet.
 | `newRecipe.coffee.summary` | `components/NewRecipeSheet.tsx` (`DOORS.coffee.summary`) | Summary under the coffee preset door. | `15 g · 1:16 · grind 65 · OMNI` |
 | `newRecipe.tea.label` | `components/NewRecipeSheet.tsx` (`DOORS.tea.label`) | Doto label on the tea preset door. | `TEA` |
 | `newRecipe.tea.summary` | `components/NewRecipeSheet.tsx` (`DOORS.tea.summary`) | Summary under the tea preset door. | `5 g · 90 ml steeps · up to 3` |
+| `newRecipe.fromPhoto` | `components/NewRecipeSheet.tsx` (`FROM_PHOTO_HEADING`) | Doto heading above the photo door. Only in builds that can read a picture. | `FROM A PHOTO` |
+| `newRecipe.photo.label` | `components/NewRecipeSheet.tsx` (`PHOTO_LABEL`) | Doto label on the photo door. | `PHOTO OR SCREENSHOT` |
+| `newRecipe.photo.summary` | `components/NewRecipeSheet.tsx` (`PHOTO_SUMMARY`) | Summary under the photo door. | `Read a recipe off a bag, a card or a screen.` |
+| `newRecipe.photo.a11y` | `components/NewRecipeSheet.tsx` (a11y) | (a11y) The photo door. | `Read a recipe from a photo or screenshot` |
 | `newRecipe.withAi` | `components/NewRecipeSheet.tsx` (`WITH_AI_HEADING`) | Doto heading above the BrewMind door. | `WITH AI` |
 | `newRecipe.brewMind.label` | `components/NewRecipeSheet.tsx` (`BREWMIND_LABEL`) | Doto label on the BrewMind door. | `BREWMIND` |
 | `newRecipe.brewMind.summary` | `components/NewRecipeSheet.tsx` (`BREWMIND_SUMMARY`) | Summary under the BrewMind door. | `Pick a coffee. Bring back a recipe.` |
 | `newRecipe.brewMind.a11y` | `components/NewRecipeSheet.tsx` (a11y) | (a11y) The BrewMind door. | `Build a recipe with BrewMind` |
 | `newRecipe.brewMind.hint` | `components/NewRecipeSheet.tsx` (a11y) | (a11y) Hint for the BrewMind door. | `Opens BrewMind to pick a coffee, then brings the recipe back.` |
+
+### Photo sheet and review card (`components/PhotoRecipeSheet.tsx`, `components/PhotoReviewCard.tsx`)
+
+| ID | Source | Context — when the user sees this | Current text |
+|----|--------|-----------------------------------|--------------|
+| `photo.sheet.title` | `components/PhotoRecipeSheet.tsx` | Title of the photo sheet. | `From a photo` |
+| `photo.intro` | `components/PhotoRecipeSheet.tsx` | Before a picture is given. | `Take a photo of a coffee bag or a brew guide, or choose a screenshot. The dose, water, temperature and pours are read on this phone, and the picture is not uploaded.` |
+| `photo.sources` | `components/PhotoRecipeSheet.tsx` | The two ways to give a picture. | `TAKE PHOTO`, `CHOOSE` |
+| `photo.reading` | `components/PhotoRecipeSheet.tsx` | While the picture is read. | `Reading the picture` |
+| `photo.beverage` | `components/PhotoRecipeSheet.tsx` | Under the coffee or tea choice. | `Coffee or tea cannot be changed later. Everything else can be corrected in the editor, before anything is saved or brewed.` |
+| `photo.open` | `components/PhotoRecipeSheet.tsx` | Opens the draft. | `OPEN IN EDITOR` |
+| `photo.nothing` | `components/PhotoRecipeSheet.tsx` | Text or not, there was no recipe. | `No recipe was found in that picture. Try a closer, straighter photo with the dose and the pours in view.` |
+| `photo.cameraDenied` | `components/PhotoRecipeSheet.tsx` | iOS, camera refused. | `XBRW++ is not allowed to use the camera. You can allow it in the phone's settings, or choose a picture instead.` |
+| `photo.unreadable` | `components/PhotoRecipeSheet.tsx` | The picture could not be opened. | `That picture could not be read. Try another one.` |
+| `photo.copy` | `components/PhotoRecipeSheet.tsx` | Copies what was recognised, for a report. | `COPY THE TEXT THAT WAS READ` |
+| `photo.review.title` | `components/PhotoReviewCard.tsx` | Heading over a recipe read from a picture. | `CHECK AGAINST THE PICTURE` |
+| `photo.review.body` | `components/PhotoReviewCard.tsx` | Under it. The doubts, written in `library/recipePhoto/recipeFromText.ts`, follow. | `This recipe was read from a picture, and numbers can be misread. Saving, brewing and writing open once you have checked it.` |
+| `photo.review.checked` | `components/PhotoReviewCard.tsx` | Confirms, and removes the card. | `CHECKED` |
 
 ### BrewMind browser (`components/BrewMindBrowser.tsx`)
 

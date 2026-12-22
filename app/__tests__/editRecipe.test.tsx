@@ -2305,3 +2305,38 @@ describe("custom overflow protection", () => {
         expect(JSON.parse(params.recipeJSON).overflowProtection).toEqual(config);
     });
 });
+
+describe("a recipe read from a photo", () => {
+    const disabled = (label: string) =>
+        screen.getByLabelText(label).props.accessibilityState.disabled;
+
+    async function renderPhotoDraft(photoChecks: string) {
+        mockSettings = {machineDeviceId: "AA:BB:CC:DD:EE:FF"};
+        mockParams = {recipeJSON: JSON.stringify(fixture()), photoChecks};
+        await renderWithProviders(<EditRecipe/>);
+    }
+
+    it("cannot be saved, brewed or written until it has been checked", async () => {
+        await renderPhotoDraft(JSON.stringify(["The temperature was read as 93 °C."]));
+
+        expect(screen.getByText(/read as 93 °C/)).toBeTruthy();
+        expect(["Save", "Brew", "Write to Easy Mode or card"].map(disabled)).toEqual([true, true, true]);
+
+        await fireEvent.press(screen.getByLabelText("I have checked the recipe"));
+
+        expect(screen.queryByTestId("photo-review")).toBeNull();
+        expect(["Save", "Brew", "Write to Easy Mode or card"].map(disabled)).toEqual([false, false, false]);
+    });
+
+    it.each(["[]", "not json"])("asks even when the list is %s", async (photoChecks) => {
+        await renderPhotoDraft(photoChecks);
+        expect(screen.getByTestId("photo-review")).toBeTruthy();
+        expect(disabled("Save")).toBe(true);
+    });
+
+    it("leaves every other recipe alone", async () => {
+        await renderEditor();
+        expect(screen.queryByTestId("photo-review")).toBeNull();
+        expect(disabled("Save")).toBe(false);
+    });
+});

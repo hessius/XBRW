@@ -588,7 +588,8 @@ class Recipe {
             // BrewMind link is an import, but it is the only import that also
             // carries a coffee, and a card reading "Imported Recipe" would
             // lose the one thing that made this one different.
-            brewmind:  "BrewMind Recipe"
+            brewmind:  "BrewMind Recipe",
+            photo:     "Recipe from Photo"
         };
 
         if (this.source === "manual" || this.source === "duplicate" || this.createdAt === 0) {

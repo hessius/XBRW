@@ -2,13 +2,15 @@
 
 **XBRW++**
 
-Last updated: 2026-09-29
+Last updated: 2026-12-22
 
 ## The short version
 
-XBRW++ has no account of its own, no analytics, no advertising, no tracking,
-and no crash reporting. If you never import or share a recipe, nothing you do
-in the app is sent anywhere. Sharing is optional; when you use it, the recipe
+XBRW++ has no account of its own, no analytics of its own, no advertising, no
+tracking, and no crash reporting. If you never import or share a recipe, nothing
+you do in the app is sent anywhere by XBRW++. On Android, the part that reads
+recipe photos is made by Google and reports usage figures to Google; see "Reading
+a recipe from a photo" below. Sharing is optional; when you use it, the recipe
 fields listed below leave your device to create an xBloom link. Signing in to
 your own xBloom account is optional too; your password goes to xBloom and to
 nobody else, and is never stored.
@@ -90,14 +92,32 @@ xBloom's, not ours, so it is not a fixed one; the app drops any address that is
 not HTTPS, and sends it nothing else. This is the only case that can happen while you are
 looking only at your own library.
 
-**Those five are the only things that use the network.** Leave them alone and
-XBRW++ sends nothing anywhere: reading cards, writing cards, editing, backup
+**Those five are the only things XBRW++ itself uses the network for.** Leave them
+alone and XBRW++ sends nothing anywhere: reading cards, writing cards, editing, backup
 and restore all work with the network off.
 
 These xBloom endpoints are unofficial and undocumented. They can change or stop
 working without notice.
 
+## Reading a recipe from a photo
+
+You can take a photo, or choose a picture, and have a recipe read from it. The
+picture is read on your device. XBRW++ does not upload the picture or the text in
+it, and deletes the copy it was given once it has been read.
+
+On iPhone the reading is done by Apple's built-in text recognition. On Android it
+is done by Google's ML Kit, which is included in the app and sends Google
+diagnostic and usage information of its own. Google lists it as: device
+manufacturer, model and OS version; the app's package name and version; an
+identifier for the installation; performance figures; the picture's format and
+resolution; the size of the input and output; and error codes. Google's
+description is at <https://developers.google.com/ml-kit/android-data-disclosure>.
+
 ## Device capabilities the app uses
+
+**Camera and photo library.** Used only when you ask to read a recipe from a
+photo, or when BrewMind's page asks for a picture of a bag. On Android the camera
+app takes the photo, so XBRW++ asks for no camera permission.
 
 **NFC.** Used only to read and write xBloom recipe cards you hold against your
 device, at the moment you ask for a read or a write. Card contents are handled
@@ -127,7 +147,7 @@ that link is handled on your device to extract the recipe identifier.
 ## Children
 
 The app is a tool for operating a coffee brewer. It has no account of its own,
-and no analytics, ads, tracking or crash reporting. If anyone shares a recipe
+and no analytics of its own, ads, tracking or crash reporting. If anyone shares a recipe
 or signs in to an xBloom account, the same network section above applies.
 
 ## Changes

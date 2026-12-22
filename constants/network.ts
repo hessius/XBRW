@@ -252,6 +252,21 @@ export const OUTBOUND_CALLS: OutboundCall[] = [
             "components/CatalogueParts.tsx",
             "components/RoasterCoffeeRow.tsx"
         ]
+    },
+    {
+        id:      "photoText",
+        title:   "Usage figures from Google's text reader, on Android",
+        trigger: "The Android app reads recipe photos with Google's ML Kit, which is part of the app. Google's library decides when it reports. The iPhone app uses Apple's built-in reader and has no such request.",
+        host:    "whichever Google server ML Kit names",
+        hostPinned: false,
+        owner:   "Google",
+        carries: [
+            "By Google's own description: the phone's maker, model and Android version, this app's name and version, an identifier for this installation, how long a reading took, the picture's format and size, how much text came out, and error codes.",
+            "Google says this is for diagnostics and usage analytics, and that it is not passed to third parties.",
+            "The picture is read on this phone. XBRW++ does not upload it, or the text found in it."
+        ],
+        source:  ["modules/recipe-text/android/src/main/java/com/hessius/recipetext/RecipeTextModule.kt"],
+        unverifiable: "This part is Google's and its source is not published, so the list above is what Google says it sends rather than something this repository can show."
     }
 ];
 
@@ -281,6 +296,11 @@ export const SILENT_CAPABILITIES: SilentCapability[] = [
         detail: "Card contents never leave this phone. Reading, editing and writing a card all work with the network off."
     },
     {
+        id:     "photos",
+        title:  "Reading a recipe from a photo",
+        detail: "The picture is read on this phone, and the copy made for reading is deleted afterwards. Neither the picture nor its text is sent anywhere by XBRW++. On Android the reader is Google's, and it reports usage figures of its own, listed below."
+    },
+    {
         id:     "library",
         title:  "Your library",
         detail: "Recipes, tags, shelves and notes are stored in a database on this phone. There is no sync, no account of our own, and no server that holds a copy. Photos are the exception: imported recipes remember their photo addresses. Recipe card photos, Shelf photo previews and Pictures in ABOUT control the respective placements. Shelf previews can fetch photos even with card photos off. The Load a photo entry below says what those requests carry."
@@ -298,6 +318,6 @@ export const SILENT_CAPABILITIES: SilentCapability[] = [
     {
         id:     "telemetry",
         title:  "Analytics, ads and crash reporting",
-        detail: "There are none. No usage data is collected, and no third party is told that you opened the app."
+        detail: "XBRW++ has none, and collects no usage data. The one exception is not ours: on Android, Google's text reader reports its own usage figures to Google. The entry below says what they are."
     }
 ];

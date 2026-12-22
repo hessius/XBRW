@@ -149,4 +149,19 @@ describe("NewRecipeSheet", () => {
 
         expect(screen.queryByText("COFFEE")).toBeNull();
     });
+
+    it("offers a photo only where one can be read", async () => {
+        const onPhoto = jest.fn();
+        const {rerender} = await renderWithProviders(
+            <NewRecipeSheet open onOpenChange={() => {}} onChoose={() => {}}/>
+        );
+        expect(await screen.findByText("COFFEE")).toBeTruthy();
+        expect(screen.queryByText("FROM A PHOTO")).toBeNull();
+
+        await rerender(
+            <NewRecipeSheet open onOpenChange={() => {}} onChoose={() => {}} onPhoto={onPhoto}/>
+        );
+        await pressOnSheet("Read a recipe from a photo or screenshot",
+            () => onPhoto.mock.calls.length > 0);
+    });
 });

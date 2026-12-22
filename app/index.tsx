@@ -31,6 +31,7 @@ import MachinePanel, {inlineCloseBlockReason, type MachineVitals} from "@/compon
 import {machineToolRoute} from "@/components/MachineTools";
 import MachinePickerSheet from "@/components/MachinePickerSheet";
 import NewRecipeSheet from "@/components/NewRecipeSheet";
+import PhotoRecipeSheet from "@/components/PhotoRecipeSheet";
 import NfcOverlay from "@/components/NfcOverlay";
 import QuickEditPanel from "@/components/QuickEditPanel";
 import SortSheet from "@/components/SortSheet";
@@ -80,6 +81,7 @@ import {resolveOnOpen} from "@/library/duplicates";
 import {type BrewMindLink} from "@/library/brewmindLink";
 import {decorationFromLink, parseImportEntry} from "@/library/importDecoration";
 import {useBrewMindCreate} from "@/hooks/useBrewMindCreate";
+import {canReadPhotos, usePhotoRecipe} from "@/hooks/usePhotoRecipe";
 import {useImportLink} from "@/hooks/useImportLink";
 
 import {parseImportInput} from "@/library/importInput";
@@ -882,6 +884,8 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     // Whether the coffee-or-tea chooser is open. Separate from `importOpen`:
     // the two sheets are different questions and only ever one is up.
     const [newOpen, setNewOpen] = useState(false);
+    const [photoOpen, setPhotoOpen] = useState(false);
+    const photoRecipe = usePhotoRecipe();
 
     // The web URL of the share intent we have already acted on, so a re-delivery
     // of the *same* payload is ignored. expo-share-intent can hand the same
@@ -1248,7 +1252,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         return Date.now() - lastEditorPushAt >= EDITOR_PUSH_GUARD_MS;
     }
 
-    function openRecipe(recipe: Recipe): boolean {
+    function openRecipe(recipe: Recipe, photoChecks?: readonly string[]): boolean {
         if (!canOpenRecipe()) {
             return false;
         }
@@ -1266,7 +1270,10 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         assignAccent(recipe, library.allRecipes());
         router.push({
             pathname: "/editRecipe",
-            params:   {recipeJSON: JSON.stringify(recipe)}
+            params:   {
+                recipeJSON: JSON.stringify(recipe),
+                ...(photoChecks === undefined ? {} : {photoChecks: JSON.stringify(photoChecks)})
+            }
         });
         return true;
     }
@@ -1280,6 +1287,18 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         // Straight to `openRecipe`, so a new recipe gets the same push guard
         // and the same accent settling as a read or an import.
         openRecipe(blankRecipe(group));
+    }
+
+    function openPhotoDoor(): void {
+        setNewOpen(false);
+        photoRecipe.reset();
+        setPhotoOpen(true);
+    }
+
+    function openPhotoRecipe(): void {
+        if (photoRecipe.state.status !== "read") return;
+        const {recipe, checks} = photoRecipe.state.reading;
+        if (openRecipe(recipe, checks)) setPhotoOpen(false);
     }
 
     function openBrewMindDoor(): void {
@@ -1375,7 +1394,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     // Every open sheet has to be named here: on Android a Tamagui sheet renders
     // as a sibling and isolates nothing on its own, so one left out leaves the
     // library reachable underneath it.
-    const screenCovered = scanning || importOpen || newOpen || sortOpen || showNfcOverlay
+    const screenCovered = scanning || importOpen || newOpen || photoOpen || sortOpen || showNfcOverlay
         || namingShelf || renamingShelf !== null || shelfActions !== null
         || deletingShelf !== null || beanFilterOpen
         || removingShelf !== null || overflowRecipe !== null || quickEdit !== null
@@ -1992,7 +2011,11 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
             <NewRecipeSheet open={newOpen} onOpenChange={setNewOpen}
                             onChoose={createRecipe}
                             onBrewMind={openBrewMindDoor}
-                            brewMindBusy={brewMind.busy}/>
+                            brewMindBusy={brewMind.busy}
+                            onPhoto={canReadPhotos() ? openPhotoDoor : undefined}/>
+
+            <PhotoRecipeSheet open={photoOpen} onOpenChange={setPhotoOpen}
+                              photo={photoRecipe} onOpenRecipe={openPhotoRecipe}/>
 
             <BrewMindBrowser {...brewMind.browser}/>
 
