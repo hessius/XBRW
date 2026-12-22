@@ -1,8 +1,8 @@
 # 2.3.0 change ledger
 
 2.3.0 is about reliability. These changes are on a development branch;
-integration is not release qualification, and nothing here has been tried on a
-phone or a real machine yet. [Release testing](release-2.3.0-testing.md) is open.
+integration is not release qualification. An iPhone on iOS 27.2.1 has only been
+shown to install and open this version. [Release testing](release-2.3.0-testing.md) is open.
 
 ## Connection failures say why (#314)
 
@@ -26,6 +26,14 @@ the team that signs the app. Until both files are published in production and a
 new native build is installed, the links open the browser page as before. A link
 the app takes but cannot read says so, as the browser page does. Preview and development Android builds have other signing keys and
 will not open these links by themselves.
+
+## Builds made with Xcode 27 open
+
+iOS stops an app built with the iOS 27 SDK that does not use the scene
+lifecycle, and the first 2.3.0 build crashed at launch for that reason.
+`expo-build-properties` now turns on `ios.enableSceneSupport`. Expo SDK 58 does
+this by itself, so the setting can go with that upgrade. It changes how iOS
+hands links and shares to the app.
 
 ## A record of what each brew sent (#251)
 

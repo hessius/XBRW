@@ -3,6 +3,13 @@
 Record the exact commit, native build, phone, system version, machine and
 firmware for each result. Automated tests do not qualify Bluetooth hardware.
 
+## Starting the app on iOS
+
+- [ ] After updating over 2.2.0, the app opens and the recipe library is intact.
+- [ ] Share an xBloom link to the app, and open an `xbrw://import` link, with the
+  app closed and again with it running. Each opens the import once.
+- [ ] Send the app to the background during a brew and return to it.
+
 ## Connection failures (#314)
 
 - [ ] iPhone and Android: connect with the machine switched off. The message

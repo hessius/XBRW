@@ -11,6 +11,14 @@ describe("native release configuration", () => {
         expect(appConfig.expo.android).not.toHaveProperty("runtimeVersion");
     });
 
+    /** Without it, a build made with Xcode 27 is stopped by iOS at launch. */
+    it("adopts the scene lifecycle that the iOS 27 SDK requires", () => {
+        const plugins = appConfig.expo.plugins as PluginEntry[];
+        const entry = plugins.find((plugin) => plugin[0] === "expo-build-properties");
+
+        expect(entry?.[1]).toMatchObject({ios: {enableSceneSupport: true}});
+    });
+
     it("allows iOS central-role Bluetooth events in the background", () => {
         expect(appConfig.expo.ios.infoPlist.UIBackgroundModes).toEqual([
             "bluetooth-central"

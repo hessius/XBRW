@@ -79,7 +79,8 @@
             "enableMinifyInReleaseBuilds": true
           },
           "ios": {
-            "ccacheEnabled": true
+            "ccacheEnabled": true,
+            "enableSceneSupport": true
           }
         }
       ],
