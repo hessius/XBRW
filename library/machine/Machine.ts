@@ -1352,7 +1352,7 @@ export default class Machine {
                 + (heard === undefined ? "" : ` among ${heard} Bluetooth devices`));
             return found;
         } catch (e) {
-            this.note(`scan failed — ${(e as Error).message}`);
+            this.note(`scan failed — ${e instanceof Error ? e.message : String(e)}`);
             throw e;
         }
     }

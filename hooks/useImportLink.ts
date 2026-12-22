@@ -1,7 +1,7 @@
 import {useEffect, useRef} from "react";
 import * as Linking from "expo-linking";
 
-import {parseBrewMindLink, type BrewMindLink} from "@/library/brewmindLink";
+import {isImportPageLink, parseBrewMindLink, type BrewMindLink} from "@/library/brewmindLink";
 
 /**
  * Deliver every import link the system hands the app (issue #159).
@@ -20,14 +20,20 @@ import {parseBrewMindLink, type BrewMindLink} from "@/library/brewmindLink";
  *
  * The raw URL is passed on beside the parsed link because the caller needs to
  * recognise a single redirect arriving twice, which it can only do by string.
+ *
+ * `onUnreadable` hears a link to the import page that does not parse. The app
+ * took it from the browser, which would have explained it.
  */
-export function useImportLink(onLink: (link: BrewMindLink, url: string) => void) {
+export function useImportLink(
+    onLink: (link: BrewMindLink, url: string) => void,
+    onUnreadable?: () => void
+) {
     // The subscription is made once, so it must not close over a stale
     // callback. Updated in an effect rather than during render, because
     // writing to a ref while rendering is not a pure render.
-    const handler = useRef(onLink);
+    const handler = useRef({onLink, onUnreadable});
     useEffect(() => {
-        handler.current = onLink;
+        handler.current = {onLink, onUnreadable};
     });
 
     useEffect(() => {
@@ -36,7 +42,8 @@ export function useImportLink(onLink: (link: BrewMindLink, url: string) => void)
         function deliver(url: string | null) {
             if (!listening || !url) return;
             const link = parseBrewMindLink(url);
-            if (link !== null) handler.current(link, url);
+            if (link !== null) handler.current.onLink(link, url);
+            else if (isImportPageLink(url)) handler.current.onUnreadable?.();
         }
 
         // The cold-start case: the app was not running when the link was

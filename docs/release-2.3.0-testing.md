@@ -30,6 +30,8 @@ signing key, and both need the association files live on `xbrw.app`.
 
 - [ ] Tap an `https://xbrw.app/import?...` link in Notes or Messages with the app
   closed, and again with it open. The import opens once, with coffee details.
+- [ ] Tap `https://xbrw.app/import?v=2`. The app says the link is not supported,
+  and going back does not reveal a second library screen.
 - [ ] Open `https://xbrw.app/`. It stays in the browser.
 - [ ] Without the app installed, the link opens the import page.
 

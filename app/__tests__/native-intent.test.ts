@@ -42,6 +42,14 @@ describe("redirectSystemPath", () => {
         expect(redirectSystemPath({path: url.toString(), initial})).toBeNull();
     });
 
+    it("keeps an import page link it cannot read, which the library screen explains", () => {
+        const at = (path: string) => redirectSystemPath({path, initial: false});
+
+        expect(at("https://xbrw.app/import?v=2&share=x")).toBeNull();
+        expect(at("https://xbrw.app/import/")).toBeNull();
+        expect(at("https://xbrw.app/imports")).toBe("https://xbrw.app/imports");
+    });
+
     it("lets a malformed import link through to the router", () => {
         // Only a link this build can actually read is claimed. One that fails
         // the version gate is not ours to swallow, and the unmatched screen is

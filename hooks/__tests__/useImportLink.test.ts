@@ -140,4 +140,20 @@ describe("useImportLink", () => {
             coffee: expect.objectContaining({name: "Bag coffee", roaster: "Example Roastery"})
         }), url.toString());
     });
+
+    it("reports an import page link it cannot read, and stays quiet about any other", async () => {
+        const onLink = jest.fn();
+        const onUnreadable = jest.fn();
+        await renderHook(() => useImportLink(onLink, onUnreadable));
+
+        await act(async () => {
+            listener?.({url: "xbrw://settings"});
+            listener?.({url: "https://xbrw.app/"});
+        });
+        expect(onUnreadable).not.toHaveBeenCalled();
+
+        await act(async () => { listener?.({url: "https://xbrw.app/import?v=2"}); });
+        expect(onUnreadable).toHaveBeenCalledTimes(1);
+        expect(onLink).not.toHaveBeenCalled();
+    });
 });

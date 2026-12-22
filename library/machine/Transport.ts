@@ -376,7 +376,11 @@ export class BleTransport implements MachineTransport {
             // Unfiltered, because firmware that advertises the name without the
             // service UUID would be invisible to a filtered scan. The name and
             // service checks above are what narrow it back down.
-            await BleManager.scan({seconds, allowDuplicates: false});
+            // The native module rejects with a bare string. Every reader of a
+            // failure here takes `.message`, which on a string is nothing.
+            await BleManager.scan({seconds, allowDuplicates: false}).catch((e: unknown) => {
+                throw e instanceof Error ? e : new Error(String(e));
+            });
             await Promise.race([finished, sleep(seconds * 1000)]);
         } finally {
             if (settleTimer !== null) clearTimeout(settleTimer);

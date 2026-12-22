@@ -77,6 +77,13 @@ it("stops the moment the default is heard", async () => {
     expect(BleManager.stopScan).toHaveBeenCalled();
 });
 
+it("gives a scan the radio would not start a readable reason", async () => {
+    // The native module rejects with a bare string, not an Error.
+    (BleManager.scan as jest.Mock).mockRejectedValueOnce("No BLE scanner available");
+
+    await expect(new BleTransport().scan(10)).rejects.toThrow("No BLE scanner available");
+});
+
 it("waits the settle time for the default when only a lower machine has answered", async () => {
     const scan = await listening();
 

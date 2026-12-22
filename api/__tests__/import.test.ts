@@ -461,7 +461,7 @@ describe("import endpoint", () => {
         });
     });
 
-    it("adds only the exact import rewrites without changing the dependency-free Vercel configuration", () => {
+    it("adds only the exact import rewrites and link file types without changing the dependency-free Vercel configuration", () => {
         const config = JSON.parse(readFileSync(`${__dirname}/../../vercel.json`, "utf8"));
         expect(config).toEqual({
             $schema: "https://openapi.vercel.sh/vercel.json", framework: null,
@@ -470,7 +470,11 @@ describe("import endpoint", () => {
             rewrites: [
                 {source: "/import", destination: "/api/import"},
                 {source: "/import/", destination: "/api/import"}
-            ]
+            ],
+            headers: ["apple-app-site-association", "assetlinks.json"].map((name) => ({
+                source: `/.well-known/${name}`,
+                headers: [{key: "Content-Type", value: "application/json"}]
+            }))
         });
     });
 });

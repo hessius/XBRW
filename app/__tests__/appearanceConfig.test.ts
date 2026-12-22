@@ -14,7 +14,7 @@ describe("native appearance configuration", () => {
 
     it("preserves branded launch art, identities and native fingerprinting", () => {
         expect(config.expo.scheme).toEqual(["xbrecipewriter", "xbrw"]);
-        expect(config.expo.version).toBe("2.2.0");
+        expect(config.expo.version).toBe("2.3.0");
         expect(config.expo.runtimeVersion).toEqual({policy: "fingerprint"});
         expect(config.expo.backgroundColor).toBe("#000000");
         expect(config.expo.plugins).toContainEqual([

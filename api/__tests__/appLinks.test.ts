@@ -1,4 +1,4 @@
-import {existsSync, readFileSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
 import appConfig from "@/app.json";
@@ -38,13 +38,11 @@ it("serves both files as JSON, which Apple's has no extension to say", () => {
     ]);
 });
 
-// The Apple file needs the team ID from the signed app, which is not in the
-// repository. Until it is added, iOS opens these links in the browser.
-const apple = wellKnown("apple-app-site-association");
-(existsSync(apple) ? it : it.skip)("names this app to Apple, for the import page alone", () => {
-    const {applinks} = JSON.parse(readFileSync(apple, "utf8"));
+it("names this app to Apple, for the import page alone", () => {
+    const {applinks} = JSON.parse(readFileSync(wellKnown("apple-app-site-association"), "utf8"));
 
-    expect(applinks.details).toHaveLength(1);
-    expect(applinks.details[0].appID).toMatch(/^[A-Z0-9]{10}\.com\.hessius\.xbrwplusplus$/);
-    expect(applinks.details[0].paths).toEqual(["/import", "/import/"]);
+    expect(applinks.details).toEqual([{
+        appIDs: [`A5J788W4Q9.${ios.bundleIdentifier}`],
+        components: [{"/": "/import"}, {"/": "/import/"}]
+    }]);
 });

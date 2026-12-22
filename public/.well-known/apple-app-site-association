@@ -1,0 +1,19 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "A5J788W4Q9.com.hessius.xbrwplusplus"
+        ],
+        "components": [
+          {
+            "/": "/import"
+          },
+          {
+            "/": "/import/"
+          }
+        ]
+      }
+    ]
+  }
+}

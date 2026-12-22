@@ -21,10 +21,10 @@ already reserved, and is shorter than before.
 ## Shared links can open the app (#177)
 
 The native app claims `https://xbrw.app/import` on iOS and Android. Android's
-association file names the key the 2.2.0 APK is signed with. Apple's needs the
-team ID and is not in the repository. Until both files are published in
-production and a new native build is installed, the links open the browser page
-as before. Preview and development Android builds have other signing keys and
+association file names the key the 2.2.0 APK is signed with, and Apple's names
+the team that signs the app. Until both files are published in production and a
+new native build is installed, the links open the browser page as before. A link
+the app takes but cannot read says so, as the browser page does. Preview and development Android builds have other signing keys and
 will not open these links by themselves.
 
 ## A record of what each brew sent (#251)

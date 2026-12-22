@@ -1024,7 +1024,8 @@ export function useMachine(injected?: Machine, options: MachineOptions = {}): Ma
             setStatus("connected");
             return result;
         } catch (e) {
-            setError((e as Error).message);
+            // Never undefined: a failure without a reason still has to read as one.
+            setError(e instanceof Error ? e.message : String(e));
             setCanOpenSettings(
                 e instanceof BluetoothPermissionError && e.canOpenSettings
             );

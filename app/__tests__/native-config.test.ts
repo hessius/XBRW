@@ -3,9 +3,9 @@ import appConfig from "@/app.json";
 type PluginEntry = string | [string, Record<string, unknown>];
 
 describe("native release configuration", () => {
-    /** Native patches must not reuse an earlier 2.2.0 preview's runtime. */
-    it("targets 2.2.0 with native-fingerprinted runtime compatibility", () => {
-        expect(appConfig.expo.version).toBe("2.2.0");
+    /** Native patches must not reuse an earlier preview's runtime. */
+    it("targets 2.3.0 with native-fingerprinted runtime compatibility", () => {
+        expect(appConfig.expo.version).toBe("2.3.0");
         expect(appConfig.expo.runtimeVersion.policy).toBe("fingerprint");
         expect(appConfig.expo.ios).not.toHaveProperty("runtimeVersion");
         expect(appConfig.expo.android).not.toHaveProperty("runtimeVersion");

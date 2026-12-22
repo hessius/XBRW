@@ -40,8 +40,9 @@ not Google Play. Product (`bean.url`), producer recipe (`recipe.url`) and
 **View on xBloom** destinations are separate.
 
 From 2.3.0 the native app claims `https://xbrw.app/import`, so that the link can
-open the app directly. The Android association file is in the repository; the
-Apple one is not, because it needs the team ID. No current store binary's
+open the app directly, and both association files are in
+`public/.well-known/`. A link the app cannot read is explained there, as it is
+on the page. No current store binary's
 Universal Link / Android App Link support is claimed: production publication of
 both files, a fresh native build and installed-device acceptance are separate
 gates.

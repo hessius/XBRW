@@ -241,9 +241,8 @@ RNTL v14 has removed both `UNSAFE_getAllByType` and `root.findAllByType`. A test
   conversion. There is no automatic launch or post-install handoff. Production
   host `https://xbrw.app` (with `https://xbrwplusplus.vercel.app` as the Vercel
   project alias) serves the web landing and `/import` browser page. `app.json`
-  claims that page for the app and `public/.well-known/assetlinks.json` names the
-  release signer; the Apple association file (needs the team ID), its production
-  publication and device acceptance of the links, shared feed
+  claims that page for the app, and `public/.well-known/` holds both association
+  files; their production publication, device acceptance of the links, shared feed
   B (#281) and production release promotion remain separate gates.
 
 - `NfcOverlay.tsx` is the scanning ceremony for both platforms. On iOS it sits above the system NFC sheet; on Android, where there is no system sheet at all, it *is* the entire experience. (It replaced the old Android-only `AndroidNFCDialog`.) NFC code paths check `nfc.getIsClosed()` before surfacing errors, since a user-cancelled Android scan throws.

@@ -3391,6 +3391,20 @@ describe("the low-tank warning on the dot", () => {
 });
 
 describe("the import deep link", () => {
+    it.each([
+        ["a later version", "https://xbrw.app/import?v=2&share=x"],
+        ["a share that is not xBloom's", "https://xbrw.app/import?v=1&share=nonsense!"]
+    ])("says so when the import page's link has %s", async (_what, url) => {
+        // The app takes these from the browser, whose page explained them.
+        mockImportUrl = url;
+        await renderWithProviders(<HomeScreen db={store([])}/>);
+
+        await waitFor(() => expect(mockNotify).toHaveBeenCalledWith(
+            {tone: "error", message: "This import link is not supported."}
+        ));
+        expect(mockPush).not.toHaveBeenCalled();
+    });
+
     it("keeps home inaccessible under a reimport choice and saves only the chosen latest", async () => {
         const held = writable("My coffee");
         held.shareId = "abc123";

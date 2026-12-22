@@ -135,6 +135,20 @@ export type BrewMindLink = {
     tags?: string[];
 };
 
+/** The one web address the app claims, in `app.json`. */
+const IMPORT_PAGE = /^https:\/\/xbrw\.app\/import\/?(?:[?#]|$)/i;
+
+/**
+ * Whether the system opened the app with a link to the import page.
+ *
+ * The claim covers the address and cannot look at the query, so the app also
+ * gets links it cannot read. The web page explained those; whoever takes them
+ * from it has to as well.
+ */
+export function isImportPageLink(url: string): boolean {
+    return IMPORT_PAGE.test(url.trim());
+}
+
 /**
  * Read an import deep link, or null if it is not one we can act on.
  *
