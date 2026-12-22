@@ -3,14 +3,14 @@ import {brewFigureDetails, brewFigures} from "@/library/brew/brewFigures";
 describe("brewFigureDetails", () => {
     const observations = {
         grind: {kind: "dial" as const, dial: 53, recipe: 50, savedRecipe: 48},
-        drawdown: 0, drawdownRate: 0, delay: 0, reserveDrawdown: true
+        drawdown: 0, drawdownRate: 0, delay: 0, inlineDrawdown: true
     };
 
     it("projects tea details without mutating the persisted observations", () => {
         const original = {...observations};
         expect(brewFigureDetails("tea", observations)).toEqual({
             grind: null, drawdown: null, drawdownRate: null, delay: null,
-            reserveDrawdown: false
+            inlineDrawdown: false
         });
         expect(observations).toEqual(original);
     });

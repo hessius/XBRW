@@ -1,5 +1,6 @@
 import React from "react";
 import {StyleSheet} from "react-native";
+import * as Clipboard from "expo-clipboard";
 import {fireEvent, screen, waitFor, within} from "@testing-library/react-native";
 
 import MachineSection from "@/components/MachineSection";
@@ -26,7 +27,7 @@ jest.mock("expo-router", () => ({router: {push: (...args: unknown[]) => mockPush
 const mockAsk = jest.fn().mockResolvedValue(true);
 let mockLinkedId: string | null | undefined;
 const mockLink: {
-    machine: {info: null | object; askHowItIsDoing: jest.Mock; modelNumber?: string};
+    machine: {info: null | object; askHowItIsDoing: jest.Mock; modelNumber?: string; linkHistory?: {at: number; text: string}[]};
     status: import("@/hooks/useMachine").LinkStatus;
     error: string | null;
     remembered: string;
@@ -745,5 +746,47 @@ describe("a single saved machine", () => {
 
         expect(mockLink.choose).toHaveBeenCalledWith("AA:BB");
         expect(mockLink.connect).not.toHaveBeenCalled();
+    });
+});
+
+describe("the connection report", () => {
+    beforeEach(() => {
+        mockLink.machine = {info: null, askHowItIsDoing: mockAsk, linkHistory: [
+            {at: 0, text: "refused — no reason given AA:BB:CC:DD:EE:FF"}
+        ]};
+        mockLink.status = "failed";
+        mockLink.error = "Could not connect.";
+        mockLink.remembered = "";
+        mockLink.machines = [];
+    });
+
+    it("is offered after a failed first connect, without Labs, and copies the history", async () => {
+        const copy = jest.spyOn(Clipboard, "setStringAsync").mockResolvedValue(true);
+        await renderWithProviders(<MachineSection/>);
+
+        await fireEvent.press(screen.getByRole("button", {name: /^Copy connection report/}));
+
+        const text = copy.mock.calls[0][0];
+        expect(text).toContain("Could not connect.");
+        expect(text).toContain("refused — no reason given");
+        expect(text).not.toContain("AA:BB:CC");
+        await waitFor(() => expect(notify).toHaveBeenCalledWith(
+            {tone: "success", message: "Connection report copied"}));
+    });
+
+    it("is offered in the card of the machine in use", async () => {
+        mockLink.remembered = "HOME";
+        mockLink.machines = [entry("HOME", "Home")];
+        await renderWithProviders(<MachineSection/>);
+        await openCard(/^Home, /);
+
+        expect(card("HOME").getByRole("button", {name: /^Copy connection report/})).toBeTruthy();
+    });
+
+    it("is not there when nothing has gone wrong", async () => {
+        mockLink.error = null;
+        await renderWithProviders(<MachineSection/>);
+
+        expect(screen.queryByRole("button", {name: /^Copy connection report/})).toBeNull();
     });
 });

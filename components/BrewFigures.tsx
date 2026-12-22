@@ -37,12 +37,6 @@ export function flowRowMinHeight(): number {
     return Math.max(FLOW_SPARKLINE_HEIGHT, cupRateHeight) + FLOW_ROW_VERTICAL_ROOM;
 }
 
-export function detailRowMinHeight(): number {
-    return Math.ceil(drawnFontSize(BREW_FIGURE_LABEL_SIZE) * DOTO_LINE_HEIGHT)
-        + BREW_FIGURE_INTERNAL_GAP
-        + Math.ceil(drawnFontSize(BREW_FIGURE_DETAIL_VALUE_SIZE) * DOTO_LINE_HEIGHT);
-}
-
 type Props = {
     beverageKind?: BeverageKind;
     water: number;
@@ -95,12 +89,14 @@ type Props = {
      */
     reserveFlow?: boolean;
     /**
-     * Reserve the live second figures row before the clock may print.
+     * Say the drawdown and the delay in the flow row, not a row of their own.
      *
-     * Live only. Records and shared images either have row two or do not, but
-     * the live screen can learn drawdown and delay after the boundary.
+     * Live only. A second row that opens during the last stage takes its
+     * height from the ladder, and one reserved from the start leaves a hole
+     * in the screen for the whole brew (#294). The pour rate and sparkline
+     * give up their place: the water is over by then.
      */
-    reserveDrawdown?: boolean;
+    inlineDrawdown?: boolean;
     /**
      * The average rate across the drawdown, in g/s.
      *
@@ -225,6 +221,25 @@ function Figure({
     );
 }
 
+/** A label and its value on one line, for the live screen's shared row. */
+function InlineFigure({label, value, color, testID, accessibilityLabel}: {
+    label: string; value: string; color: string; testID: string; accessibilityLabel?: string;
+}) {
+    const {palette} = useAppearance();
+    return (
+        <XStack testID={testID} alignItems="center" gap="$2" flexShrink={0}
+                accessible accessibilityLabel={accessibilityLabel}>
+            <DotMatrixText fontSize={BREW_FIGURE_LABEL_SIZE} weight="bold" letterSpacing={1}
+                           color={palette.dim} numberOfLines={1}>
+                {label}
+            </DotMatrixText>
+            <DotMatrixText fontSize={14} weight="bold" color={color} numberOfLines={1}>
+                {value}
+            </DotMatrixText>
+        </XStack>
+    );
+}
+
 function FigurePlaceholder({testID, flex = 1}: {testID: string; flex?: number}) {
     return <YStack testID={testID} flex={flex} />;
 }
@@ -289,7 +304,7 @@ export function brewFigureAdjustmentMeasures(
 export default function BrewFigures(
     {
         water, cup, seconds, accent, bypass, drawdown: rawDrawdown = null, flow = null,
-        flowTail, pourRate = null, reserveFlow = false, reserveDrawdown: rawReserveDrawdown = false,
+        flowTail, pourRate = null, reserveFlow = false, inlineDrawdown: rawInlineDrawdown = false,
         drawdownRate: rawDrawdownRate = null, delay: rawDelay = null, grind: rawGrind = null,
         contentWidth, textScale = 1, beverageKind,
         adjustments
@@ -298,9 +313,9 @@ export default function BrewFigures(
     const appearance = useAppearance();
     const {palette} = appearance;
     const displayAccent = appearance.recipe(accent).ink;
-    const {drawdown, drawdownRate, delay, grind, reserveDrawdown} = brewFigureDetails(
+    const {drawdown, drawdownRate, delay, grind, inlineDrawdown} = brewFigureDetails(
         beverageKind, {drawdown: rawDrawdown, drawdownRate: rawDrawdownRate,
-            delay: rawDelay, grind: rawGrind, reserveDrawdown: rawReserveDrawdown}
+            delay: rawDelay, grind: rawGrind, inlineDrawdown: rawInlineDrawdown}
     );
     const {fontScale = 1} = useWindowDimensions();
     const figureText = brewFigureTextGeometry(textScale);
@@ -324,7 +339,9 @@ export default function BrewFigures(
             pourRateText === null ? "" : `, pouring ${pourRateText} millilitres per second`
         }`;
     const drawdownText = drawdown === null ? null : formatBrewClock(drawdown);
-    const hasDetailRow = drawdownText !== null || delay !== null || grind !== null;
+    const inlineDetail = inlineDrawdown && (drawdownText !== null || delay !== null);
+    const hasDetailRow = !inlineDrawdown
+        && (drawdownText !== null || delay !== null || grind !== null);
     const drawdownAccessibility = drawdown === null
         ? undefined
         : `Drawdown, ${Math.floor(drawdown)} seconds${
@@ -384,11 +401,34 @@ export default function BrewFigures(
                         valueTracking={figureText.valueTracking}
                         testID="figures-time" />
             </XStack>
-            {(hasFlow || reserveFlow) && (
+            {(hasFlow || reserveFlow || inlineDetail) && (
                 <YStack testID="figures-flow-slot"
                         minHeight={reserveFlow ? flowRowMinHeight() : undefined}
                         justifyContent="center">
-                    {hasFlow && (
+                    {inlineDetail && (
+                        <XStack testID="figures-inline-detail" alignItems="center" gap="$3">
+                            {drawdownText !== null && (
+                                <InlineFigure testID="figures-drawdown" label="DRAWDOWN"
+                                              value={drawdownText} color={palette.text}
+                                              accessibilityLabel={drawdownAccessibility}/>
+                            )}
+                            {delay !== null && (
+                                <InlineFigure testID="figures-delay" label="DELAY"
+                                              value={`+${delay}`} color={palette.warn}
+                                              accessibilityLabel={delayAccessibility}/>
+                            )}
+                            {hasFlow && (
+                                <XStack testID="figures-flow" flex={1} justifyContent="flex-end"
+                                        accessible accessibilityLabel={flowAccessibilityLabel}>
+                                    <DotMatrixText fontSize={14} weight="bold" color={palette.text}
+                                                   numberOfLines={1}>
+                                        {`${flowText} G/S`}
+                                    </DotMatrixText>
+                                </XStack>
+                            )}
+                        </XStack>
+                    )}
+                    {hasFlow && !inlineDetail && (
                         <XStack testID="figures-flow" alignItems="center"
                                 accessible
                                 accessibilityLabel={flowAccessibilityLabel}
@@ -421,92 +461,88 @@ export default function BrewFigures(
             {/* Absent, not zero, when a figure was not measured. A cancelled
                 brew never drew down, an old record cannot say, and 0:00 would
                 invent a figure somebody might dial a grind against. */}
-            {(hasDetailRow || reserveDrawdown) && (
-                <YStack testID="figures-detail-slot"
-                        minHeight={reserveDrawdown ? detailRowMinHeight() : undefined}
-                        justifyContent="center">
-                    {hasDetailRow && (
-                        <XStack testID="figures-detail-row" gap={figureText.columnGap}>
-                            {/* TIME is the right figure above, and DRAWDOWN is
-                                also a duration, so the right column rhymes. */}
-                            {grind === null ? (
-                                <FigurePlaceholder testID="figures-grind-placeholder" />
-                            ) : (
-                                <Figure
-                                    testID="figures-grind"
-                                    label="GRIND"
-                                    value={grindValue}
-                                    outlined={grind.kind === "recipe"}
-                                    color={palette.text}
-                                    fontSize={figureText.detailValueSize}
-                                    badgeGap={badgeGeometry.gap}
-                                    textScale={textScale}
-                                    labelSize={figureText.labelSize}
-                                    labelTracking={figureText.labelTracking}
-                                    valueTracking={figureText.valueTracking}
-                                    quiet={recipeBadges.length === 0 ? undefined : (
-                                        <YStack gap={BREW_FIGURE_INTERNAL_GAP}>
-                                            {recipeBadges.map((text, index) => (
-                                                <FigureBadge key={text}
-                                                             testID={index === 0
-                                                                 ? "figures-grind-recipe"
-                                                                 : "figures-grind-saved-recipe"}
-                                                             textScale={textScale}>
-                                                    {text}
-                                                </FigureBadge>
-                                            ))}
-                                        </YStack>
-                                    )}
-                                    accessibilityLabel={grindAccessibility}
-                                />
-                            )}
-                            {delay === null ? (
-                                <FigurePlaceholder testID="figures-delay-placeholder" />
-                            ) : (
-                                <Figure
-                                    testID="figures-delay"
-                                    label="DELAY"
-                                    value={`+${delay}`}
-                                    color={palette.warn}
-                                    fontSize={figureText.detailValueSize}
-                                    badgeGap={badgeGeometry.gap}
-                                    textScale={textScale}
-                                    labelSize={figureText.labelSize}
-                                    labelTracking={figureText.labelTracking}
-                                    valueTracking={figureText.valueTracking}
-                                    accessibilityLabel={delayAccessibility}
-                                />
-                            )}
-                            {drawdownText === null ? (
-                                <FigurePlaceholder testID="figures-drawdown-placeholder" />
-                            ) : (
-                                <Figure
-                                    testID="figures-drawdown"
-                                    label="DRAWDOWN"
-                                    value={drawdownText}
-                                    color={palette.text}
-                                    fontSize={figureText.detailValueSize}
-                                    badgeGap={badgeGeometry.gap}
-                                    textScale={textScale}
-                                    labelSize={figureText.labelSize}
-                                    labelTracking={figureText.labelTracking}
-                                    valueTracking={figureText.valueTracking}
-                                    quiet={drawdownRateText === null ? undefined : (
-                                        <DotMatrixText
-                                            testID="figures-drawdown-rate"
-                                            fontSize={badgeGeometry.fontSize}
-                                            weight="bold" color={palette.dim}
-                                            letterSpacing={badgeGeometry.tracking}
-                                            minFontSize={DOTO_MIN_FONT_SIZE * textScale}
-                                            numberOfLines={1}>
-                                            {`${drawdownRateText} G/S`}
-                                        </DotMatrixText>
-                                    )}
-                                    accessibilityLabel={drawdownAccessibility}
-                                />
-                            )}
-                        </XStack>
-                    )}
+            {hasDetailRow && (
+                <YStack testID="figures-detail-slot">
+                    <XStack testID="figures-detail-row" gap={figureText.columnGap}>
+                        {/* TIME is the right figure above, and DRAWDOWN is
+                            also a duration, so the right column rhymes. */}
+                        {grind === null ? (
+                            <FigurePlaceholder testID="figures-grind-placeholder" />
+                        ) : (
+                            <Figure
+                                testID="figures-grind"
+                                label="GRIND"
+                                value={grindValue}
+                                outlined={grind.kind === "recipe"}
+                                color={palette.text}
+                                fontSize={figureText.detailValueSize}
+                                badgeGap={badgeGeometry.gap}
+                                textScale={textScale}
+                                labelSize={figureText.labelSize}
+                                labelTracking={figureText.labelTracking}
+                                valueTracking={figureText.valueTracking}
+                                quiet={recipeBadges.length === 0 ? undefined : (
+                                    <YStack gap={BREW_FIGURE_INTERNAL_GAP}>
+                                        {recipeBadges.map((text, index) => (
+                                            <FigureBadge key={text}
+                                                         testID={index === 0
+                                                             ? "figures-grind-recipe"
+                                                             : "figures-grind-saved-recipe"}
+                                                         textScale={textScale}>
+                                                {text}
+                                            </FigureBadge>
+                                        ))}
+                                    </YStack>
+                                )}
+                                accessibilityLabel={grindAccessibility}
+                            />
+                        )}
+                        {delay === null ? (
+                            <FigurePlaceholder testID="figures-delay-placeholder" />
+                        ) : (
+                            <Figure
+                                testID="figures-delay"
+                                label="DELAY"
+                                value={`+${delay}`}
+                                color={palette.warn}
+                                fontSize={figureText.detailValueSize}
+                                badgeGap={badgeGeometry.gap}
+                                textScale={textScale}
+                                labelSize={figureText.labelSize}
+                                labelTracking={figureText.labelTracking}
+                                valueTracking={figureText.valueTracking}
+                                accessibilityLabel={delayAccessibility}
+                            />
+                        )}
+                        {drawdownText === null ? (
+                            <FigurePlaceholder testID="figures-drawdown-placeholder" />
+                        ) : (
+                            <Figure
+                                testID="figures-drawdown"
+                                label="DRAWDOWN"
+                                value={drawdownText}
+                                color={palette.text}
+                                fontSize={figureText.detailValueSize}
+                                badgeGap={badgeGeometry.gap}
+                                textScale={textScale}
+                                labelSize={figureText.labelSize}
+                                labelTracking={figureText.labelTracking}
+                                valueTracking={figureText.valueTracking}
+                                quiet={drawdownRateText === null ? undefined : (
+                                    <DotMatrixText
+                                        testID="figures-drawdown-rate"
+                                        fontSize={badgeGeometry.fontSize}
+                                        weight="bold" color={palette.dim}
+                                        letterSpacing={badgeGeometry.tracking}
+                                        minFontSize={DOTO_MIN_FONT_SIZE * textScale}
+                                        numberOfLines={1}>
+                                        {`${drawdownRateText} G/S`}
+                                    </DotMatrixText>
+                                )}
+                                accessibilityLabel={drawdownAccessibility}
+                            />
+                        )}
+                    </XStack>
                 </YStack>
             )}
             {adjusted.length > 0 && (

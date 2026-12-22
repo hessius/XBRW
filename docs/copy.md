@@ -130,6 +130,7 @@ tray, and the overflow sheet.
 | `home.cta.readCard` | `app/index.tsx:474` (a11y) | (a11y) The circular "read a card" button on the home screen. | `Read a card` |
 | `home.header.brewHistory` | `components/HomeHeader.tsx` (a11y) | (a11y) Clock glyph beside Settings, in the slot the edit toggle left when it moved into the rail. Opens the unfiltered brew history. | `Brew history` |
 | `home.toast.alreadyInLibrary.open` | `constants/copy.ts:19` (via `app/index.tsx:247`) | Info toast when a shared/imported recipe is already saved and is simply reopened. | `Already in your library` |
+| `home.toast.linkUnsupported` | `app/index.tsx` (`sayLinkUnreadable`) | Error toast when an import link opened the app but cannot be read. Matches the web import page. | `This import link is not supported.` |
 | `home.toast.cardRead` | `app/index.tsx:336` | Success toast after a card is read. | `Recipe read from card` |
 | `home.toast.holdCard` | `constants/copy.ts:32` (via `app/index.tsx:364`) | Instruction toast shown while waiting for the card. | `Hold the card to the top of the phone.` |
 | `home.toast.alreadyInLibrary.read` | `constants/copy.ts:19` (via `app/index.tsx:398`) | Info toast when a just-read card matches a recipe already saved. | `Already in your library` |
@@ -704,6 +705,7 @@ The brew screen (`app/brew.tsx`) and the phase copy it draws from
 | `brew.now.pattern.spiral` | `components/BrewNowCard.tsx:27` (`PATTERN_WORD`) | Doto pattern word. | `SPIRAL` |
 | `brew.now.pattern.agitation` | `components/BrewNowCard.tsx:28` (`PATTERN_WORD`) | Doto pattern word. | `AGITATION` |
 | `brew.now.heading` | `components/BrewNowCard.tsx:43` | Doto heading for the live stage. `${...}` are RESTING/POURING, the pattern word and the temperature. | `${resting ? "RESTING" : "POURING"} · ${PATTERN_WORD[kind]} · ${temperature}°` |
+| `brew.now.paused` | `components/BrewNowCard.tsx`; `constants/brewCopy.ts` (`PAUSED_NOTE`) | Doto heading and sentence in the live stage card while somebody has paused the brew. | `PAUSED` / `Only this app can start the brew again. The machine won't say it's paused.` |
 | `brew.pattern.centered` | `constants/brewCopy.ts:134` (`PATTERN_SENTENCE.centered`) | Prose clause describing the centred pour. | `Centre pour` |
 | `brew.pattern.circular` | `constants/brewCopy.ts:135` (`PATTERN_SENTENCE.circular`) | Prose clause describing the circular pour. | `Circular pour` |
 | `brew.pattern.spiral` | `constants/brewCopy.ts:136` (`PATTERN_SENTENCE.spiral`) | Prose clause describing the spiral pour. | `Spiral pour` |
@@ -1152,6 +1154,10 @@ to the actual linked machine. Model and Forget live in the management sheet.
 | `machine.section.connect.connect` | `components/MachineSection.tsx:96` | Row label when not connected. | `Connect to my machine` |
 | `machine.section.connected.desc` | `components/MachineSection.tsx:98` | Sub-note when connected. Only drawn before any machine is saved; with a saved machine its row already says Connected and this row is hidden. | `The link is held while XBRW++ is open.` |
 | `machine.section.disconnected.desc` | `components/MachineSection.tsx:99` | Sub-note when not connected. | `Your xBloom Studio has to be on and nearby. If another phone is connected to it, close XBRW++ or the xBloom app there.` |
+| `machine.section.report.label` | `components/MachineSection.tsx` | Row shown after a failed connection. Copies a report for a bug report. | `Copy connection report` |
+| `machine.section.report.desc` | `components/MachineSection.tsx` | Sub-note on that row. | `Paste it into a bug report. It leaves out your machine's serial number and full Bluetooth ID.` |
+| `machine.section.report.copied` | `components/MachineSection.tsx` | Success toast. | `Connection report copied` |
+| `machine.section.report.failed` | `components/MachineSection.tsx` | Error toast. | `Could not copy the connection report.` |
 | `machine.section.vital.serial` | `components/MachineSection.tsx:108` | Vital label. | `Serial` |
 | `machine.section.vital.model` | `components/MachineSection.tsx:109` | Vital label. | `Model` |
 | `machine.section.vital.bluetooth` | `components/MachineSection.tsx` | Vital label; value is the saved Bluetooth identifier (a MAC address on Android, a UUID on iOS). Moved here from the status line. | `Bluetooth ID` |
@@ -1274,7 +1280,9 @@ These are thrown and surfaced on the machine card's error line
 | `machine.error.needsPermission` | `hooks/useMachine.ts:194` | Connect blocked: permission denied. | `XBRW++ needs permission to use Bluetooth.` |
 | `machine.error.cancelled` | `hooks/useMachine.ts:207` | Connect cancelled. | `Connecting was cancelled.` |
 | `machine.error.couldNotConnect` | `hooks/useMachine.ts:218` | Connect failed generically. | `Could not connect to the machine.` |
-| `machine.error.notFound` | `hooks/useMachine.ts:226` | No machine found while scanning. | `Could not find a machine. Check it is switched on and nearby.` |
+| `machine.error.notFound` | `hooks/useMachine.ts:226` | No machine found while scanning. | `Could not find a machine. Check it is switched on and nearby, and close the xBloom app if it is open.` |
+| `machine.error.scanTooFrequent` | `library/machine/Transport.ts` (`scanRefusal`) | Android refused a scan because the app scanned too often. | `Android has paused Bluetooth scanning because of too many scans. Wait a minute, then try again.` |
+| `machine.error.scanRefused` | `library/machine/Transport.ts` (`scanRefusal`) | Android refused a scan for another reason. `${...}` is Android's error number. | `Android could not scan for Bluetooth devices (error ${status}). Turn Bluetooth off and on, then try again.` |
 | `machine.error.btOff` | `library/machine/Transport.ts:91` | Bluetooth is off. | `Bluetooth is switched off. Turn it on and try again.` |
 | `machine.error.btPermission` | `library/machine/Transport.ts:95` | Bluetooth permission denied. | `XBRW++ does not have permission to use Bluetooth. Allow it in Settings and try again.` |
 | `machine.error.btUnsupported` | `library/machine/Transport.ts:99` | Device lacks BLE. | `This device cannot use Bluetooth Low Energy.` |

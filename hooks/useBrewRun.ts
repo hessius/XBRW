@@ -338,13 +338,15 @@ export function useBrewRun(
     const standing = phase.name === "paused" ? phase.was : phase;
     const standingPouring = standing.name === "pouring";
     const standingSettling = standing.name === "settling";
+    // The bypass is poured after every stage, so it counts as past them all.
+    const standingBypass = standing.name === "bypass";
     const standingOver = OVER.has(standing.name);
     // Settling is treated like `over` here: every stage has physically poured,
     // so the ladder must stay fully lit rather than dropping to the un-started
     // look while the coffee drains.
     const activeIndex = standingPouring
         ? (standing as {name: "pouring"; pour: number; pours: number}).pour - 1
-        : standingOver || standingSettling ? pours.length : null;
+        : standingOver || standingSettling || standingBypass ? pours.length : null;
 
     // Where this stage was *planned* to begin. Still plan-relative, and still
     // only a time source: nothing that is persisted or exported passes through

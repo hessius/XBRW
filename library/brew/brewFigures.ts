@@ -11,11 +11,11 @@ export function brewFigureDetails<T extends {
     drawdown?: number | null;
     drawdownRate?: number | null;
     delay?: number | null;
-    reserveDrawdown?: boolean;
+    inlineDrawdown?: boolean;
 }>(beverageKind: BeverageKind | undefined, details: T) {
     return beverageKind === "tea"
         ? {...details, grind: null, drawdown: null, drawdownRate: null,
-            delay: null, reserveDrawdown: false}
+            delay: null, inlineDrawdown: false}
         : details;
 }
 

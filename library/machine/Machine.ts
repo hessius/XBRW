@@ -17,7 +17,7 @@ import {
 } from "./controlModel";
 import type {ControlRecoverySnapshot, ControlRecoveryStore, ControlTerminalProof} from "./controlRecovery";
 
-import {frameLogText, historyLine} from "./frameLog";
+import {frameLogText, historyLine, stateName} from "./frameLog";
 import {
     ascii,
     buildBypassDose,
@@ -1237,6 +1237,8 @@ export default class Machine {
      * never commit one the user has already walked away from.
      */
     private pendingCommit: Uint8Array | null = null;
+    /** The last recipe uploaded in this run of the app, for `noteUpload`. */
+    private lastUpload: {summary: string; at: number; deviceId: string | null} | null = null;
 
     /**
      * Whether this brew's commit frame has gone out.
@@ -1339,11 +1341,20 @@ export default class Machine {
         }
     }
 
-    scan(decide?: ScanDecider, seconds?: number): Promise<FoundMachine[]> {
-        // Called bare when nothing is asked for, exactly as it always was.
-        return decide === undefined && seconds === undefined
-            ? this.transport.scan()
-            : this.transport.scan(seconds, decide);
+    async scan(decide?: ScanDecider, seconds?: number): Promise<FoundMachine[]> {
+        try {
+            // Called bare when nothing is asked for, exactly as it always was.
+            const found = await (decide === undefined && seconds === undefined
+                ? this.transport.scan()
+                : this.transport.scan(seconds, decide));
+            const heard = this.transport.lastScanHeard;
+            this.note(`scan heard ${found.length} xBloom`
+                + (heard === undefined ? "" : ` among ${heard} Bluetooth devices`));
+            return found;
+        } catch (e) {
+            this.note(`scan failed — ${e instanceof Error ? e.message : String(e)}`);
+            throw e;
+        }
     }
 
     /** What the radio last heard the machine call itself. Delegated, not stored:
@@ -2097,6 +2108,30 @@ export default class Machine {
         await this.brewOnce(recipe);
     }
 
+    /**
+     * Write down what is about to be sent, and what the machine was doing.
+     *
+     * Evidence only, for the report of a machine brewing the previous recipe
+     * (#251). `ARMED` means a recipe is loaded or a brew is paused and does not
+     * say which, so the state is recorded with its age and nothing is decided
+     * from it. The recipe's name stays out: this log gets pasted into public
+     * issues, and the shape is what has to match what was poured.
+     */
+    private noteUpload(recipe: Recipe): void {
+        const seconds = (from: number) => Math.round((Date.now() - from) / 1000);
+        const summary = `${recipe.isTea() ? "tea" : "coffee"} ${recipe.dosage} g, `
+            + `${recipe.pours.map((pour) => pour.volume).join("+")} ml`;
+        const state = this.state === null ? "unknown"
+            : `0x${this.state.toString(16).padStart(2, "0")} ${stateName(this.state)}, `
+                + `heard ${seconds(this.stateAt)} s ago`;
+        const before = this.lastUpload === null ? "none this session"
+            : `${this.lastUpload.summary}, ${seconds(this.lastUpload.at)} s ago`
+                + (this.lastUpload.deviceId === this.connectedId ? "" : " to another machine");
+        this.note(`uploading ${summary} (${this.autoStart ? "starts by itself" : "waits for start"})`
+            + ` — machine state ${state}; previous upload ${before}`);
+        this.lastUpload = {summary, at: Date.now(), deviceId: this.connectedId};
+    }
+
     private async brewOnce(recipe: Recipe): Promise<void> {
         this.assertOrdinaryOperation();
         const generation = this.generation;
@@ -2115,6 +2150,7 @@ export default class Machine {
             throw new Error(blocked.message);
         }
 
+        this.noteUpload(recipe);
         this.pourCount = recipe.pours.length;
         this.setPhase({name: "sending"});
 

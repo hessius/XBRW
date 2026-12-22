@@ -3,12 +3,20 @@ import appConfig from "@/app.json";
 type PluginEntry = string | [string, Record<string, unknown>];
 
 describe("native release configuration", () => {
-    /** Native patches must not reuse an earlier 2.2.0 preview's runtime. */
-    it("targets 2.2.0 with native-fingerprinted runtime compatibility", () => {
-        expect(appConfig.expo.version).toBe("2.2.0");
+    /** Native patches must not reuse an earlier preview's runtime. */
+    it("targets 2.3.0 with native-fingerprinted runtime compatibility", () => {
+        expect(appConfig.expo.version).toBe("2.3.0");
         expect(appConfig.expo.runtimeVersion.policy).toBe("fingerprint");
         expect(appConfig.expo.ios).not.toHaveProperty("runtimeVersion");
         expect(appConfig.expo.android).not.toHaveProperty("runtimeVersion");
+    });
+
+    /** Without it, a build made with Xcode 27 is stopped by iOS at launch. */
+    it("adopts the scene lifecycle that the iOS 27 SDK requires", () => {
+        const plugins = appConfig.expo.plugins as PluginEntry[];
+        const entry = plugins.find((plugin) => plugin[0] === "expo-build-properties");
+
+        expect(entry?.[1]).toMatchObject({ios: {enableSceneSupport: true}});
     });
 
     it("allows iOS central-role Bluetooth events in the background", () => {
