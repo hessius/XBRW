@@ -1,10 +1,12 @@
 import {
-    ECHO_FRAMES, FRAME_GAP_MS, FRAME_HISTORY_LIMIT, HANDSHAKE_FRESH_MS,
-    HANDSHAKE_WINDOW_MS, INFO_FRESH_MS, INFO_WAIT_MS, PAUSE_ACK_MS, RECIPE_ACK_MS, SETTLE_CAP_MS,
-    SETTLE_CEILING_MS, STATE_FRESH_MS, STATE_REPLY_MS
+    BREW_OVERRUN_MS, ECHO_FRAMES, FRAME_GAP_MS, FRAME_HISTORY_LIMIT, HANDSHAKE_FRESH_MS,
+    HANDSHAKE_WINDOW_MS, INFO_FRESH_MS, INFO_WAIT_MS, PAUSE_ACK_MS, RECIPE_ACK_MS,
+    REJOIN_DELAYS_MS, REJOIN_MIN_MS, SETTLE_CAP_MS, SETTLE_CEILING_MS, STATE_FRESH_MS, STATE_REPLY_MS
 } from "@/constants/machine";
 import {brewProblems} from "@/library/cardLimits";
 import {clampBypassTemp} from "@/library/bypassLimits";
+import {bypassSeconds, plannedSeconds} from "@/library/brew/brewShape";
+import {NOISE_FLOOR_ML, TARGET_TOLERANCE_ML} from "@/library/brew/stalls";
 import type Recipe from "@/library/Recipe";
 import type {SlotDatabase} from "@/library/slots/SlotDatabase";
 import type {SlotAcquireOptions, SlotIdentity} from "@/library/slots/slotWriter";
@@ -181,9 +183,21 @@ export type BrewPhase =
      * first pour.
      */
     | {name: "paused"; pour: number; pours: number; was: BrewPhase; pauseKind?: "overflow"}
+    /**
+     * The link dropped after the brew was committed, and the app is trying to
+     * get back to it. **Non-terminal**: the machine is assumed to be brewing.
+     *
+     * `was` is where the brew stood when the link went. `linked` is true once
+     * the link is up again but the machine has not yet said anything that
+     * places the brew.
+     */
+    | {name: "outOfContact"; was: BrewPhase; linked: boolean}
     | {name: "done"}
     | {name: "cancelled"}
-    /** The link dropped mid-brew. The machine is assumed to still be brewing. */
+    /**
+     * The link dropped mid-brew and the app is no longer trying to get back.
+     * The machine is assumed to still be brewing.
+     */
     | {name: "lostContact"}
     /**
      * `block` is the kind of pre-flight refusal, present only when `reason` is
@@ -206,7 +220,10 @@ export const ACTIVE_BREW_PHASE_NAMES: ReadonlySet<BrewPhase["name"]> = new Set([
     // the water is in the dripper, and anything that treats the run as over
     // would tear down the recorder, the wake lock and the screen that holds
     // the only RESUME button in existence.
-    "grinding", "pouring", "bypass", "settling", "paused"
+    "grinding", "pouring", "bypass", "settling", "paused",
+    // The machine is still brewing, and the recorder has to be there when the
+    // link comes back.
+    "outOfContact"
 ]);
 
 export function isActiveBrewPhase(phase: BrewPhase): boolean {
@@ -1251,6 +1268,37 @@ export default class Machine {
     private committed: boolean = false;
 
     /**
+     * Whether this link was opened to follow a running brew.
+     *
+     * Such a link has sent nothing, not even the handshake: whether a
+     * handshake disturbs a running brew is not known, so the app only listens
+     * until the user asks for something or the brew ends. See `openSession`.
+     */
+    private listenOnly = false;
+    /** The machine whose brew the link lost, while the app tries to get back. */
+    private rejoinId: string | null = null;
+    /** Bumped to stop a rejoin loop. */
+    private rejoinTicket = 0;
+    /** The rejoin attempt in flight, shared by the loop and a press on Connect. */
+    private rejoining: Promise<void> | null = null;
+    private rejoinTimer: ReturnType<typeof setTimeout> | null = null;
+    /**
+     * The first water reading after a rejoin, to tell pouring from standing.
+     *
+     * Infinity once the stage is known, which is where guessing from the
+     * total has to stop: a pour that lands a little over its target would
+     * otherwise read as the next stage.
+     */
+    private rejoinWater: number | null = null;
+    /** Running water total at the end of each stage of the committed recipe. */
+    private stageEnds: number[] = [];
+    private hasBypass = false;
+    /** How long the committed recipe may take, start to finish. */
+    private brewSpanMs = 0;
+    /** When the last committed brew is surely over, as a wall clock. 0 for none. */
+    private brewUntil = 0;
+
+    /**
      * The one cancel (40519) in flight, shared by everyone who wants the
      * machine cleared, so a second caller waits for it instead of sending
      * another. Every 40519 beeps.
@@ -1276,6 +1324,7 @@ export default class Machine {
     private infoWaitMs: number;
     private handshakeFreshMs: number;
     private settleCapMs: number;
+    private rejoinDelaysMs: readonly number[];
     /**
      * When the session was last known to be good, so it is not renewed
      * needlessly: a handshake, or the machine answering a question asked
@@ -1297,7 +1346,7 @@ export default class Machine {
         transport: MachineTransport,
         options: {
             frameGapMs?: number; infoWaitMs?: number; handshakeFreshMs?: number;
-            settleCapMs?: number; stateReplyMs?: number;
+            settleCapMs?: number; stateReplyMs?: number; rejoinDelaysMs?: readonly number[];
         } = {}
     ) {
         this.transport = transport;
@@ -1306,6 +1355,7 @@ export default class Machine {
         this.infoWaitMs = options.infoWaitMs ?? INFO_WAIT_MS;
         this.handshakeFreshMs = options.handshakeFreshMs ?? HANDSHAKE_FRESH_MS;
         this.settleCapMs = options.settleCapMs ?? SETTLE_CAP_MS;
+        this.rejoinDelaysMs = options.rejoinDelaysMs ?? REJOIN_DELAYS_MS;
     }
 
     /** The pause between frames of a sequence. See `FRAME_GAP_MS`. */
@@ -1368,6 +1418,14 @@ export default class Machine {
         if (recoveryTarget !== null && recoveryTarget !== id) {
             throw new ControlOperationError("Connect only to the machine with pending control recovery.");
         }
+        if (this.phase.name === "outOfContact") {
+            // An ordinary connect would end the run and send the handshake.
+            if (id !== this.rejoinId) {
+                throw new Error("A brew is running on another machine. Wait for it to finish.");
+            }
+            await this.rejoinOnce(id);
+            return;
+        }
         this.slotSession?.invalidate(new Error("Easy Mode connection was replaced."));
         this.forget();
         const generation = this.generation;
@@ -1414,16 +1472,7 @@ export default class Machine {
         // and a channel the machine never uses are indistinguishable from up
         // here, and only one of them is our fault.
         (this.transport.channels ?? []).forEach((channel) => this.note(channel));
-        this.unsubscribe.push(
-            this.transport.onFrame((frame, source, scope) => {
-                if (this.matchesConnection(generation, scope)) this.receive(frame, source);
-            }),
-            this.transport.onDisconnect((scope, reason) => {
-                if (!this.matchesConnection(generation, scope)) return;
-                this.note(`link dropped by the radio — ${reason ?? "no reason given"}`);
-                this.forget();
-            })
-        );
+        this.listenToLink(generation);
 
         // First write, before anything else is queued: the machine ignores
         // every command that follows if the handshake misses its window.
@@ -1455,6 +1504,160 @@ export default class Machine {
         const heard = await answered;
         if (!heard && this.info === null) this.note("machine did not say how it is doing");
         if (generation !== this.generation) throw new Error("Connection was superseded.");
+    }
+
+    private listenToLink(generation: number): void {
+        this.unsubscribe.push(
+            this.transport.onFrame((frame, source, scope) => {
+                if (this.matchesConnection(generation, scope)) this.receive(frame, source);
+            }),
+            this.transport.onDisconnect((scope, reason) => {
+                if (!this.matchesConnection(generation, scope)) return;
+                this.note(`link dropped by the radio — ${reason ?? "no reason given"}`);
+                this.dropped();
+            })
+        );
+    }
+
+    /**
+     * The radio lost the link. Try to get back if a committed brew is running.
+     *
+     * Before the commit there is nothing on the machine to get back to.
+     */
+    private dropped(): void {
+        const id = this.connectedId;
+        if (id === null || !this.brewing || !this.committed) {
+            this.forget();
+            return;
+        }
+        const was = this.phase.name === "outOfContact" ? this.phase.was : this.phase;
+        this.forget({name: "outOfContact", was, linked: false});
+        this.rejoinId = id;
+        this.rejoinWater = null;
+        const ticket = ++this.rejoinTicket;
+        const wait = Math.max(this.brewUntil - Date.now(), REJOIN_MIN_MS);
+        this.clearRejoinTimer();
+        this.rejoinTimer = setTimeout(() => this.stopRejoining("the brew should be over by now"), wait);
+        this.rejoinTimer.unref?.();
+        void this.keepRejoining(id, ticket);
+    }
+
+    private async keepRejoining(id: string, ticket: number): Promise<void> {
+        for (let attempt = 0; ; attempt++) {
+            const delay = this.rejoinDelaysMs[Math.min(attempt, this.rejoinDelaysMs.length - 1)] ?? 0;
+            await new Promise<void>((resolve) => {
+                const timer = setTimeout(resolve, delay);
+                timer.unref?.();
+            });
+            if (ticket !== this.rejoinTicket || this.isConnected()) return;
+            try {
+                await this.rejoinOnce(id);
+                return;
+            } catch {
+                // Noted by the attempt. Anything the radio says now can be
+                // different in a moment, Bluetooth being off included.
+            }
+        }
+    }
+
+    /**
+     * Open the link to a running brew and send nothing over it.
+     *
+     * Same machine only, and no scan: another machine in the room is not the
+     * one with the coffee in it.
+     */
+    private rejoinOnce(id: string): Promise<void> {
+        if (this.rejoining !== null) return this.rejoining;
+        const generation = this.generation;
+        const run = async (): Promise<void> => {
+            this.note(`reconnecting to the brew on ${id}`);
+            try {
+                await this.transport.connect(id);
+            } catch (error) {
+                const said = error instanceof Error ? error.message.trim() : String(error);
+                this.note(`could not reconnect — ${said === "" ? "no reason given" : said}`);
+                throw error;
+            }
+            // Another connection has taken over the radio. It owns the link.
+            if (generation !== this.generation) throw new Error("Connection was superseded.");
+            const phase = this.phase;
+            if (phase.name !== "outOfContact") {
+                await this.transport.disconnect().catch(() => {});
+                throw new Error("The app is no longer following this brew.");
+            }
+            this.connectedId = this.transport.connectedDeviceId ?? id;
+            this.listenOnly = true;
+            this.listenToLink(generation);
+            this.note("reconnected mid-brew — listening only");
+            this.setPhase({...phase, linked: true});
+            this.announceLink();
+        };
+        const tracked: Promise<void> = run().finally(() => {
+            if (this.rejoining === tracked) this.rejoining = null;
+        });
+        this.rejoining = tracked;
+        return tracked;
+    }
+
+    /** Stop trying to get back to a lost brew. The user can still say how it ended. */
+    stopWaiting(): void {
+        this.stopRejoining("stopped by the user");
+    }
+
+    private stopRejoining(why: string): void {
+        if (this.phase.name !== "outOfContact") return;
+        this.note(`no longer following the brew — ${why}`);
+        this.setPhase({name: "lostContact"});
+    }
+
+    private clearRejoinTimer(): void {
+        if (this.rejoinTimer !== null) clearTimeout(this.rejoinTimer);
+        this.rejoinTimer = null;
+    }
+
+    /** The machine whose brew the app is trying to get back to, or null. */
+    get lostBrewDeviceId(): string | null {
+        return this.phase.name === "outOfContact" ? this.rejoinId : null;
+    }
+
+    /** Whether the link is following a brew without having sent anything. */
+    get isListenOnly(): boolean {
+        return this.listenOnly && this.brewing;
+    }
+
+    /**
+     * Whether a brew this app lost may still be running on the machine.
+     *
+     * A BREW now could cancel it (see `clearForBrew`), so the user is asked
+     * first. A machine that says it is free has settled the question.
+     */
+    mayStillBeBrewing(): boolean {
+        return !this.brewing && Date.now() < this.brewUntil
+            && !(this.state !== null && STARTABLE.has(this.state));
+    }
+
+    /** A brew the app was closed on, found at launch. See `BrewDatabase.recoverRun`. */
+    noteUnfinishedBrew(until: number): void {
+        if (!this.brewing) this.brewUntil = Math.max(this.brewUntil, until);
+    }
+
+    /**
+     * Open an ordinary session on a link that has only listened.
+     *
+     * For something the user pressed. The machine ignores commands on a link
+     * without a handshake, and a press is reason enough to risk one.
+     */
+    private async openSession(): Promise<void> {
+        if (!this.listenOnly) return;
+        await this.shakeHands();
+        await this.gap();
+    }
+
+    /** Refuse anything the user did not press for on a link that only listens. */
+    private assertMaySpeak(): void {
+        if (this.isListenOnly) {
+            throw new Error("The app is only following this brew. Wait for it to finish.");
+        }
     }
 
     private matchesConnection(generation: number, scope?: ConnectionScope): boolean {
@@ -1556,6 +1759,7 @@ export default class Machine {
         const frame = buildType1(8100, [185, 1]);
         await this.transport.write(frame);
         if (generation !== this.generation) throw new Error("The machine connection changed during the handshake.");
+        this.listenOnly = false;
         this.lastHandshakeAt = Date.now();
         // Logged like every other send. It used to go straight to the radio,
         // so the frame that makes the machine beep was the one frame missing
@@ -1595,6 +1799,7 @@ export default class Machine {
      */
     async askHowItIsDoing(): Promise<boolean> {
         this.assertOrdinaryOperation();
+        this.assertMaySpeak();
         const finish = this.beginOrdinaryOperation();
         try {
             return await this.askInfo();
@@ -1711,6 +1916,7 @@ export default class Machine {
 
     private async writeFrame(frame: Uint8Array, check?: () => void, beforeDispatch?: () => void): Promise<void> {
         check?.();
+        this.assertMaySpeak();
         const generation = this.generation;
         // The MTU the radio actually granted, which on Android may be the
         // 20-byte floor. A recipe blob does not fit in that, and a write that
@@ -1827,6 +2033,7 @@ export default class Machine {
             }
         }
         if (parsed.kind === "event") this.onEvent(parsed.code, parsed.value);
+        if (parsed.kind === "waterWeight") this.placeByWater(parsed.grams);
         // Proof of life during the drawdown. Handled after the frame, so an
         // ENJOY_2 that has just ended the brew does not re-arm a watchdog for a
         // phase the run has already left.
@@ -1898,6 +2105,10 @@ export default class Machine {
         if (phase.name !== "paused") {
             this.clearPauseRequest();
         }
+        if (phase.name !== "outOfContact") {
+            ++this.rejoinTicket;
+            this.clearRejoinTimer();
+        }
         this.phase = phase;
         this.brewing = isActiveBrewPhase(phase);
         if (phase.name === "settling") {
@@ -1910,8 +2121,15 @@ export default class Machine {
         if (!this.brewing) {
             this.pendingCommit = null;
             this.committed = false;
+            // Every other ending was seen, so nothing is left running.
+            if (phase.name !== "lostContact") this.brewUntil = 0;
         }
         this.phaseListeners.forEach((listener) => listener(phase));
+        // A link that joined mid-brew never opened a session, so it has no
+        // vitals. The coffee is ready, so the handshake can disturb nothing.
+        if (phase.name === "done" && this.listenOnly && this.isConnected()) {
+            void this.askHowItIsDoing().catch(() => {});
+        }
     }
 
     /**
@@ -2036,6 +2254,10 @@ export default class Machine {
      */
     async brew(recipe: Recipe, verifyTarget?: () => Promise<void>): Promise<void> {
         this.assertOrdinaryOperation();
+        // Before anything that sets a phase: the running brew must keep its own.
+        if (this.phase.name === "outOfContact") {
+            throw new Error("A brew is still running. Wait for it to finish.");
+        }
         const generation = this.generation;
         const finish = this.beginOrdinaryOperation();
         try {
@@ -2152,6 +2374,12 @@ export default class Machine {
 
         this.noteUpload(recipe);
         this.pourCount = recipe.pours.length;
+        let total = 0;
+        this.stageEnds = recipe.pours.map((pour) => (total += Math.max(pour.volume, 0)));
+        this.hasBypass = recipe.bypassEnabled && !recipe.isTea() && recipe.bypassVolume > 0;
+        this.brewSpanMs = BREW_OVERRUN_MS + 1000 * (plannedSeconds(recipe.pours)
+            + bypassSeconds(this.hasBypass ? recipe.bypassVolume : 0));
+        this.brewUntil = 0;
         this.setPhase({name: "sending"});
 
         const tea = recipe.isTea();
@@ -2212,6 +2440,7 @@ export default class Machine {
             // The burst carried the commit when auto-start is on, so from here
             // the machine is starting itself and needs nothing from the user.
             this.committed = autoStart;
+            if (autoStart) this.brewUntil = Date.now() + this.brewSpanMs;
         } catch (error) {
             if (ticket !== this.cancelTicket) return;
             // Without this the brew is left in `sending` with no timer armed —
@@ -2273,6 +2502,7 @@ export default class Machine {
             throw new Error("The machine connection changed during the brew start.");
         }
         this.committed = true;
+        this.brewUntil = Date.now() + this.brewSpanMs;
         this.armAckTimer();
     }
 
@@ -2474,6 +2704,7 @@ export default class Machine {
         const generation = this.generation;
         const run = async (): Promise<void> => {
             try {
+                await this.openSession();
                 await this.cancelOnce();
                 // Neither the 8022 nor the phase belongs on a replacement link.
                 if (generation !== this.generation) {
@@ -2543,6 +2774,7 @@ export default class Machine {
      */
     async resumeBrew(): Promise<void> {
         this.assertOrdinaryOperation();
+        await this.openSession();
         this.leavePause();
         await this.send(buildType1(COMMAND_RESUME, [1]));
     }
@@ -2752,8 +2984,79 @@ export default class Machine {
         return p.name === "failed" && p.reason !== "blocked";
     }
 
+    /**
+     * Place a brew the link has just got back to, from a state report.
+     *
+     * @returns whether the report was dealt with here. The rest means the
+     *     same as it does in a brew that was never lost.
+     */
+    private placeByState(state: number): boolean {
+        if (this.phase.name !== "outOfContact") return false;
+        const {was} = this.phase;
+        switch (state) {
+            case MACHINE_STATE.READY:
+            case MACHINE_STATE.COMPLETE:
+                this.setPhase({name: "done"});
+                return true;
+            case MACHINE_STATE.IDLE:
+                // Home again, so it ended while nobody was listening. How is
+                // not knowable from here.
+                this.stopRejoining("the machine is back on its home screen");
+                return true;
+            case MACHINE_STATE.ARMED:
+                // A paused brew and a loaded recipe report the same thing.
+                // Only a pause from before the drop settles which it is.
+                if (was.name === "paused") this.setPhase(was);
+                return true;
+            case MACHINE_STATE.LOADING:
+            // A level, not a fault, once water may be running. See `onState`.
+            case MACHINE_STATE.NO_WATER:
+                return true;
+            case MACHINE_STATE.TEA_STEEPING:
+            case MACHINE_STATE.BREWING_SUB: {
+                // Water is running or resting between pours. The stage is the
+                // one from before the drop until a reading or event says more.
+                const at = was.name === "paused" ? was.was : was;
+                this.setPhase(STARTED.has(at.name) && at.name !== "grinding" ? at
+                    : {name: "pouring", pour: 1, pours: this.pourCount});
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * Place a brew the link has just got back to, from its running water total.
+     *
+     * Only water that is seen to rise: a standing total can be a rest, a
+     * drawdown or a finished brew.
+     */
+    private placeByWater(grams: number): void {
+        if (!this.listenOnly) return;
+        const {phase} = this;
+        if (phase.name !== "outOfContact" && phase.name !== "pouring") return;
+        if (this.rejoinWater === null) {
+            this.rejoinWater = grams;
+            return;
+        }
+        if (grams - this.rejoinWater <= NOISE_FLOOR_ML) return;
+        this.rejoinWater = Infinity;
+        const index = this.stageEnds.findIndex((end) => grams <= end + TARGET_TOLERANCE_ML);
+        // More than every stage together. Only the bypass comes after them.
+        if (index === -1 && this.hasBypass) {
+            this.setPhase({name: "bypass"});
+            return;
+        }
+        const pour = index === -1 ? this.pourCount : index + 1;
+        // Forwards only: the stage from before the drop was announced.
+        if (phase.name === "pouring" && pour <= phase.pour) return;
+        this.setPhase({name: "pouring", pour, pours: this.pourCount});
+    }
+
     private onState(state: number): void {
         if (!this.brewing) return;
+        if (this.placeByState(state)) return;
         switch (state) {
             case MACHINE_STATE.ARMED:
             case MACHINE_STATE.LOADING:
@@ -2876,7 +3179,12 @@ export default class Machine {
         // before the event is handled, so the handler below sees the phase the
         // brew was really in.
         this.leavePause();
-        if (code === EVENT.COFFEE_RESUMED) return;
+        if (code === EVENT.COFFEE_RESUMED) {
+            if (this.phase.name === "outOfContact" && this.phase.was.name === "paused") {
+                this.setPhase(this.phase.was.was);
+            }
+            return;
+        }
 
         if (code === EVENT.ERROR_IDLING) {
             // An idle event during grinding suggests missing beans, but only
@@ -2907,6 +3215,7 @@ export default class Machine {
                 this.setPhase({name: "pouring", pour: 1, pours: this.pourCount});
                 break;
             case EVENT.POUR_START:
+                this.rejoinWater = Infinity;
                 this.setPhase({
                     name: "pouring",
                     // The machine's index is **zero-based**: the HCI snoop
@@ -2944,7 +3253,13 @@ export default class Machine {
         }
     }
 
-    private forget(): void {
+    /**
+     * Drop everything known about the link.
+     *
+     * @param next where a running brew goes. Lost for good unless the caller
+     *     is about to try to get back to it.
+     */
+    private forget(next: BrewPhase = {name: "lostContact"}): void {
         this.controlSession?.invalidate(new ControlOperationError("The control link was lost. Recovery is retained."));
         ++this.generation;
         ++this.sequence;
@@ -2952,6 +3267,7 @@ export default class Machine {
         this.unsettledCommand = false;
         this.slotSession?.invalidate(new Error("Easy Mode link lost. Receipt is unknown."));
         this.connectedId = null;
+        this.listenOnly = false;
         this.unsubscribe.forEach((off) => off());
         this.unsubscribe = [];
         // The acknowledgement timer must not outlive the link it was asking
@@ -2966,7 +3282,7 @@ export default class Machine {
             // The machine executes a committed recipe itself, so a dropped
             // link is very probably not a failed brew. Saying "failed" would
             // send somebody to rescue a brew that is going fine.
-            this.setPhase({name: "lostContact"});
+            this.setPhase(next);
         }
         // Not merely tidiness: a stale info blob would let the app claim the
         // tank is full and the mode is PRO about a machine it is no longer

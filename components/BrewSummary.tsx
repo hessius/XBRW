@@ -16,6 +16,7 @@ import {summaryBands} from "@/library/brew/bands";
 import {traceAxisFor} from "@/library/brew/brewShape";
 import type {BeverageKind, BrewSample} from "@/library/brew/BrewRecord";
 import type {BypassView} from "@/library/brew/bypassState";
+import type {ContactGap} from "@/library/brew/contactGaps";
 import type {PauseInterval} from "@/library/brew/pauseIntervals";
 import type {GrindFigure} from "@/library/brew/dialAfterBrew";
 import type {FlowPoint} from "@/library/brew/flowRate";
@@ -101,6 +102,8 @@ type Props = {
      * a trace is; the same intervals size the trace axis and the rate chart.
      */
     pauseIntervals?: readonly PauseInterval[];
+    /** Where the link was down, on the same clock. */
+    contactGaps?: readonly ContactGap[];
     /**
      * Seconds of drawdown, or null when there are none to report.
      *
@@ -174,6 +177,7 @@ export default function BrewSummary({
     recipeName, recipeInputs, beverageKind, hasStream, samples, stages, teaStages, accent, width, plannedSeconds,
     water, cup, seconds, activeIndex, stageWater, stalls, stagesUnavailable,
     note, nameStill = false, selectedIndex = null, onSelectStage, bypass, pauseIntervals,
+    contactGaps,
     drawdown = null, rateSeries, drawdownRate = null, delay = null, grind = null,
     adjustments,
     availableHeight = 0,
@@ -250,6 +254,7 @@ export default function BrewSummary({
                     onSelectStage={onSelectStage}
                     bypass={bypass}
                     pauseIntervals={pauseIntervals}
+                    contactGaps={contactGaps}
                     legendInset={chartBleed}
                     axis={traceAxis}
                 />

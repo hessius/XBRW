@@ -12,6 +12,7 @@ import {
 import type {BrewFailure} from "./machine/Machine";
 import {isBeverageKind, isRating, isTeaCycleObservations} from "./brew/BrewRecord";
 import {isFinishedUnseen, type FinishedUnseen} from "./brew/finishedUnseen";
+import {isContactGaps, type ContactGap} from "./brew/contactGaps";
 import {isPauseIntervals} from "./brew/pauseIntervals";
 import {
     BEAN_FIELDS,
@@ -125,6 +126,7 @@ type BrewRow = {
     pausedSeconds: number | null;
     /** JSON, pause timing retained independently of the sample stream. */
     pauseIntervals: string;
+    contactGaps: string;
     /** JSON, one list of stalls per stage. `[]` on rows written before it. */
     stalls: string | null;
     /** JSON, the plan as it stood. `[]` on rows written before it. */
@@ -218,6 +220,7 @@ export function ensureBrewTables(db: SQLite.SQLiteDatabase): void {
                 heldSeconds INTEGER NOT NULL,
                 pausedSeconds INTEGER NOT NULL DEFAULT 0,
                 pauseIntervals TEXT NOT NULL DEFAULT '[]',
+                contactGaps TEXT NOT NULL DEFAULT '[]',
                 stalls TEXT NOT NULL DEFAULT '[]',
                 plan TEXT NOT NULL DEFAULT '[]',
                 stageWater TEXT NOT NULL DEFAULT '[]',
@@ -256,6 +259,11 @@ export function ensureBrewTables(db: SQLite.SQLiteDatabase): void {
                 brewId TEXT PRIMARY KEY NOT NULL,
                 frames TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS brew_running (
+                id INTEGER PRIMARY KEY NOT NULL,
+                record TEXT NOT NULL,
+                stream TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS brew_tags (
                 brewId TEXT NOT NULL,
                 tag TEXT NOT NULL,
@@ -293,6 +301,9 @@ export function ensureBrewTables(db: SQLite.SQLiteDatabase): void {
     }
     if (!columns.some((column) => column.name === "pauseIntervals")) {
         db.execSync("ALTER TABLE brews ADD COLUMN pauseIntervals TEXT NOT NULL DEFAULT '[]';");
+    }
+    if (!columns.some((column) => column.name === "contactGaps")) {
+        db.execSync("ALTER TABLE brews ADD COLUMN contactGaps TEXT NOT NULL DEFAULT '[]';");
     }
     // Rows written before the drawdown was measured keep the 0 default, which
     // `drawdownSeconds` reads as "not measured" rather than "no drawdown".
@@ -578,9 +589,9 @@ class BrewDatabase {
                                 grindSize, grinderRpm, grinderUsed,
                                 dialBefore, dialAfter, coffee, recipeUrl,
                                 origin, roast, process, fermentation, sentAt, hasStream, beverageKind, bag,
-                                finishedUnseen)
+                                finishedUnseen, contactGaps)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                     ?, ?,                      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+                     ?, ?,                      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
             [
                 record.id, record.recipeUuid, record.recipeName, record.accent,
                 record.startedAt, record.pouringAt ?? 0, record.drawdownAt ?? 0,
@@ -626,7 +637,8 @@ class BrewDatabase {
                 hasStream ? 1 : 0,
                 record.beverageKind ?? "",
                 record.bag === undefined ? "" : JSON.stringify(record.bag),
-                record.finishedUnseen === undefined ? "" : JSON.stringify(record.finishedUnseen)
+                record.finishedUnseen === undefined ? "" : JSON.stringify(record.finishedUnseen),
+                JSON.stringify(record.contactGaps ?? [])
             ]
         );
     }
@@ -653,6 +665,47 @@ class BrewDatabase {
             }
             this.writeTags(record.id, record.tags ?? []);
         });
+    }
+
+    /**
+     * Keep the brew that is running, in case the app is closed during it.
+     *
+     * One row, apart from the history: a brew is not history until it ends.
+     */
+    public keepRun(record: BrewRecord, samples: BrewSample[]): void {
+        this.db.runSync(
+            "INSERT OR REPLACE INTO brew_running (id, record, stream) VALUES (1, ?, ?);",
+            [JSON.stringify(record), encodeSamples(samples)]
+        );
+    }
+
+    /** The running brew has ended and is in the history. */
+    public clearRun(): void {
+        this.db.runSync("DELETE FROM brew_running;");
+    }
+
+    /**
+     * Put a brew the app was closed on into the history, and return it.
+     *
+     * Only at launch, before anything brews. Null when there was none, or when
+     * its row had been written already.
+     */
+    public recoverRun(): BrewRecord | null {
+        const row = this.db.getFirstSync<{record: string; stream: string}>(
+            "SELECT record, stream FROM brew_running WHERE id = 1;");
+        if (row === null || row === undefined) return null;
+        let found: BrewRecord | null = null;
+        try {
+            const record = JSON.parse(row.record) as BrewRecord;
+            if (this.get(record.id) === null) {
+                this.insert(record, decodeSamples(row.stream));
+                found = record;
+            }
+        } catch (error) {
+            console.warn("BrewDatabase: could not recover the brew the app was closed on", error);
+        }
+        this.clearRun();
+        return found;
     }
 
     public all(): StoredBrew[] {
@@ -1133,6 +1186,7 @@ class BrewDatabase {
             this.db.runSync("DELETE FROM brew_samples");
             this.db.runSync("DELETE FROM brew_tags");
             this.db.runSync("DELETE FROM brews");
+            this.db.runSync("DELETE FROM brew_running");
         });
     }
 
@@ -1351,6 +1405,7 @@ function hydrate(row: BrewRow): StoredBrew {
     const teaCycles = teaCyclesFromStoredColumn(row.teaCycles, row.id);
     const bypass = bypassFromStoredColumn(row.bypass);
     const finishedUnseen = finishedUnseenFromStoredColumn(row.finishedUnseen);
+    const contactGaps = contactGapsFromStoredColumn(row.contactGaps);
     const coffee = coffeeFromStoredColumn(row.coffee);
     return {
         id: row.id,
@@ -1376,6 +1431,7 @@ function hydrate(row: BrewRow): StoredBrew {
         // byte for byte the way it did before this column existed.
         ...((row.pausedSeconds ?? 0) > 0 ? {pausedSeconds: row.pausedSeconds ?? 0} : {}),
         ...(pauseIntervals.length > 0 ? {pauseIntervals} : {}),
+        ...(contactGaps.length > 0 ? {contactGaps} : {}),
         ...(stalls.length > 0 ? {stalls} : {}),
         ...(plan.length > 0 ? {plan} : {}),
         ...(stageWater.length > 0 ? {stageWater} : {}),
@@ -1461,6 +1517,11 @@ function teaCyclesFromStoredColumn(value: string, brewId: string): TeaCycleObser
         console.warn(`BrewDatabase: could not read teaCycles for brew ${brewId}`, error);
         return null;
     }
+}
+
+function contactGapsFromStoredColumn(value: string): ContactGap[] {
+    const parsed = jsonOf<ContactGap>(value);
+    return isContactGaps(parsed) ? parsed : [];
 }
 
 function finishedUnseenFromStoredColumn(value: string): FinishedUnseen | null {

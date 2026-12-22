@@ -23,6 +23,8 @@ const quotedCountedOutcomes = COUNTED_OUTCOMES
  * counted population: a hand-logged brew is a real cup and rating, so it counts
  * and may be rated, but it carries no measured water or time. Averaging its
  * zeroes into measured figures would drag every recipe's mean toward nought.
+ * A brew the app lost and got back to has its water, but its clock is partly an
+ * estimate, so it is measured and not timed.
  * A row with no first-drop timestamp may still have measured cup figures,
  * while timing it from `startedAt` would average a display fallback rather than
  * an observation. Ratings stay on the counted population too: the evidence
@@ -33,7 +35,7 @@ const quotedCountedOutcomes = COUNTED_OUTCOMES
 const FINISHED_UNSEEN_SQL = "(outcome = 'lostContact' AND finishedUnseen <> '')";
 export const COUNTED_SQL = `(outcome IN (${quotedCountedOutcomes}) OR ${FINISHED_UNSEEN_SQL})`;
 export const MEASURED_SQL = `(${COUNTED_SQL} AND watched = 1 AND NOT ${FINISHED_UNSEEN_SQL})`;
-export const TIMED_SQL = `(${MEASURED_SQL} AND pouringAt > 0)`;
+export const TIMED_SQL = `(${MEASURED_SQL} AND pouringAt > 0 AND contactGaps = '[]')`;
 export const RATED_SQL = `(${COUNTED_SQL} AND rating > 0)`;
 
 type BrewEvidenceAliases = {
@@ -76,6 +78,7 @@ type MeasuredFields = CountedFields & {
 
 type TimedFields = MeasuredFields & {
     pouringAt?: number | null;
+    contactGaps?: readonly unknown[];
 };
 
 type RatedFields = CountedFields & {
@@ -124,7 +127,8 @@ export function isMeasured(fields: MeasuredFields): boolean {
 export function isTimed(fields: TimedFields): boolean {
     return isMeasured(fields)
         && typeof fields.pouringAt === "number"
-        && fields.pouringAt > 0;
+        && fields.pouringAt > 0
+        && (fields.contactGaps === undefined || fields.contactGaps.length === 0);
 }
 
 /**

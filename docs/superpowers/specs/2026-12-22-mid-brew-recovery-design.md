@@ -1,7 +1,6 @@
 # Recovering a brew when the link drops
 
-Status: for 2.4.0. The drop reason and the backup log (section 3) are built. The rest
-is proposed.
+Status: for 2.4.0. Built, and not yet tried on a real machine. See "As built".
 
 ## The report
 
@@ -87,12 +86,33 @@ Write the run to the database while it is going: recipe snapshot, start time,
 machine id, and samples every few seconds. On the next launch, an unfinished
 run either rejoins or goes to the backup log.
 
-## Order of work
+## As built
 
-1. Drop reason and report (built).
-2. Backup log (built). It does not depend on how the machine behaves.
-3. Listen-only reconnect, once the hardware questions are answered.
-4. Saving the run while it is going.
+All four parts are built, before any of the questions below were answered on a
+machine. Differences from the design:
+
+- Water that rises after a reconnect places the brew too, not only events and
+  states: total water against the plan gives the stage. It is used once.
+- Nothing is sent on the rejoined link until the user presses Cancel or Resume,
+  or the coffee is ready. Each opens a session with `8100` first. Pause is not
+  offered. Overflow protection stays off for the rest of that brew.
+- If the machine reports the end but no reading came back, the record is a lost
+  brew marked as finished, with planned figures.
+- If the first water was missed, the clock's zero is worked out from the plan.
+  A brew with a gap counts in the water and cup averages, not in the time ones.
+- A brew the app was closed on goes into the history at the next launch, where
+  the user can say how it ended. The app does not rejoin it. The launch connect
+  still sends `8100`, as it always has.
+- The comparison chart draws a straight line across a gap. The others break.
+
+### What to change once the machine has been tested
+
+| Answer | Change |
+| --- | --- |
+| It refuses a link while brewing | Nothing breaks. `REJOIN_DELAYS_MS` can be longer |
+| It is silent without `8100`, and `8100` is harmless | Call `shakeHands` in `Machine.rejoinOnce`, and offer Pause |
+| It is silent without `8100`, and `8100` disturbs the brew | Go straight to `lostContact` in `Machine.dropped` |
+| The water total restarts after a reconnect | Drop `Machine.placeByWater`, and offset the total in `BrewRecorder` |
 
 ## Needs a real machine
 

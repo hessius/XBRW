@@ -12,6 +12,7 @@ import {livePoints, pathLength, planPoints, splitAtPauses, stageSpans, toPath,
         traceAxisFor, traceTimeParts,
         type Box} from "@/library/brew/brewShape";
 import type {BypassView} from "@/library/brew/bypassState";
+import type {ContactGap} from "@/library/brew/contactGaps";
 import {intervalRects, type PauseInterval} from "@/library/brew/pauseIntervals";
 import {tracePauseSpoken} from "@/constants/brewCopy";
 import {stageAtX, stageBounds} from "@/library/brew/stagePick";
@@ -59,6 +60,8 @@ type Props = {
      * still open. Bands use the existing plot height and add no legend.
      */
     pauseIntervals?: readonly PauseInterval[];
+    /** Where the link was down. The measured lines break there. */
+    contactGaps?: readonly ContactGap[];
     /** Overflow protection has stopped the water. Turns the live line amber. */
     holding?: boolean;
     /** Which comparison role this compact lane carries. Defaults to the coloured subject. */
@@ -200,7 +203,7 @@ function temperatureAccessibilityLabel(marks: {temperature: number}[]): string {
  */
 export default function BrewTrace({
     pours, samples, beverageKind, accent, width, height, plannedSeconds,
-    axis, pauseIntervals = NO_INTERVALS,
+    axis, pauseIntervals = NO_INTERVALS, contactGaps,
     holding = false, role = "subject", planOpacity = 1, planColor: suppliedPlanColor,
     planDashed = true, planHeadAt = 1,
     compact = false, legendInset = 0, stages, selectedIndex = null, onSelectStage, bypass
@@ -257,9 +260,9 @@ export default function BrewTrace({
     const planLength = pathLength(plan, box);
     // Both measured channels break across an automatic pause rather than
     // claiming continuous flow through an unobserved gap.
-    const waterRuns = splitAtPauses(water, pauseIntervals);
+    const waterRuns = splitAtPauses(water, pauseIntervals, contactGaps);
     const waterPath = waterRuns.map((run) => toPath(run, box)).filter((d) => d !== "").join(" ");
-    const cupPath = splitAtPauses(cup, pauseIntervals)
+    const cupPath = splitAtPauses(cup, pauseIntervals, contactGaps)
         .map((run) => toPath(run, box)).filter((d) => d !== "").join(" ");
     // Derived here rather than at each use so the compact render, the full
     // render and the legend cannot drift apart. From `traceStyle` rather than

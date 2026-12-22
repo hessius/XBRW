@@ -37,6 +37,7 @@ import {dialNote, grindRecipeBadges, type GrindFigure} from "@/library/brew/dial
 import {drawdownFigures, retrospectiveFlowSeries} from "@/library/brew/flowRate";
 import {hasDrawableRateRun} from "@/library/brew/rateChartGeometry";
 import FinishedUnseenSheet from "@/components/FinishedUnseenSheet";
+import {contactGapSeconds} from "@/library/brew/contactGaps";
 import {canFinishUnseen, withPlannedFigures, type FinishedUnseen} from "@/library/brew/finishedUnseen";
 import {canHandOff, HANDOFF_TARGETS} from "@/library/brew/handoff/targets";
 import {ladderFrontier} from "@/library/brew/ladderState";
@@ -59,7 +60,7 @@ import RecipeDatabase from "@/library/RecipeDatabase";
 import type Recipe from "@/library/Recipe";
 import {RECORD_ACTION_GAP, SCREEN_PADDING} from "@/constants/layout";
 import type {StoredBrew} from "@/library/BrewDatabase";
-import {ENDED_ON_MACHINE_NOTE, FINISHED_UNSEEN_ACTION, finishedUnseenNote, HANDOFF_ALREADY_SENT,
+import {contactGapNote, ENDED_ON_MACHINE_NOTE, FINISHED_UNSEEN_ACTION, finishedUnseenNote, HANDOFF_ALREADY_SENT,
     pausedNote, pauseReasonsNote}
     from "@/constants/brewCopy";
 import {STABLE_HOST} from "@/constants/views";
@@ -390,6 +391,7 @@ export default function BrewRecord({recipeLookup}: Props) {
         // The record's own, so a deleted recipe or a later edit cannot move
         // them. A swept stream draws no trace, so nothing is drawn from them.
         pauseIntervals:    record.pauseIntervals,
+        contactGaps:       record.contactGaps,
         samples,
         stages,
         accent,
@@ -408,7 +410,8 @@ export default function BrewRecord({recipeLookup}: Props) {
             ? ENDED_ON_MACHINE_NOTE
             : record.finishedUnseen !== undefined
             ? finishedUnseenNote(record.finishedUnseen.cup)
-            : pausedNote(record.pausedSeconds),
+            : contactGapNote(contactGapSeconds(record.contactGaps))
+                ?? pausedNote(record.pausedSeconds),
         stagesUnavailable: snapshot.length === 0 && recipe === null,
         bypass,
         rateSeries:        record.hasStream && samples.length > 0

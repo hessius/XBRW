@@ -3,6 +3,7 @@ import {
 } from "./brew/BrewRecord";
 import {isOverflowProtection} from "./brew/overflowConfig";
 import {isFinishedUnseen} from "./brew/finishedUnseen";
+import {isContactGaps} from "./brew/contactGaps";
 import {isPauseIntervals} from "./brew/pauseIntervals";
 import {
     BEAN_FIELDS,
@@ -629,6 +630,7 @@ const OPTIONAL_BREW_FIELDS: Record<string, (value: unknown) => boolean> = {
     cupAtDrawdown: isNumber,
     pausedSeconds: isNumber,
     pauseIntervals: isPauseIntervals,
+    contactGaps: isContactGaps,
     teaCycles: isTeaCycleObservations,
     failure:    (v) => v === null || typeof v === "string",
     // A stall is `{atMl, seconds}`, not a number: one list of them per stage.
@@ -780,6 +782,8 @@ export function reviveBrew(entry: unknown): BrewRecord | null {
         pausedSeconds: record.pausedSeconds,
         ...(record.pauseIntervals !== undefined && record.pauseIntervals.length > 0
             ? {pauseIntervals: record.pauseIntervals} : {}),
+        ...(record.contactGaps !== undefined && record.contactGaps.length > 0
+            ? {contactGaps: record.contactGaps.map(({from, to}) => ({from, to}))} : {}),
         stalls: record.stalls,
         plan: record.plan,
         stageWater: record.stageWater,

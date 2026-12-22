@@ -96,6 +96,14 @@ function say(props: Props, palette: Palette): {title: string; detail: string; li
         };
     }
 
+    if (phase.name === "outOfContact") {
+        return {
+            title: "Reconnecting",
+            detail: "THE MACHINE IS STILL BREWING",
+            line: palette.warn
+        };
+    }
+
     if (phase.name === "paused") {
         return {
             title: phase.pauseKind === "overflow" ? OVERFLOW_PAUSED_HEADLINE : "Paused",

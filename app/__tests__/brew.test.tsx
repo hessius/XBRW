@@ -90,6 +90,9 @@ const mockResumeBrew = jest.fn();
 const mockSwitchToProAndRetry = jest.fn();
 const mockFrameLogSince = jest.fn((since: number) => `FRAMES SINCE ${since}`);
 const mockStart = jest.fn();
+let mockMayStillBeBrewing = false;
+let mockListenOnly = false;
+const mockStopWaiting = jest.fn();
 const mockStartInPro = jest.fn();
 let mockView: string | undefined = undefined;
 let mockQuickEditAdjustments: string | undefined = undefined;
@@ -190,7 +193,10 @@ jest.mock("@/hooks/useMachine", () => ({
             isConnected:    () => true,
             onLink:         () => () => undefined,
             get linkHistory() { return mockLinkHistory; },
-            frameLogSince:  mockFrameLogSince
+            frameLogSince:  mockFrameLogSince,
+            mayStillBeBrewing: () => mockMayStillBeBrewing,
+            get isListenOnly() { return mockListenOnly; },
+            stopWaiting:    mockStopWaiting
         },
         status: "connected",
         error: null,
@@ -941,6 +947,42 @@ describe("brew route", () => {
         const copied = (Clipboard.setStringAsync as jest.Mock).mock.lastCall?.[0] as string;
         expect(copied).toContain("Error: Lost contact.");
         expect(copied).toContain("CBErrorDomain 6");
+    });
+
+    it("asks before a brew that could stop one still running", async () => {
+        mockMayStillBeBrewing = true;
+        try {
+            const {getByLabelText, getByText} = await renderWithProviders(<Brew />);
+            expect(mockStart).not.toHaveBeenCalled();
+            expect(getByText("The last brew may still be running.")).toBeTruthy();
+            await fireEvent.press(getByLabelText("Brew anyway"));
+            expect(mockStart).toHaveBeenCalledTimes(1);
+        } finally {
+            mockMayStillBeBrewing = false;
+        }
+    });
+
+    it("offers only to stop waiting while it reconnects", async () => {
+        mockPhase = {
+            name: "outOfContact", was: {name: "pouring", pour: 1, pours: 2}, linked: false
+        };
+        const {getByLabelText, queryByLabelText} = await renderWithProviders(<Brew />);
+        expect(queryByLabelText("Pause")).toBeNull();
+        expect(queryByLabelText("Cancel")).toBeNull();
+        await fireEvent.press(getByLabelText("Stop waiting"));
+        expect(mockStopWaiting).toHaveBeenCalledTimes(1);
+    });
+
+    it("offers no pause on a link that only listens", async () => {
+        mockPhase = {name: "pouring", pour: 1, pours: 2};
+        mockListenOnly = true;
+        try {
+            const {getByLabelText, queryByLabelText} = await renderWithProviders(<Brew />);
+            expect(queryByLabelText("Pause")).toBeNull();
+            expect(getByLabelText("Cancel")).toBeTruthy();
+        } finally {
+            mockListenOnly = false;
+        }
     });
 
     it("asks how a lost brew ended, on its record", async () => {

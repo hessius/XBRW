@@ -355,3 +355,24 @@ export const MODEL_NUMBER_CHARACTERISTIC = "00002A24-0000-1000-8000-00805F9B34FB
  * as such would also misfire on a firmware revision. See issue #138.
  */
 export const STUDIO_MODEL_STRINGS: readonly string[] = [];
+
+/**
+ * How long to wait before each attempt to get back to a brew the link lost.
+ *
+ * The last one repeats until `Machine` gives up. Short at first, because the
+ * drop reported from the field looks like a radio that is back in a moment.
+ */
+export const REJOIN_DELAYS_MS: readonly number[] = [300, 1000, 2000, 4000];
+
+/**
+ * How long past its planned pours a committed brew may still be running.
+ *
+ * Covers heating and grinding before the first water, and the drawdown after
+ * the last. It decides when to stop trying to get back to a brew, and how long
+ * BREW warns that the last one may still be going. A guess on the long side:
+ * giving up early loses a brew that could have been followed.
+ */
+export const BREW_OVERRUN_MS = 180_000;
+
+/** The least time spent trying to get back, however late in a brew the link went. */
+export const REJOIN_MIN_MS = 60_000;
