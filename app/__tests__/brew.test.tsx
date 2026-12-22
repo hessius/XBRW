@@ -1666,6 +1666,20 @@ describe("live flow and drawdown", () => {
         expect(screen.getByTestId("figures-detail-slot")).toBeTruthy();
     });
 
+    it("holds the drawdown row's height from the start, so the ladder never shrinks for it", async () => {
+        // #294: the row used to open during the last stage and take its height
+        // from the measured region the ladder is drawn in.
+        mockSamples = [];
+        mockElapsed = 0;
+        mockActiveIndex = null;
+        mockPhase = {name: "grinding"} as BrewPhase;
+
+        await renderWithProviders(<Brew />);
+
+        expect(screen.getByTestId("figures-detail-slot")).toBeTruthy();
+        expect(screen.queryByTestId("figures-drawdown")).toBeNull();
+    });
+
     it("does not reset the live drawdown on a noisy plateau", async () => {
         const poured = sampleStream(6, {water: 3, cup: 3, pour: 1});
         const lastPour = poured[poured.length - 1];

@@ -744,8 +744,11 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                         {...(flow === null
                             ? {}
                             : {flow: flow.cup, pourRate: flow.water, flowTail: flowTailValues})}
-                        reserveDrawdown={beverageKind !== "tea"
-                            && liveDrawdownFigure.reserveDrawdown}
+                        // From the first frame, not from the drawdown's start.
+                        // The row sits outside the measured band region, so
+                        // opening it during the last stage took its height
+                        // from the ladder mid-brew (#294).
+                        reserveDrawdown={beverageKind !== "tea" && running}
                         {...(beverageKind === "tea" || liveDrawdownFigure.drawdown === null
                             ? {}
                             : {drawdown: liveDrawdownFigure.drawdown})}
