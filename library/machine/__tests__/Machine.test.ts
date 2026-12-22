@@ -1460,9 +1460,10 @@ describe("the record of what the link did", () => {
         const machine = new Machine(transport, {frameGapMs: 0});
         await machine.connect("AA:BB");
 
-        transport.drop();
+        transport.drop("timed out (CBErrorDomain 6)");
 
-        expect(machine.linkHistory.map((e) => e.text).join(" ")).toMatch(/dropped/i);
+        expect(machine.linkHistory.map((e) => e.text))
+            .toContain("link dropped by the radio — timed out (CBErrorDomain 6)");
     });
 
     it("takes a note from outside, so the reconnect can explain itself", async () => {

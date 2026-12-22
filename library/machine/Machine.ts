@@ -1418,9 +1418,9 @@ export default class Machine {
             this.transport.onFrame((frame, source, scope) => {
                 if (this.matchesConnection(generation, scope)) this.receive(frame, source);
             }),
-            this.transport.onDisconnect((scope) => {
+            this.transport.onDisconnect((scope, reason) => {
                 if (!this.matchesConnection(generation, scope)) return;
-                this.note("link dropped by the radio");
+                this.note(`link dropped by the radio — ${reason ?? "no reason given"}`);
                 this.forget();
             })
         );

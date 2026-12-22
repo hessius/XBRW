@@ -924,7 +924,25 @@ describe("brew route", () => {
         expect(queryByLabelText("Copy diagnostic log")).toBeNull();
     });
 
+    it("offers everybody the connection report when the link is lost mid-brew", async () => {
+        mockLabsUnlocked = false;
+        mockLinkHistory = [{
+            at: Date.parse("2026-12-22T20:00:00.000Z"),
+            text: "link dropped by the radio — timed out (CBErrorDomain 6)"
+        }];
+        mockPhase = {name: "lostContact"} as BrewPhase;
+        const {getByLabelText, queryByLabelText} = await renderWithProviders(<Brew />);
+        expect(queryByLabelText("Copy diagnostic log")).toBeNull();
+
+        await fireEvent.press(getByLabelText("Copy connection report"));
+        await waitFor(() => expect(Clipboard.setStringAsync).toHaveBeenCalled());
+        const copied = (Clipboard.setStringAsync as jest.Mock).mock.lastCall?.[0] as string;
+        expect(copied).toContain("Error: Lost contact.");
+        expect(copied).toContain("CBErrorDomain 6");
+    });
+
     it("copies only this attempt's history, and confirms with a toast", async () => {
+        mockLabsUnlocked = true;
         mockStartedAt = Date.parse("2026-10-09T10:00:00.000Z");
         mockLinkHistory = [
             {at: Date.parse("2026-10-09T09:59:00.000Z"), text: "an earlier attempt's line"},
@@ -948,6 +966,7 @@ describe("brew route", () => {
     });
 
     it("scopes the diagnostic log to the viewed run's own start, when reopened from the mini bar", async () => {
+        mockLabsUnlocked = true;
         // Regression test: the attempt's start time must come from the shared
         // run (stamped once, when the attempt actually began), not from
         // anything this particular mount does — because this mount, opened

@@ -78,8 +78,13 @@ export interface MachineTransport {
      * given channel is ever used.
      */
     onFrame(listener: (frame: Uint8Array, source?: string, scope?: ConnectionScope) => void): () => void;
-    /** Fires when the link drops for any reason, including a deliberate one. */
-    onDisconnect(listener: (scope?: ConnectionScope) => void): () => void;
+    /**
+     * Fires when the link drops for any reason, including a deliberate one.
+     *
+     * `reason` is what the phone said about it, for the log only. Absent when
+     * the phone gave none.
+     */
+    onDisconnect(listener: (scope?: ConnectionScope, reason?: string) => void): () => void;
     isConnected(): boolean;
     /** What happened to each notify subscription at the last connect. */
     channels?: string[];
@@ -162,6 +167,26 @@ function scanRefusal(status: number | undefined): Error | null {
     );
 }
 
+/**
+ * Why the phone says a link ended, or undefined when it does not say.
+ *
+ * iOS sends an error's domain, code and description, and Android a GATT
+ * status. The number is kept beside the words because the words are
+ * translated: a link that timed out (CBErrorDomain 6) and one the machine
+ * closed (7) have different causes, and the code tells them apart in any
+ * language.
+ */
+function dropReason(
+    {domain, code, description, status}:
+        {domain?: string; code?: number; description?: string; status?: number}
+): string | undefined {
+    if (code !== undefined) {
+        const source = `${domain ?? "error"} ${code}`;
+        return description ? `${description} (${source})` : source;
+    }
+    return status === undefined ? undefined : `status ${status}`;
+}
+
 /** The recognisable part of a UUID, for a log line a person has to read. */
 function shortUuid(uuid: string): string {
     const match = /^0000([0-9a-f]{4})-/i.exec(uuid);
@@ -205,7 +230,7 @@ export class BleTransport implements MachineTransport {
     public lastScanHeard: number | undefined = undefined;
     private started = false;
     private frameListeners = new Set<(frame: Uint8Array, source?: string, scope?: ConnectionScope) => void>();
-    private disconnectListeners = new Set<(scope?: ConnectionScope) => void>();
+    private disconnectListeners = new Set<(scope?: ConnectionScope, reason?: string) => void>();
     private subscriptions: EventSubscription[] = [];
     /**
      * What happened to each notify subscription at the last connect.
@@ -249,13 +274,15 @@ export class BleTransport implements MachineTransport {
                     this.frameListeners.forEach((listener) => listener(frame, source, scope));
                 }
             ),
-            BleManager.onDisconnectPeripheral(({peripheral}) => {
+            BleManager.onDisconnectPeripheral((event) => {
+                const {peripheral} = event;
                 if (peripheral !== id || this.connectionGeneration !== generation
                     || attempt.dropped) return;
                 attempt.dropped = true;
                 if (this.deviceId !== id) return;
                 this.deviceId = null;
-                this.disconnectListeners.forEach((listener) => listener(scope));
+                const reason = dropReason(event);
+                this.disconnectListeners.forEach((listener) => listener(scope, reason));
             })
         ];
         this.subscriptions = subscriptions;
@@ -687,7 +714,7 @@ export class BleTransport implements MachineTransport {
         };
     }
 
-    onDisconnect(listener: (scope?: ConnectionScope) => void): () => void {
+    onDisconnect(listener: (scope?: ConnectionScope, reason?: string) => void): () => void {
         this.disconnectListeners.add(listener);
         return () => {
             this.disconnectListeners.delete(listener);

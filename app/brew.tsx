@@ -42,6 +42,7 @@ import {useSetting} from "@/hooks/useSetting";
 import useScrollFade from "@/hooks/useScrollFade";
 import {useBrewHandoff, type HandoffStore} from "@/hooks/useBrewHandoff";
 import BeanNameSheet from "@/components/BeanNameSheet";
+import {copyConnectionReport} from "@/components/copyConnectionReport";
 import {useTraceAnimation} from "@/hooks/useTraceAnimation";
 import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {resolveAccent} from "@/library/accent";
@@ -215,16 +216,16 @@ function Action({label, color, onPress}: {label: string; color: string; onPress:
     );
 }
 
-/** Diagnostic log button — styled like Action but only for Labs users. */
-function DiagnosticLogButton({onPress}: {onPress: () => void}) {
+/** A copy-a-log button, styled like Action but quieter. */
+function DiagnosticLogButton({label, onPress}: {label: string; onPress: () => void}) {
     const appearance = useAppearance();
     const {palette} = appearance;
     return (
-        <Pressable accessibilityRole="button" accessibilityLabel="Copy diagnostic log" onPress={onPress}>
+        <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}>
             <YStack alignItems="center" paddingVertical="$3.5" borderRadius="$4"
                     borderWidth={1} borderColor={palette.dim}>
                 <DotMatrixText fontSize={12} weight="bold" letterSpacing={2} color={palette.dim}>
-                    COPY DIAGNOSTIC LOG
+                    {label.toUpperCase()}
                 </DotMatrixText>
             </YStack>
         </Pressable>
@@ -840,7 +841,13 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                 an Action: this is an aid, not a recovery option, and must not
                 visually compete with TRY AGAIN. */}
             {labsUnlocked && (blocked || failed) && (
-                <DiagnosticLogButton onPress={copyDiagnosticLog} />
+                <DiagnosticLogButton label="Copy diagnostic log" onPress={copyDiagnosticLog} />
+            )}
+            {/* For everybody. A link lost mid-brew leaves no error in Settings
+                to hang the report on, so this is the only place to offer it. */}
+            {phase.name === "lostContact" && (
+                <DiagnosticLogButton label="Copy connection report"
+                                     onPress={() => copyConnectionReport(machine, PHASE_COPY.lostContact)} />
             )}
             {/* `error` is the transport channel. When the phase is already a
                 failure it is restating it, which is how one refusal came to be
