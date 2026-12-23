@@ -853,6 +853,8 @@ function QuickEditLayer({
                                left:     QUICK_EDIT_HORIZONTAL_PADDING,
                                right:    QUICK_EDIT_HORIZONTAL_PADDING,
                                bottom:   0,
+                               // Nothing stands below it on a wide screen.
+                               paddingBottom: twoColumns ? QUICK_EDIT_HORIZONTAL_PADDING : 0,
                                maxHeight: "100%"
                            }}>
                 <ScrollView testID="editor-quick-edit-scroll" style={{flexShrink: 1}}
