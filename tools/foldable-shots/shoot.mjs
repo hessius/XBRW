@@ -90,6 +90,13 @@ run("xcrun", ["simctl", "spawn", udid, "defaults", "write",
     "com.apple.launchservices.schemeapproval",
     "com.apple.CoreSimulator.CoreSimulatorBridge-->xbrw", "-string", BUNDLE]);
 
+// iOS hides the clock for a screen only if the app's Info.plist lets screens
+// decide. That also changes the clock's colour, so the usual pictures are taken
+// with the plist as the app ships it. Only the copy in this simulator is edited.
+try { run("xcrun", ["simctl", "terminate", udid, BUNDLE]); } catch { /* not running */ }
+run("plutil", ["-replace", "UIViewControllerBasedStatusBarAppearance", "-bool", fullscreen ? "YES" : "NO",
+    join(run("xcrun", ["simctl", "get_app_container", udid, BUNDLE, "app"]).trim(), "Info.plist")]);
+
 for (const position of POSES.filter(({id}) => pose === undefined || id === pose)) {
     await put(position);
     for (const view of VIEWS.filter(({id}) => only === undefined || only.includes(id))) {

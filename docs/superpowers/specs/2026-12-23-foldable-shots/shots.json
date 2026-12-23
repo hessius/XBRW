@@ -1,6 +1,564 @@
 {
   "shots": [
     {
+      "file": "home--open-landscape--fullscreen.webp",
+      "view": "home",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "home-selected--open-landscape--fullscreen.webp",
+      "view": "home-selected",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "home-tune--open-landscape--fullscreen.webp",
+      "view": "home-tune",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "editor--open-landscape--fullscreen.webp",
+      "view": "editor",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "editor-stage--open-landscape--fullscreen.webp",
+      "view": "editor-stage",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "editor-tune--open-landscape--fullscreen.webp",
+      "view": "editor-tune",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "editor-about--open-landscape--fullscreen.webp",
+      "view": "editor-about",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "history--open-landscape--fullscreen.webp",
+      "view": "history",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "history-recipe--open-landscape--fullscreen.webp",
+      "view": "history-recipe",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "history-folded--open-landscape--fullscreen.webp",
+      "view": "history-folded",
+      "pose": "cover",
+      "fullscreen": true
+    },
+    {
+      "file": "record--open-landscape--fullscreen.webp",
+      "view": "record",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "record-no-trace--open-landscape--fullscreen.webp",
+      "view": "record-no-trace",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "brew--open-landscape--fullscreen.webp",
+      "view": "brew",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-paused--open-landscape--fullscreen.webp",
+      "view": "brew-paused",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-long--open-landscape--fullscreen.webp",
+      "view": "brew-long",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-blocked--open-landscape--fullscreen.webp",
+      "view": "brew-blocked",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-done--open-landscape--fullscreen.webp",
+      "view": "brew-done",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "compare--open-landscape--fullscreen.webp",
+      "view": "compare",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "settings--open-landscape--fullscreen.webp",
+      "view": "settings",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "easy-mode--open-landscape--fullscreen.webp",
+      "view": "easy-mode",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "machine--open-landscape--fullscreen.webp",
+      "view": "machine",
+      "pose": "open-landscape",
+      "fullscreen": true
+    },
+    {
+      "file": "home--open-landscape-flipped--fullscreen.webp",
+      "view": "home",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "home-selected--open-landscape-flipped--fullscreen.webp",
+      "view": "home-selected",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "home-tune--open-landscape-flipped--fullscreen.webp",
+      "view": "home-tune",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "editor--open-landscape-flipped--fullscreen.webp",
+      "view": "editor",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "editor-stage--open-landscape-flipped--fullscreen.webp",
+      "view": "editor-stage",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "editor-tune--open-landscape-flipped--fullscreen.webp",
+      "view": "editor-tune",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "editor-about--open-landscape-flipped--fullscreen.webp",
+      "view": "editor-about",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "history--open-landscape-flipped--fullscreen.webp",
+      "view": "history",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "history-recipe--open-landscape-flipped--fullscreen.webp",
+      "view": "history-recipe",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "record--open-landscape-flipped--fullscreen.webp",
+      "view": "record",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "record-no-trace--open-landscape-flipped--fullscreen.webp",
+      "view": "record-no-trace",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "brew--open-landscape-flipped--fullscreen.webp",
+      "view": "brew",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-paused--open-landscape-flipped--fullscreen.webp",
+      "view": "brew-paused",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-long--open-landscape-flipped--fullscreen.webp",
+      "view": "brew-long",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-blocked--open-landscape-flipped--fullscreen.webp",
+      "view": "brew-blocked",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-done--open-landscape-flipped--fullscreen.webp",
+      "view": "brew-done",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "compare--open-landscape-flipped--fullscreen.webp",
+      "view": "compare",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "settings--open-landscape-flipped--fullscreen.webp",
+      "view": "settings",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "easy-mode--open-landscape-flipped--fullscreen.webp",
+      "view": "easy-mode",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "machine--open-landscape-flipped--fullscreen.webp",
+      "view": "machine",
+      "pose": "open-landscape-flipped",
+      "fullscreen": true
+    },
+    {
+      "file": "home--open-portrait--fullscreen.webp",
+      "view": "home",
+      "pose": "open-portrait",
+      "fullscreen": true
+    },
+    {
+      "file": "editor--open-portrait--fullscreen.webp",
+      "view": "editor",
+      "pose": "open-portrait",
+      "fullscreen": true
+    },
+    {
+      "file": "editor-about--open-portrait--fullscreen.webp",
+      "view": "editor-about",
+      "pose": "open-portrait",
+      "fullscreen": true
+    },
+    {
+      "file": "history--open-portrait--fullscreen.webp",
+      "view": "history",
+      "pose": "open-portrait",
+      "fullscreen": true
+    },
+    {
+      "file": "history-recipe--open-portrait--fullscreen.webp",
+      "view": "history-recipe",
+      "pose": "open-portrait",
+      "fullscreen": true
+    },
+    {
+      "file": "record--open-portrait--fullscreen.webp",
+      "view": "record",
+      "pose": "open-portrait",
+      "fullscreen": true
+    },
+    {
+      "file": "record-no-trace--open-portrait--fullscreen.webp",
+      "view": "record-no-trace",
+      "pose": "open-portrait",
+      "fullscreen": true
+    },
+    {
+      "file": "brew--open-portrait--fullscreen.webp",
+      "view": "brew",
+      "pose": "open-portrait",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-paused--open-portrait--fullscreen.webp",
+      "view": "brew-paused",
+      "pose": "open-portrait",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-long--open-portrait--fullscreen.webp",
+      "view": "brew-long",
+      "pose": "open-portrait",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-blocked--open-portrait--fullscreen.webp",
+      "view": "brew-blocked",
+      "pose": "open-portrait",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-done--open-portrait--fullscreen.webp",
+      "view": "brew-done",
+      "pose": "open-portrait",
+      "fullscreen": true
+    },
+    {
+      "file": "compare--open-portrait--fullscreen.webp",
+      "view": "compare",
+      "pose": "open-portrait",
+      "fullscreen": true
+    },
+    {
+      "file": "settings--open-portrait--fullscreen.webp",
+      "view": "settings",
+      "pose": "open-portrait",
+      "fullscreen": true
+    },
+    {
+      "file": "easy-mode--open-portrait--fullscreen.webp",
+      "view": "easy-mode",
+      "pose": "open-portrait",
+      "fullscreen": true
+    },
+    {
+      "file": "machine--open-portrait--fullscreen.webp",
+      "view": "machine",
+      "pose": "open-portrait",
+      "fullscreen": true
+    },
+    {
+      "file": "home--half--fullscreen.webp",
+      "view": "home",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "home-selected--half--fullscreen.webp",
+      "view": "home-selected",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "home-tune--half--fullscreen.webp",
+      "view": "home-tune",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "editor--half--fullscreen.webp",
+      "view": "editor",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "editor-stage--half--fullscreen.webp",
+      "view": "editor-stage",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "editor-tune--half--fullscreen.webp",
+      "view": "editor-tune",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "editor-about--half--fullscreen.webp",
+      "view": "editor-about",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "history--half--fullscreen.webp",
+      "view": "history",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "history-recipe--half--fullscreen.webp",
+      "view": "history-recipe",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "record--half--fullscreen.webp",
+      "view": "record",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "record-no-trace--half--fullscreen.webp",
+      "view": "record-no-trace",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "brew--half--fullscreen.webp",
+      "view": "brew",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-paused--half--fullscreen.webp",
+      "view": "brew-paused",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-long--half--fullscreen.webp",
+      "view": "brew-long",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-blocked--half--fullscreen.webp",
+      "view": "brew-blocked",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-done--half--fullscreen.webp",
+      "view": "brew-done",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "compare--half--fullscreen.webp",
+      "view": "compare",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "settings--half--fullscreen.webp",
+      "view": "settings",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "easy-mode--half--fullscreen.webp",
+      "view": "easy-mode",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "machine--half--fullscreen.webp",
+      "view": "machine",
+      "pose": "half",
+      "fullscreen": true
+    },
+    {
+      "file": "home--cover--fullscreen.webp",
+      "view": "home",
+      "pose": "cover",
+      "fullscreen": true
+    },
+    {
+      "file": "editor--cover--fullscreen.webp",
+      "view": "editor",
+      "pose": "cover",
+      "fullscreen": true
+    },
+    {
+      "file": "editor-about--cover--fullscreen.webp",
+      "view": "editor-about",
+      "pose": "cover",
+      "fullscreen": true
+    },
+    {
+      "file": "history--cover--fullscreen.webp",
+      "view": "history",
+      "pose": "cover",
+      "fullscreen": true
+    },
+    {
+      "file": "history-recipe--cover--fullscreen.webp",
+      "view": "history-recipe",
+      "pose": "cover",
+      "fullscreen": true
+    },
+    {
+      "file": "record--cover--fullscreen.webp",
+      "view": "record",
+      "pose": "cover",
+      "fullscreen": true
+    },
+    {
+      "file": "record-no-trace--cover--fullscreen.webp",
+      "view": "record-no-trace",
+      "pose": "cover",
+      "fullscreen": true
+    },
+    {
+      "file": "brew--cover--fullscreen.webp",
+      "view": "brew",
+      "pose": "cover",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-paused--cover--fullscreen.webp",
+      "view": "brew-paused",
+      "pose": "cover",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-long--cover--fullscreen.webp",
+      "view": "brew-long",
+      "pose": "cover",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-blocked--cover--fullscreen.webp",
+      "view": "brew-blocked",
+      "pose": "cover",
+      "fullscreen": true
+    },
+    {
+      "file": "brew-done--cover--fullscreen.webp",
+      "view": "brew-done",
+      "pose": "cover",
+      "fullscreen": true
+    },
+    {
+      "file": "compare--cover--fullscreen.webp",
+      "view": "compare",
+      "pose": "cover",
+      "fullscreen": true
+    },
+    {
+      "file": "settings--cover--fullscreen.webp",
+      "view": "settings",
+      "pose": "cover",
+      "fullscreen": true
+    },
+    {
+      "file": "easy-mode--cover--fullscreen.webp",
+      "view": "easy-mode",
+      "pose": "cover",
+      "fullscreen": true
+    },
+    {
+      "file": "machine--cover--fullscreen.webp",
+      "view": "machine",
+      "pose": "cover",
+      "fullscreen": true
+    },
+    {
       "file": "home--open-landscape.webp",
       "view": "home",
       "pose": "open-landscape"
@@ -106,84 +664,104 @@
       "pose": "open-landscape"
     },
     {
-      "file": "home--cover.webp",
+      "file": "home--open-landscape-flipped.webp",
       "view": "home",
-      "pose": "cover"
+      "pose": "open-landscape-flipped"
     },
     {
-      "file": "editor--cover.webp",
+      "file": "home-selected--open-landscape-flipped.webp",
+      "view": "home-selected",
+      "pose": "open-landscape-flipped"
+    },
+    {
+      "file": "home-tune--open-landscape-flipped.webp",
+      "view": "home-tune",
+      "pose": "open-landscape-flipped"
+    },
+    {
+      "file": "editor--open-landscape-flipped.webp",
       "view": "editor",
-      "pose": "cover"
+      "pose": "open-landscape-flipped"
     },
     {
-      "file": "editor-about--cover.webp",
+      "file": "editor-stage--open-landscape-flipped.webp",
+      "view": "editor-stage",
+      "pose": "open-landscape-flipped"
+    },
+    {
+      "file": "editor-tune--open-landscape-flipped.webp",
+      "view": "editor-tune",
+      "pose": "open-landscape-flipped"
+    },
+    {
+      "file": "editor-about--open-landscape-flipped.webp",
       "view": "editor-about",
-      "pose": "cover"
+      "pose": "open-landscape-flipped"
     },
     {
-      "file": "history--cover.webp",
+      "file": "history--open-landscape-flipped.webp",
       "view": "history",
-      "pose": "cover"
+      "pose": "open-landscape-flipped"
     },
     {
-      "file": "history-recipe--cover.webp",
+      "file": "history-recipe--open-landscape-flipped.webp",
       "view": "history-recipe",
-      "pose": "cover"
+      "pose": "open-landscape-flipped"
     },
     {
-      "file": "record--cover.webp",
+      "file": "record--open-landscape-flipped.webp",
       "view": "record",
-      "pose": "cover"
+      "pose": "open-landscape-flipped"
     },
     {
-      "file": "record-no-trace--cover.webp",
+      "file": "record-no-trace--open-landscape-flipped.webp",
       "view": "record-no-trace",
-      "pose": "cover"
+      "pose": "open-landscape-flipped"
     },
     {
-      "file": "brew--cover.webp",
+      "file": "brew--open-landscape-flipped.webp",
       "view": "brew",
-      "pose": "cover"
+      "pose": "open-landscape-flipped"
     },
     {
-      "file": "brew-paused--cover.webp",
+      "file": "brew-paused--open-landscape-flipped.webp",
       "view": "brew-paused",
-      "pose": "cover"
+      "pose": "open-landscape-flipped"
     },
     {
-      "file": "brew-long--cover.webp",
+      "file": "brew-long--open-landscape-flipped.webp",
       "view": "brew-long",
-      "pose": "cover"
+      "pose": "open-landscape-flipped"
     },
     {
-      "file": "brew-blocked--cover.webp",
+      "file": "brew-blocked--open-landscape-flipped.webp",
       "view": "brew-blocked",
-      "pose": "cover"
+      "pose": "open-landscape-flipped"
     },
     {
-      "file": "brew-done--cover.webp",
+      "file": "brew-done--open-landscape-flipped.webp",
       "view": "brew-done",
-      "pose": "cover"
+      "pose": "open-landscape-flipped"
     },
     {
-      "file": "compare--cover.webp",
+      "file": "compare--open-landscape-flipped.webp",
       "view": "compare",
-      "pose": "cover"
+      "pose": "open-landscape-flipped"
     },
     {
-      "file": "settings--cover.webp",
+      "file": "settings--open-landscape-flipped.webp",
       "view": "settings",
-      "pose": "cover"
+      "pose": "open-landscape-flipped"
     },
     {
-      "file": "easy-mode--cover.webp",
+      "file": "easy-mode--open-landscape-flipped.webp",
       "view": "easy-mode",
-      "pose": "cover"
+      "pose": "open-landscape-flipped"
     },
     {
-      "file": "machine--cover.webp",
+      "file": "machine--open-landscape-flipped.webp",
       "view": "machine",
-      "pose": "cover"
+      "pose": "open-landscape-flipped"
     },
     {
       "file": "home--open-portrait.webp",
@@ -366,104 +944,84 @@
       "pose": "half"
     },
     {
-      "file": "home--open-landscape-flipped.webp",
+      "file": "home--cover.webp",
       "view": "home",
-      "pose": "open-landscape-flipped"
+      "pose": "cover"
     },
     {
-      "file": "home-selected--open-landscape-flipped.webp",
-      "view": "home-selected",
-      "pose": "open-landscape-flipped"
-    },
-    {
-      "file": "home-tune--open-landscape-flipped.webp",
-      "view": "home-tune",
-      "pose": "open-landscape-flipped"
-    },
-    {
-      "file": "editor--open-landscape-flipped.webp",
+      "file": "editor--cover.webp",
       "view": "editor",
-      "pose": "open-landscape-flipped"
+      "pose": "cover"
     },
     {
-      "file": "editor-stage--open-landscape-flipped.webp",
-      "view": "editor-stage",
-      "pose": "open-landscape-flipped"
-    },
-    {
-      "file": "editor-tune--open-landscape-flipped.webp",
-      "view": "editor-tune",
-      "pose": "open-landscape-flipped"
-    },
-    {
-      "file": "editor-about--open-landscape-flipped.webp",
+      "file": "editor-about--cover.webp",
       "view": "editor-about",
-      "pose": "open-landscape-flipped"
+      "pose": "cover"
     },
     {
-      "file": "history--open-landscape-flipped.webp",
+      "file": "history--cover.webp",
       "view": "history",
-      "pose": "open-landscape-flipped"
+      "pose": "cover"
     },
     {
-      "file": "history-recipe--open-landscape-flipped.webp",
+      "file": "history-recipe--cover.webp",
       "view": "history-recipe",
-      "pose": "open-landscape-flipped"
+      "pose": "cover"
     },
     {
-      "file": "record--open-landscape-flipped.webp",
+      "file": "record--cover.webp",
       "view": "record",
-      "pose": "open-landscape-flipped"
+      "pose": "cover"
     },
     {
-      "file": "record-no-trace--open-landscape-flipped.webp",
+      "file": "record-no-trace--cover.webp",
       "view": "record-no-trace",
-      "pose": "open-landscape-flipped"
+      "pose": "cover"
     },
     {
-      "file": "brew--open-landscape-flipped.webp",
+      "file": "brew--cover.webp",
       "view": "brew",
-      "pose": "open-landscape-flipped"
+      "pose": "cover"
     },
     {
-      "file": "brew-paused--open-landscape-flipped.webp",
+      "file": "brew-paused--cover.webp",
       "view": "brew-paused",
-      "pose": "open-landscape-flipped"
+      "pose": "cover"
     },
     {
-      "file": "brew-long--open-landscape-flipped.webp",
+      "file": "brew-long--cover.webp",
       "view": "brew-long",
-      "pose": "open-landscape-flipped"
+      "pose": "cover"
     },
     {
-      "file": "brew-blocked--open-landscape-flipped.webp",
+      "file": "brew-blocked--cover.webp",
       "view": "brew-blocked",
-      "pose": "open-landscape-flipped"
+      "pose": "cover"
     },
     {
-      "file": "brew-done--open-landscape-flipped.webp",
+      "file": "brew-done--cover.webp",
       "view": "brew-done",
-      "pose": "open-landscape-flipped"
+      "pose": "cover"
     },
     {
-      "file": "compare--open-landscape-flipped.webp",
+      "file": "compare--cover.webp",
       "view": "compare",
-      "pose": "open-landscape-flipped"
+      "pose": "cover"
     },
     {
-      "file": "settings--open-landscape-flipped.webp",
+      "file": "settings--cover.webp",
       "view": "settings",
-      "pose": "open-landscape-flipped"
+      "pose": "cover"
     },
     {
-      "file": "easy-mode--open-landscape-flipped.webp",
+      "file": "easy-mode--cover.webp",
       "view": "easy-mode",
-      "pose": "open-landscape-flipped"
+      "pose": "cover"
     },
     {
-      "file": "machine--open-landscape-flipped.webp",
+      "file": "machine--cover.webp",
       "view": "machine",
-      "pose": "open-landscape-flipped"
+      "pose": "cover"
     }
   ],
   "failures": [],
