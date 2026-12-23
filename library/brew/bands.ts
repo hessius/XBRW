@@ -95,6 +95,42 @@ export function summaryBands(
 }
 
 /**
+ * The bands of a ladder that has a column of its own, beside the trace.
+ *
+ * `extra` is what each rung carries besides its bar, such as the line that says
+ * how it pours. The gaps grow before the bars: with a line under every bar, a
+ * gap is what says which rung the line belongs to. The bars still reach
+ * `BAR_CAP` before anything passes its own cap, so a column with room looks
+ * like the ladder on a phone.
+ *
+ * @param height     the measured height of the column
+ * @param rungs      how many rungs the ladder will draw, a bypass included
+ * @param textHeight the height of a rung's own text, which its row never goes
+ *                   below
+ */
+export function columnBands(
+    height: number, rungs: number, textHeight: number, extra: number
+): {barHeight: number; rungGap: number; scrolls: boolean} {
+    if (rungs <= 0 || height <= 0) return {...SUMMARY_BANDS, scrolls: false};
+
+    // Whole points, as the ladder rounds its rows up.
+    let bar = Math.min(BAR_MAX, Math.ceil(Math.max(BAR_FLOOR, textHeight)));
+    let gap = GAP_FLOOR;
+    let each = Math.floor(height / rungs) - Math.ceil(extra) - bar - gap;
+    const scrolls = each < 0;
+    const grow = (from: number, cap: number) => {
+        const more = Math.max(0, Math.min(cap - from, each));
+        each -= more;
+        return from + more;
+    };
+    gap = grow(gap, GAP_CAP);
+    bar = grow(bar, BAR_CAP);
+    bar = grow(bar, BAR_MAX);
+    gap = grow(gap, GAP_MAX);
+    return {barHeight: bar, rungGap: gap, scrolls};
+}
+
+/**
  * Share `flexHeight` between the trace and the ladder.
  *
  * The ladder is served first. It is the recipe, and it used to come after the

@@ -282,10 +282,11 @@ function HomeQuickEditSheet({
     const adjustments = state?.adjustments ?? {};
     const accent = recipe ? resolveAccent(recipe) : palette.text;
     const colour = appearance.recipe(accent);
+    const wide = useWideLayout().wide !== null;
 
     return (
         <XbrwSheet open={recipe !== null} onOpenChange={onOpenChange}
-                   title="QUICK EDIT" heightPercent={72} covered={bagManager.covered}>
+                   title="QUICK EDIT" heightPercent={wide ? 60 : 72} covered={bagManager.covered}>
             {recipe !== null && (
                 <YStack flex={1} gap="$2">
                 <BagChoice manager={bagManager}/>
@@ -297,6 +298,7 @@ function HomeQuickEditSheet({
                         accent={accent}
                         temperatureUnit={temperatureUnit}
                         onChange={onChange}
+                        twoColumns={wide}
                         renderBrewAction={(brewability) => (
                             <Button
                                 testID="home-quick-edit-brew"

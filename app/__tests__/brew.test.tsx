@@ -2134,10 +2134,19 @@ describe("on an unfolded phone", () => {
         expect(screen.queryByTestId("brew-ladder-pane")).toBeNull();
     });
 
-    it("draws a finished brew as one summary", async () => {
+    it("draws a finished brew as one summary, with its rating beside it", async () => {
         mockPhase = {name: "done"};
         await renderWithProviders(<Brew/>);
         expect(screen.queryByTestId("brew-ladder-pane")).toBeNull();
         expect(screen.getByTestId("done-scroll")).toBeTruthy();
+        const ending = screen.getByTestId("brew-ending");
+        expect(StyleSheet.flatten(ending.props.style).position).toBe("absolute");
+        expect(within(ending).getByTestId("brew-headline")).toBeTruthy();
+        expect(within(ending).getByText("SAVE AS IMAGE")).toBeTruthy();
+
+        await fold(FOLDED);
+        expect(StyleSheet.flatten(screen.getByTestId("brew-ending").props.style).position)
+            .not.toBe("absolute");
+        expect(screen.getAllByTestId("brew-headline")).toHaveLength(1);
     });
 });

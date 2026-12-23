@@ -109,7 +109,9 @@ for (const position of POSES.filter(({id}) => pose === undefined || id === pose)
             }
             duo("screenshot", join(out, file));
             if (!existsSync(join(out, file))) throw new Error("no picture was written");
-            shots.push({file, view: view.id, pose: position.id});
+            // A view that folds the phone is a picture of where it ended.
+            const ended = view.steps?.findLast((step) => step.pose !== undefined)?.pose;
+            shots.push({file, view: view.id, pose: ended ?? position.id});
             console.log("ok  ", file);
         } catch (error) {
             failures.push({file, error: String(error.stderr || error.message).slice(0, 400)});

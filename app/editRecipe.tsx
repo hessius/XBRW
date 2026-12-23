@@ -792,6 +792,7 @@ type QuickEditLayerProps = {
     actionBarHeight: number;
     /** What the layer must leave uncovered at the sides: the rail, and the insets. */
     sides: SideInsets;
+    twoColumns: boolean;
     onChange: (adjustments: QuickEditAdjustments) => void;
     onClose: () => void;
 };
@@ -799,7 +800,8 @@ type QuickEditLayerProps = {
 const QUICK_EDIT_HORIZONTAL_PADDING = 16;
 
 function QuickEditLayer({
-    open, recipe, adjustments, accent, temperatureUnit, actionBarHeight, sides, onChange, onClose
+    open, recipe, adjustments, accent, temperatureUnit, actionBarHeight, sides, twoColumns,
+    onChange, onClose
 }: QuickEditLayerProps) {
     const appearance = useAppearance();
     const {palette} = appearance;
@@ -859,6 +861,7 @@ function QuickEditLayer({
                                     adjustments={adjustments}
                                     accent={accent}
                                     temperatureUnit={temperatureUnit}
+                                    twoColumns={twoColumns}
                                     onChange={onChange}/>
                 </ScrollView>
             </Animated.View>
@@ -1683,6 +1686,7 @@ export default function EditRecipe(
                                 left:  sideInsets.left,
                                 right: sideInsets.right + (wide === null ? 0 : RAIL_WIDTH)
                             }}
+                            twoColumns={wide !== null}
                             onChange={setQuickEditAdjustments}
                             onClose={closeQuickEdit}/>
 

@@ -14,6 +14,7 @@ import SplashOverlay from '@/components/SplashOverlay';
 import {startMachineLink} from '@/hooks/useMachine';
 import LiveBrewBar from '@/components/LiveBrewBar';
 import RouteWatcher from '@/components/RouteWatcher';
+import SideSafeArea from '@/components/SideSafeArea';
 import {LiveBrewProvider} from '@/hooks/useLiveBrew';
 import {sharedBrewDatabase, sweepOnLaunch} from '@/hooks/useBrewHistory';
 import {useSetting} from '@/hooks/useSetting';
@@ -120,6 +121,9 @@ function AppFrame() {
                 <View style={{flex: 1, backgroundColor: palette.base}}>
                     <LiveBrewProvider>
                         <Stack
+                            screenLayout={({route, children}) => (
+                                <SideSafeArea route={route.name}>{children}</SideSafeArea>
+                            )}
                             screenOptions={{
                                 headerStyle:      {
                                     backgroundColor: palette.base

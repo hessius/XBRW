@@ -47,7 +47,7 @@ import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {resolveAccent} from "@/library/accent";
 import {overflowFor} from "@/library/brew/overflowConfig";
 import type {OverflowSnapshot} from "@/library/brew/OverflowController";
-import {allocateBands, summaryBands, TRACE_FLOOR} from "@/library/brew/bands";
+import {allocateBands, columnBands, TRACE_FLOOR} from "@/library/brew/bands";
 import {STAGE_RUNG_TEXT} from "@/library/brew/stageLadderGeometry";
 import {dotoRowHeight} from "@/library/dotoMetrics";
 import {finalOutcome} from "@/library/brew/BrewRecord";
@@ -81,8 +81,6 @@ import {useWideLayout} from "@/hooks/useWideLayout";
 import {ladderPane, type Box} from "@/library/wideLayout";
 import {STABLE_HOST} from "@/constants/views";
 
-/** The widest a finished brew is drawn: past this its trace is only stretched. */
-const DONE_MAX_WIDTH = 640;
 const WORKING = new Set(["idle", "waking", "sending"]);
 export const BREW_BAND_GAP = 13;
 /** Half a minute of rate in two dozen buckets. See FlowSparkline. */
@@ -337,25 +335,25 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     const usableBandHeight = Math.max(0, flexHeight - BREW_BAND_GAP);
     const rungs = recipe.pours.length + (run?.bypass === undefined ? 0 : 1);
     // On a wide screen the ladder has a column of its own, the actions stand
-    // under it and the trace has the rest. Not for a finished brew, whose
-    // summary is one picture.
+    // under it and the trace has the rest. A finished brew's summary is one
+    // picture with its ladder in it, so there the column holds the rating.
     const [ladderHeight, setLadderHeight] = useState(0);
     const [actionsHeight, setActionsHeight] = useState(0);
     const boxWidth = (box?.width ?? windowWidth) - sides.left - sides.right;
-    const ladderWidth = wide === null || phase.name === "done" ? null : ladderPane(wide);
-    const contentWidth = (ladderWidth === null
-        ? Math.min(boxWidth, wide === null ? boxWidth : DONE_MAX_WIDTH)
-        : boxWidth - ladderWidth - SCREEN_PADDING) - SCREEN_PADDING * 2;
-    /** What the finished brew leaves either side of itself on a wide screen. */
-    const margin = ladderWidth === null ? (boxWidth - contentWidth) / 2 : SCREEN_PADDING;
+    const columnWidth = wide === null ? null : ladderPane(wide);
+    /** The finished brew's rating and exports, in the column beside it. */
+    const doneBeside = phase.name === "done" && columnWidth !== null;
+    const ladderWidth = phase.name === "done" ? null : columnWidth;
+    /** What the column and the space before it take off the trace. */
+    const besideWidth = columnWidth === null ? 0 : columnWidth + SCREEN_PADDING;
+    const contentWidth = boxWidth - besideWidth - SCREEN_PADDING * 2;
     const fontScale = PixelRatio.getFontScale();
     const bands = ladderWidth === null
         ? allocateBands(usableBandHeight, rungs, dotoRowHeight(STAGE_RUNG_TEXT, fontScale))
         : {
             traceHeight: Math.max(TRACE_FLOOR, flexHeight),
-            ...summaryBands(
-                ladderHeight - rungs * dotoRowHeight(RUNG_DETAIL_TEXT, fontScale), rungs),
-            scrolls: false
+            ...columnBands(ladderHeight, rungs, dotoRowHeight(STAGE_RUNG_TEXT, fontScale),
+                dotoRowHeight(RUNG_DETAIL_TEXT, fontScale))
         };
     const overflowMaxHeight = Math.max(72, Math.round(windowHeight * 0.2));
     const [doneHeight, setDoneHeight] = useState(0);
@@ -652,9 +650,8 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                     setBox((was) => was?.width === width && was.height === height
                         ? was : {width, height});
                 }}
-                paddingLeft={sides.left + margin}
-                paddingRight={sides.right + margin
-                    + (ladderWidth === null ? 0 : ladderWidth + SCREEN_PADDING)}
+                paddingLeft={sides.left + SCREEN_PADDING}
+                paddingRight={sides.right + SCREEN_PADDING + besideWidth}
                 paddingBottom={bottomPadding} paddingTop={topPadding}
                 gap="$3"
                 accessibilityElementsHidden={namingBean || ratingNoteOpen}
@@ -854,7 +851,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                 </>
             )}
 
-            {!steady && (
+            {!steady && !doneBeside && (
                 <PhaseHeadline text={headline} color={headlineColor}
                                opacity={headlineOpacity} />
             )}
@@ -951,7 +948,15 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                     )}
                 </XStack>
             ) : (
-                <YStack gap="$3">
+                <YStack gap="$3" testID="brew-ending"
+                        {...(columnWidth === null || !doneBeside ? {} : {
+                            position: "absolute" as const, top: topPadding,
+                            right: sides.right + SCREEN_PADDING, width: columnWidth
+                        })}>
+                    {doneBeside && (
+                        <PhaseHeadline text={headline} color={headlineColor}
+                                       opacity={headlineOpacity} />
+                    )}
                     {offerRetry && (
                         // The machine will not answer a question outside a
                         // fresh session, and opening one makes it beep, so

@@ -231,8 +231,12 @@ The four agreed landscape views are built in React Native, with no new package.
 - A screen counts as wide when it is landscape, at least 480 points high, and has
   at least 700 points between its side insets, more when text is enlarged
   (`library/wideLayout.ts`). Nothing reads the device, an orientation or a hinge.
-- Everything else keeps the one-pane layout, unfolded portrait and half-folded
-  included. Those still need a design.
+- Everything else keeps the one-pane layout, unfolded portrait included. Half
+  folded on its side, the simulator reports the same window as flat, so the two
+  panes stay and nothing avoids the fold yet. Both still need a design.
+- The clock and battery stand in a column at one side, closed as well as open.
+  `components/SideSafeArea.tsx` keeps every screen clear of it, except the five
+  that lay out their own sides.
 - Recipe actions stand on a rail inside the trailing safe area on Home and in
   the editor. History and Settings stay in the Home header, beside the library.
 - History keeps its chosen record when folded and shows it full screen.
@@ -240,6 +244,8 @@ The four agreed landscape views are built in React Native, with no new package.
   page when the screen is wide, decided once per opening, because a page sheet
   is too narrow and changing presentation would rebuild a running brew's screen.
 - A finished brew keeps its one-column summary, which is also the shared image.
+  Its rating, note and exports stand beside it.
+- Quick edit stands its knobs in two columns on a wide screen.
 
 Packages reviewed the same day: `expo-hinge` and the iPhone Duo work in
 `react-native-screens` 4.30 belong to Expo SDK 58, and this app is on SDK 57.
