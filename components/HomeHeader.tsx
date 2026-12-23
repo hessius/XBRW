@@ -4,7 +4,6 @@ import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {XStack, YStack} from "tamagui";
 
 import DotIcon from "@/components/DotIcon";
-import Collapsible from "@/components/Collapsible";
 import HomeTitle from "@/components/HomeTitle";
 import MachineDot from "@/components/MachineDot";
 import {TITLE_FONT_SIZE, TITLE_FONT_SIZE_COMPACT} from "@/components/ScreenTitle";
@@ -131,8 +130,8 @@ type Props = KeysProps & {
     /** Whether the list has scrolled far enough for the tiles to have gone. */
     collapsed: boolean;
     /**
-     * The title and the keys stand on the rail beside this column, so the
-     * header is down to what is only ever here.
+     * The title and every key stand on the rail beside this column, which
+     * leaves the header the machine panel alone.
      */
     inRail?: boolean;
     /** False until sub-project 5 gives import a way to be handed a recipe. */
@@ -227,11 +226,7 @@ export default function HomeHeader({
             {/* The row's spacing is bottom-only: the top spacing is the wrapper's
                 inset, and a top padding here would add to it rather than be
                 overridden by it, dropping the header lower than it used to sit. */}
-            {inRail ? (
-                <Collapsible open={collapsed}>
-                    <XStack paddingHorizontal="$2">{arriving}</XStack>
-                </Collapsible>
-            ) : (
+            {!inRail && (
             <XStack testID="home-header"
                     alignItems="center" justifyContent="space-between" gap="$2"
                     paddingLeft="$3" paddingRight={12 + corner.width} paddingBottom="$2"

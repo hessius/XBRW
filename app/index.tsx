@@ -16,6 +16,7 @@ import {useFocusEffect, useNavigation} from "expo-router";
 import {useShareIntentContext} from "expo-share-intent";
 import {Button, Text, XStack, YStack} from "tamagui";
 
+import {RailKey} from "@/components/ActionRail";
 import Collapsible from "@/components/Collapsible";
 import BeanFilterSheet from "@/components/BeanFilterSheet";
 import CtaTile from "@/components/CtaTile";
@@ -1605,7 +1606,8 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                     onNew={() => setNewOpen(true)}/>
                 )}
 
-                <Collapsible open={!collapsed && !picker.active}>
+                {/* On a wide screen the rail has these three. */}
+                {panes === null && <Collapsible open={!collapsed && !picker.active}>
                     <XStack gap="$3" paddingHorizontal="$3" paddingBottom="$3">
                         <CtaTile icon="scan" label="READ CARD"
                                  accessibilityLabel="Read a card" onPress={readCard}/>
@@ -1628,7 +1630,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                                  accessibilityLabel="Create a recipe"
                                  onPress={() => setNewOpen(true)}/>
                     </XStack>
-                </Collapsible>
+                </Collapsible>}
 
                 {!wholeLibraryEmpty && (
                     <LibraryRail
@@ -1874,8 +1876,16 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                                 // Standing half folded, the library's own header
                                 // is in the upper half and keeps them.
                                 header={panes === null ? undefined : (
-                                    <YStack alignItems="center" paddingVertical="$2">
-                                        <HomeTitle count={0} collapsed fontSize={RAIL_TITLE}/>
+                                    <YStack>
+                                        <YStack alignItems="center" paddingTop="$1">
+                                            <HomeTitle count={0} collapsed fontSize={RAIL_TITLE}/>
+                                        </YStack>
+                                        <RailKey icon="scan" label="Read a card"
+                                                 onPress={readCard}/>
+                                        <RailKey icon="import" label="Import a recipe"
+                                                 onPress={() => setImportOpen(true)}/>
+                                        <RailKey icon="plus" label="Create a recipe"
+                                                 onPress={() => setNewOpen(true)}/>
                                     </YStack>
                                 )}
                                 footer={panes === null ? undefined : (

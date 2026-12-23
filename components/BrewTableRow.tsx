@@ -13,7 +13,7 @@ import {dialNote} from "@/library/brew/dialAfterBrew";
 import {historicalAccent, HISTORICAL_COLOUR_WARNING} from "@/library/brew/historicalColour";
 
 /** Shares of the row. The header and every row read the same ones. */
-const COLUMN = {brew: 3.2, dose: 1, grind: 1.1, time: 1, rating: 1.5, trace: 1.9} as const;
+const COLUMN = {brew: 4.3, dose: 1, grind: 1.15, time: 1.15, rating: 1.7} as const;
 /** A figure nobody has. Never a nought, which would be a reading. */
 const NONE = "–";
 
@@ -21,9 +21,10 @@ const ENDING: Partial<Record<StoredBrew["outcome"], string>> = {
     cancelled: "STOPPED", failed: "STOPPED", lostContact: "STOPPED", endedOnMachine: "ENDED EARLY"
 };
 
-function traceWord(brew: StoredBrew): string {
+/** What is missing from the brew's record. Nothing to say when nothing is. */
+function traceWord(brew: StoredBrew): string | undefined {
     if (brew.watched === false) return "NOT WATCHED";
-    return brew.hasStream ? "AVAILABLE" : "NO TRACE KEPT";
+    return brew.hasStream ? undefined : "NO TRACE KEPT";
 }
 
 /** What the row's grind cell says, and whether the machine confirmed it. */
@@ -57,13 +58,12 @@ export function BrewTableHeader() {
             {name("grind", "GRIND")}
             {name("time", "TIME")}
             {name("rating", "RATING")}
-            {name("trace", "TRACE")}
         </XStack>
     );
 }
 
 /**
- * One past brew as a row of a table, on a screen wide enough for one.
+ * One past brew as a row of a table, in the list beside its record.
  *
  * The same facts as `BrewHistoryRow` and the same rules about them. A figure
  * the record lacks is a dash, a brew nobody rated says so rather than showing
@@ -80,7 +80,7 @@ export default function BrewTableRow({
     selectionMode?: boolean;
     /** Ticked, while brews are being selected. */
     selected?: boolean;
-    /** The brew whose record is below the table. */
+    /** The brew whose record is beside the table. */
     shown?: boolean;
 }) {
     const appearance = useAppearance();
@@ -89,8 +89,9 @@ export default function BrewTableRow({
 
     const watched = brew.watched !== false;
     const ending = ENDING[brew.outcome];
+    const trace = traceWord(brew);
     const grind = grindCell(brew);
-    const dose = watched && (brew.dose ?? 0) > 0 ? `${brew.dose} G` : NONE;
+    const dose = watched && (brew.dose ?? 0) > 0 ? String(brew.dose) : NONE;
     const time = watched ? formatBrewDuration(brew.startedAt, brew.endedAt) : NONE;
     const rating = brew.rating ?? 0;
     const when = `${formatBrewDate(brew.startedAt)} ${formatBrewTime(brew.startedAt)}`;
@@ -151,6 +152,24 @@ export default function BrewTableRow({
                                        numberOfLines={1}>
                             {when}
                         </DotMatrixText>
+                        {(ending !== undefined || trace !== undefined) && (
+                            <XStack gap="$2">
+                                {ending !== undefined && (
+                                    <DotMatrixText fontSize={11} weight="bold" letterSpacing={1}
+                                                   color={ending === "STOPPED"
+                                                       ? palette.danger : palette.warn}
+                                                   numberOfLines={1}>
+                                        {ending}
+                                    </DotMatrixText>
+                                )}
+                                {trace !== undefined && (
+                                    <DotMatrixText fontSize={11} letterSpacing={1}
+                                                   color={palette.dim} numberOfLines={1}>
+                                        {trace}
+                                    </DotMatrixText>
+                                )}
+                            </XStack>
+                        )}
                     </YStack>
                 </XStack>
                 {cell("dose", dose)}
@@ -171,19 +190,6 @@ export default function BrewTableRow({
                         <BrewStars rating={rating} size={11} announce={false}/>
                     </YStack>
                 ) : cell("rating", "UNRATED", palette.dim)}
-                <YStack flex={COLUMN.trace} minWidth={0} gap="$1">
-                    <DotMatrixText fontSize={11} letterSpacing={1} color={palette.dim}
-                                   numberOfLines={1}>
-                        {traceWord(brew)}
-                    </DotMatrixText>
-                    {ending !== undefined && (
-                        <DotMatrixText fontSize={11} weight="bold" letterSpacing={1}
-                                       color={ending === "STOPPED" ? palette.danger : palette.warn}
-                                       numberOfLines={1}>
-                            {ending}
-                        </DotMatrixText>
-                    )}
-                </YStack>
             </XStack>
         </Pressable>
     );

@@ -333,15 +333,16 @@ describe("brew history on an unfolded phone", () => {
 
     async function open() {
         await renderWithProviders(<BrewHistory/>);
-        await fireEvent(screen.getByTestId("brew-history-table"), "layout",
-            {nativeEvent: {layout: {x: 0, y: 140, width: 951, height: 200}}});
     }
     const record = () => within(screen.getByTestId("brew-history-record"));
 
-    it("shows a table with the newest brew's record under it", async () => {
+    it("shows a table with the newest brew's record beside it", async () => {
         await open();
         expect(screen.getAllByTestId("brew-table-row")).toHaveLength(2);
         expect(record().getAllByText("Ethiopia Guji").length).toBeGreaterThan(0);
+        const list = StyleSheet.flatten(screen.getByTestId("brew-history-content").props.style);
+        const shown = StyleSheet.flatten(screen.getByTestId("brew-record-content").props.style);
+        expect(shown.marginLeft).toBe(UNFOLDED.width - (list.paddingRight as number));
     });
 
     it("says unrated and no trace, and gives no nought for a missing dose", async () => {
@@ -385,14 +386,14 @@ describe("brew history on an unfolded phone", () => {
         expect(mockRefresh).toHaveBeenCalled();
     });
 
-    it("puts the record away while brews are being selected", async () => {
+    it("keeps the record beside the list while brews are being selected", async () => {
         await open();
         await fireEvent.press(screen.getByLabelText("Edit brews"));
-        expect(screen.queryByTestId("brew-history-record")).toBeNull();
+        expect(screen.getByTestId("brew-history-record")).toBeTruthy();
     });
 });
 
-it("puts the record above the table when standing half folded", async () => {
+it("puts the charts above the table and the rating beside it when half folded", async () => {
     setWindow(UPRIGHT);
     try {
         mockFilter = undefined;
@@ -404,6 +405,16 @@ it("puts the record above the table when standing half folded", async () => {
         const record = StyleSheet.flatten(screen.getByTestId("brew-record-content").props.style);
         const table = StyleSheet.flatten(screen.getByTestId("brew-history-content").props.style);
         expect(record.height).toBeLessThan(table.paddingTop as number);
+        const charts = within(screen.getByTestId("brew-record-content"));
+        expect(charts.queryByTestId("judgement-note")).toBeNull();
+        const aside = within(screen.getByTestId("brew-record-aside"));
+        // Typed but not yet saved, when the phone is flattened again.
+        await fireEvent.changeText(aside.getByTestId("judgement-note"), "Too bright");
+        mockJudge.mockReset();
+        await fireEvent.press(screen.getAllByTestId("brew-table-row")[0]);
+        await fold(UNFOLDED);
+        expect(mockJudge).toHaveBeenCalledWith("a", {note: "Too bright"});
+        expect(screen.getByTestId("judgement-note").props.defaultValue).toBe("Too bright");
     } finally {
         restoreWindow();
     }

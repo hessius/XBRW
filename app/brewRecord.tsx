@@ -31,6 +31,7 @@ import {sharedBrewDatabase, useBrewHistory, useBrewJudgement, type JudgementStor
     from "@/hooks/useBrewHistory";
 import {useSetting} from "@/hooks/useSetting";
 import {useWideLayout} from "@/hooks/useWideLayout";
+import {recordPanes} from "@/library/wideLayout";
 import {bypassViewFromRecord} from "@/library/brew/bypassState";
 import {formatBrewDate, formatBrewTime} from "@/library/brew/brewFormat";
 import {brewFigures, brewFigureAdjustments, brewFigureDetails} from "@/library/brew/brewFigures";
@@ -168,8 +169,13 @@ function getSharedLookup(): RecipeLookup {
  */
 export type EmbeddedRecord = {
     id: string;
-    /** Where the content goes, or null for the whole screen with a header. */
-    area: {top: number; left: number; width: number; height?: number} | null;
+    /**
+     * Where the content goes, from the top of the screen, or null for the whole
+     * screen with a header. No height is all the way down.
+     */
+    area: {left: number; width: number; height?: number} | null;
+    /** A place of their own for the rating and the exports, apart from the charts. */
+    aside?: {top: number; left: number; width: number};
     /** Something of the parent's is over the screen. */
     covered: boolean;
     onBack: () => void;
@@ -185,10 +191,12 @@ type Props = {
     embedded?: EmbeddedRecord;
 };
 
-/** The summary's share of a record drawn in two columns. */
-const SUMMARY_SHARE = 0.55;
-/** Upright the screen is narrower, and the actions need what they need. */
-const SUMMARY_SHARE_UPRIGHT = 0.5;
+/** A record beside the history has the height of the screen for its charts. */
+const TALL_TRACE = 200;
+const TALL_RATE = 110;
+
+/** The least width that holds EXPORT THE DATA on one line. */
+const HALF_ACTION_MIN = 135;
 
 /**
  * A single recorded brew, frozen.
@@ -207,16 +215,17 @@ export default function BrewRecord({recipeLookup, embedded}: Props) {
     const insets = useSafeAreaInsets();
     // The trace and the ladder beside the verdict and the actions, wherever
     // there is room, so a record looks the same opened from anywhere.
-    const {wide, insets: sides, fold} = useWideLayout();
+    const {wide, insets: sides} = useWideLayout();
     const area = embedded?.area ?? null;
     // The record's own screen, with the chart asked to take all of it.
     const [widened, setWidened] = useState(false);
     const canWiden = wide !== null && area === null;
-    const twoColumns = (wide !== null || (fold !== null && area !== null))
-        && !(canWiden && widened);
+    const twoColumns = canWiden && !widened;
+    const lowered = embedded?.aside;
     const contentWidth = area?.width ?? windowWidth - sides.left - sides.right;
-    const width = !twoColumns ? contentWidth : Math.round(contentWidth * (wide === null ? SUMMARY_SHARE_UPRIGHT : SUMMARY_SHARE));
-    const asideWidth = !twoColumns ? contentWidth : contentWidth - width;
+    const columns = twoColumns ? recordPanes(contentWidth) : null;
+    const width = columns?.chart ?? contentWidth;
+    const asideWidth = lowered?.width ?? columns?.aside ?? contentWidth;
     const goBack = embedded?.onBack ?? (() => router.back());
 
     const {open, brews} = useBrewHistory();
@@ -290,6 +299,14 @@ export default function BrewRecord({recipeLookup, embedded}: Props) {
     const screenCovered = handoff.namingBean || handoff.ratingBeforeSend || pickingComparison
         || ratingNoteOpen || storyOpen;
     const contentHidden = screenCovered || (embedded?.covered ?? false);
+    // Half folding the phone moves the note field, and a field that moves is a
+    // new one: what was typed in the old one is saved, and shown in the new.
+    const asideLowered = lowered !== undefined;
+    useEffect(() => {
+        handoff.commitNoteDraft();
+        // Only the move. Typing alone saves when the field loses focus.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [asideLowered]);
     const onCovered = embedded?.onCovered;
     useEffect(() => {
         onCovered?.(screenCovered);
@@ -505,6 +522,7 @@ export default function BrewRecord({recipeLookup, embedded}: Props) {
     const storyRecipeInputs = storyContentRequested("recipe") ? summary.recipeInputs : undefined;
     const actionFullWidth = Math.max(0, asideWidth - SCREEN_PADDING * 2);
     const actionHalfWidth = Math.max(0, (actionFullWidth - RECORD_ACTION_GAP) / 2);
+    const stackActions = actionHalfWidth < HALF_ACTION_MIN;
     // COMPARE and the Beanconqueror handoff each keep a full width row, then
     // the two short output actions pair. Doto Bold at 11 pt and the bounded
     // 1.4 font scale measures SEND TO BEANCONQUEROR at 226.04 pt. On a 320 pt
@@ -534,6 +552,7 @@ export default function BrewRecord({recipeLookup, embedded}: Props) {
                 key:   "export",
                 label: "Export the data",
                 busy,
+                wide:  stackActions,
                 onPress: () => void shareData()
             },
             {
@@ -541,10 +560,81 @@ export default function BrewRecord({recipeLookup, embedded}: Props) {
                 label:              "Share story",
                 busy:               story.busy,
                 accessibilityLabel: "Share this brew as a story card",
+                wide:               stackActions,
                 onPress:            () => setStoryOpen(true)
             }
         ]
     ];
+
+    const aside = (
+        <YStack gap={8} width={asideWidth}
+                paddingTop={twoColumns || lowered !== undefined ? SCREEN_PADDING : 0}>
+        {watched && pauseReasons !== undefined && (
+            // Outside the summary, and so outside the story card's height
+            // budget. It survives a swept stream because it is metadata.
+            <YStack paddingHorizontal={SCREEN_PADDING}>
+                <DotMatrixText testID="record-pause-reasons" fontSize={11}
+                               weight="bold" letterSpacing={1.6}
+                               color={palette.dim}>
+                    {pauseReasons}
+                </DotMatrixText>
+            </YStack>
+        )}
+
+        {/* Below the figures rather than over them: the panel explains a
+            stage that stays highlighted above it, and a sheet would cover
+            the very highlight that opened it. */}
+        {record.beverageKind === "tea" && selectedIndex !== null
+            && teaStages?.[selectedIndex] !== undefined ? (
+            <TeaStageDetail stage={teaStages[selectedIndex]} accent={accent}
+                            onClose={() => setSelectedIndex(null)}/>
+        ) : selectedIndex !== null && stages[selectedIndex] !== undefined && (
+            <StageDetail
+                index={selectedIndex}
+                stage={stages[selectedIndex]}
+                deliveredMl={delivered[selectedIndex] ?? 0}
+                stalls={(record.beverageKind === "tea"
+                    ? [] : (record.stalls ?? [])[selectedIndex] ?? [])}
+                samples={samples}
+                hasStream={record.hasStream}
+                outcome={record.outcome}
+                accent={accent}
+                onClose={() => setSelectedIndex(null)}
+            />
+        )}
+
+        {/* Outside the summary: a judgement is about the finished cup, not
+            part of the machine trace or figures. */}
+        <YStack paddingHorizontal={SCREEN_PADDING} gap="$2"
+                marginBottom={JUDGEMENT_ACTION_GAP}>
+            <BrewJudgement rating={judgement.rating} note={handoff.noteDraft}
+                           beverageKind={record.beverageKind}
+                           onRate={handoff.rateBrew}
+                           onNote={handoff.annotateBrew}
+                           onNoteDraft={handoff.setNoteDraft}/>
+        </YStack>
+
+        {/* No stream to export or share as a story for a brew the app never
+            watched. */}
+        {watched && (
+            <YStack paddingHorizontal={SCREEN_PADDING}>
+                <YStack testID="record-actions" width={actionFullWidth} gap="$2">
+                <RecordActionRows pairs={actionPairs}
+                                  halfWidth={actionHalfWidth}
+                                  fullWidth={actionFullWidth}
+                                  accent={accent} />
+                {handoff.sentAt > 0 && (
+                    <Text fontSize={12} color={palette.dim}>
+                        {HANDOFF_ALREADY_SENT(
+                            new Date(handoff.sentAt).toLocaleDateString()
+                        )}
+                    </Text>
+                )}
+                </YStack>
+            </YStack>
+        )}
+        </YStack>
+    );
 
     return (
         <YStack flex={1} pointerEvents="box-none"
@@ -555,10 +645,11 @@ export default function BrewRecord({recipeLookup, embedded}: Props) {
                 unless it is hidden from here. The sheet sits outside this
                 subtree so it never hides itself. */}
             <YStack {...STABLE_HOST} gap="$2" testID="brew-record-content"
-                    marginTop={area?.top ?? 0}
-                    {...(area?.height === undefined ? {flex: 1} : {
-                        height: area.height, paddingTop: insets.top
-                    })}
+                    {...(area?.height === undefined ? {flex: 1} : {height: area.height})}
+                    // The header clears it on the record's own screen.
+                    paddingTop={area === null ? 0 : insets.top}
+                    borderLeftWidth={area !== null && lowered === undefined ? 1 : 0}
+                    borderColor={palette.line}
                     marginLeft={area?.left ?? sides.left}
                     marginRight={area === null
                         ? sides.right : windowWidth - area.left - area.width}
@@ -612,6 +703,8 @@ export default function BrewRecord({recipeLookup, embedded}: Props) {
                     onSelectStage={(index) =>
                         setSelectedIndex((was) => (was === index ? null : index))}
                     availableHeight={recordHeight}
+                    {...(area !== null && lowered === undefined
+                        ? {traceHeight: TALL_TRACE, rateHeight: TALL_RATE} : {})}
                 />
             ) : (
                 <YStack paddingHorizontal={SCREEN_PADDING} gap="$2">
@@ -629,76 +722,25 @@ export default function BrewRecord({recipeLookup, embedded}: Props) {
 
             </YStack>
 
-            <YStack gap={8} width={asideWidth}
-                    paddingTop={twoColumns ? SCREEN_PADDING : 0}>
-            {watched && pauseReasons !== undefined && (
-                // Outside the summary, and so outside the story card's height
-                // budget. It survives a swept stream because it is metadata.
-                <YStack paddingHorizontal={SCREEN_PADDING}>
-                    <DotMatrixText testID="record-pause-reasons" fontSize={11}
-                                   weight="bold" letterSpacing={1.6}
-                                   color={palette.dim}>
-                        {pauseReasons}
-                    </DotMatrixText>
-                </YStack>
-            )}
-
-            {/* Below the figures rather than over them: the panel explains a
-                stage that stays highlighted above it, and a sheet would cover
-                the very highlight that opened it. */}
-            {record.beverageKind === "tea" && selectedIndex !== null
-                && teaStages?.[selectedIndex] !== undefined ? (
-                <TeaStageDetail stage={teaStages[selectedIndex]} accent={accent}
-                                onClose={() => setSelectedIndex(null)}/>
-            ) : selectedIndex !== null && stages[selectedIndex] !== undefined && (
-                <StageDetail
-                    index={selectedIndex}
-                    stage={stages[selectedIndex]}
-                    deliveredMl={delivered[selectedIndex] ?? 0}
-                    stalls={(record.beverageKind === "tea"
-                        ? [] : (record.stalls ?? [])[selectedIndex] ?? [])}
-                    samples={samples}
-                    hasStream={record.hasStream}
-                    outcome={record.outcome}
-                    accent={accent}
-                    onClose={() => setSelectedIndex(null)}
-                />
-            )}
-
-            {/* Outside the summary: a judgement is about the finished cup, not
-                part of the machine trace or figures. */}
-            <YStack paddingHorizontal={SCREEN_PADDING} gap="$2"
-                    marginBottom={JUDGEMENT_ACTION_GAP}>
-                <BrewJudgement rating={judgement.rating} note={judgement.note}
-                               beverageKind={record.beverageKind}
-                               onRate={handoff.rateBrew}
-                               onNote={handoff.annotateBrew}
-                               onNoteDraft={handoff.setNoteDraft}/>
-            </YStack>
-
-            {/* No stream to export or share as a story for a brew the app never
-                watched. */}
-            {watched && (
-                <YStack paddingHorizontal={SCREEN_PADDING}>
-                    <YStack testID="record-actions" width={actionFullWidth} gap="$2">
-                    <RecordActionRows pairs={actionPairs}
-                                      halfWidth={actionHalfWidth}
-                                      fullWidth={actionFullWidth}
-                                      accent={accent} />
-                    {handoff.sentAt > 0 && (
-                        <Text fontSize={12} color={palette.dim}>
-                            {HANDOFF_ALREADY_SENT(
-                                new Date(handoff.sentAt).toLocaleDateString()
-                            )}
-                        </Text>
-                    )}
-                    </YStack>
-                </YStack>
-            )}
-            </YStack>
+            {lowered === undefined && aside}
             </YStack>
             </ScrollView>
             </YStack>
+
+            {lowered !== undefined && (
+                <YStack {...STABLE_HOST} testID="brew-record-aside" position="absolute"
+                        top={lowered.top} bottom={0} left={lowered.left} width={lowered.width}
+                        borderLeftWidth={1} borderColor={palette.line}
+                        accessibilityElementsHidden={contentHidden}
+                        importantForAccessibility={contentHidden
+                            ? "no-hide-descendants" : "auto"}>
+                    <ScrollView automaticallyAdjustKeyboardInsets
+                                keyboardShouldPersistTaps="handled"
+                                contentContainerStyle={{paddingBottom: 24 + insets.bottom}}>
+                        {aside}
+                    </ScrollView>
+                </YStack>
+            )}
 
             <BeanNameSheet open={handoff.namingBean} onOpenChange={handoff.setNamingBean}
                            requireName={record.bag !== undefined}

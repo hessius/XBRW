@@ -51,6 +51,8 @@ type Props = {
     /** What stands above the actions, and at the foot: the screen's own buttons. */
     header?: React.ReactNode;
     footer?: React.ReactNode;
+    /** Lower boxes, for a rail that also carries a screen's worth of buttons. */
+    dense?: boolean;
     /** A sheet or the NFC ceremony is over the screen. */
     covered?: boolean;
     testID?: string;
@@ -67,7 +69,8 @@ type Props = {
  * action must never be out of reach.
  */
 export default function ActionRail({
-    actions, accent, insetRight, top = 0, header, footer, covered = false, testID = "action-rail"
+    actions, accent, insetRight, top = 0, header, footer, dense = false,
+    covered = false, testID = "action-rail"
 }: Props) {
     const appearance = useAppearance();
     const {palette} = appearance;
@@ -101,8 +104,9 @@ export default function ActionRail({
                                    disabled={disabled}
                                    onPress={action.onPress}
                                    style={({pressed}) => ({opacity: pressed ? 0.6 : 1})}>
-                            <YStack alignItems="center" justifyContent="center" gap="$2"
-                                    minHeight={64} paddingVertical="$2" borderRadius="$4"
+                            <YStack alignItems="center" justifyContent="center"
+                                    gap={dense ? "$1" : "$2"} minHeight={dense ? 52 : 64}
+                                    paddingVertical={dense ? "$1" : "$2"} borderRadius="$4"
                                     borderWidth={1}
                                     borderColor={filled ? fill
                                         : action.expanded ? palette.text : palette.line}

@@ -21,6 +21,14 @@ const COLLECTION_MIN = 320;
 const COLLECTION_MAX = 420;
 const COLLECTION_SHARE = 0.4;
 
+/** The least that shows a brew's name, dose, grind, time and rating in one row. */
+const HISTORY_MIN = 396;
+const HISTORY_MAX = 440;
+const HISTORY_SHARE = 0.42;
+
+/** The least that holds the longest export button's label on one line. */
+const RECORD_ASIDE_MIN = 290;
+
 const LADDER_MIN = 270;
 const LADDER_MAX = 380;
 const LADDER_SHARE = 0.36;
@@ -76,6 +84,18 @@ function share(usable: number, part: number, min: number, max: number): number {
 export function homePanes(usable: number): {collection: number; detail: number} {
     const collection = share(usable, COLLECTION_SHARE, COLLECTION_MIN, COLLECTION_MAX);
     return {collection, detail: usable - RAIL_WIDTH - collection};
+}
+
+/** The brew history's list beside the record chosen in it, or beside its rating. */
+export function historyPanes(usable: number): {list: number; detail: number} {
+    const list = share(usable, HISTORY_SHARE, HISTORY_MIN, HISTORY_MAX);
+    return {list, detail: usable - list};
+}
+
+/** The chart of one brew's record beside its rating and exports. */
+export function recordPanes(usable: number): {chart: number; aside: number} {
+    const aside = Math.max(RECORD_ASIDE_MIN, Math.round(usable / 3));
+    return {chart: usable - aside, aside};
 }
 
 /** The width of the stage ladder beside the live graph. */

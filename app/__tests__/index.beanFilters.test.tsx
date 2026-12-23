@@ -438,6 +438,11 @@ describe("the library on an unfolded phone", () => {
         await fireEvent.press(rail.getByLabelText("Settings"));
         expect(mockPush).toHaveBeenCalledWith("/settings");
         expect(rail.getByLabelText("Brew history")).toBeTruthy();
+        // Once each: the tiles they replace are not over the list as well.
+        for (const label of ["Read a card", "Import a recipe", "Create a recipe"]) {
+            expect(screen.getAllByLabelText(label, {includeHiddenElements: true})).toHaveLength(1);
+            expect(rail.getByLabelText(label)).toBeTruthy();
+        }
         expect(screen.queryByTestId("home-header")).toBeNull();
     });
 

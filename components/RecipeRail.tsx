@@ -48,6 +48,6 @@ export default function RecipeRail({
         {key: "more", icon: "overflow", label: "More",
             accessibilityLabel: `More actions for ${name}`, onPress: onMore}
     ];
-    return <ActionRail testID="home-rail" {...rail} actions={actions}
+    return <ActionRail testID="home-rail" dense={rail.header !== undefined} {...rail} actions={actions}
                        accent={recipe === undefined ? palette.dim : resolveAccent(recipe)}/>;
 }
