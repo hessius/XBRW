@@ -48,7 +48,7 @@
     {
       "file": "history-folded--open-landscape.webp",
       "view": "history-folded",
-      "pose": "open-landscape"
+      "pose": "cover"
     },
     {
       "file": "record--open-landscape.webp",
@@ -88,6 +88,21 @@
     {
       "file": "compare--open-landscape.webp",
       "view": "compare",
+      "pose": "open-landscape"
+    },
+    {
+      "file": "settings--open-landscape.webp",
+      "view": "settings",
+      "pose": "open-landscape"
+    },
+    {
+      "file": "easy-mode--open-landscape.webp",
+      "view": "easy-mode",
+      "pose": "open-landscape"
+    },
+    {
+      "file": "machine--open-landscape.webp",
+      "view": "machine",
       "pose": "open-landscape"
     },
     {
@@ -156,6 +171,21 @@
       "pose": "cover"
     },
     {
+      "file": "settings--cover.webp",
+      "view": "settings",
+      "pose": "cover"
+    },
+    {
+      "file": "easy-mode--cover.webp",
+      "view": "easy-mode",
+      "pose": "cover"
+    },
+    {
+      "file": "machine--cover.webp",
+      "view": "machine",
+      "pose": "cover"
+    },
+    {
       "file": "home--open-portrait.webp",
       "view": "home",
       "pose": "open-portrait"
@@ -218,6 +248,21 @@
     {
       "file": "compare--open-portrait.webp",
       "view": "compare",
+      "pose": "open-portrait"
+    },
+    {
+      "file": "settings--open-portrait.webp",
+      "view": "settings",
+      "pose": "open-portrait"
+    },
+    {
+      "file": "easy-mode--open-portrait.webp",
+      "view": "easy-mode",
+      "pose": "open-portrait"
+    },
+    {
+      "file": "machine--open-portrait.webp",
+      "view": "machine",
       "pose": "open-portrait"
     },
     {
@@ -306,6 +351,21 @@
       "pose": "half"
     },
     {
+      "file": "settings--half.webp",
+      "view": "settings",
+      "pose": "half"
+    },
+    {
+      "file": "easy-mode--half.webp",
+      "view": "easy-mode",
+      "pose": "half"
+    },
+    {
+      "file": "machine--half.webp",
+      "view": "machine",
+      "pose": "half"
+    },
+    {
       "file": "home--open-landscape-flipped.webp",
       "view": "home",
       "pose": "open-landscape-flipped"
@@ -389,66 +449,6 @@
       "file": "compare--open-landscape-flipped.webp",
       "view": "compare",
       "pose": "open-landscape-flipped"
-    },
-    {
-      "file": "settings--cover.webp",
-      "view": "settings",
-      "pose": "cover"
-    },
-    {
-      "file": "easy-mode--cover.webp",
-      "view": "easy-mode",
-      "pose": "cover"
-    },
-    {
-      "file": "machine--cover.webp",
-      "view": "machine",
-      "pose": "cover"
-    },
-    {
-      "file": "settings--open-landscape.webp",
-      "view": "settings",
-      "pose": "open-landscape"
-    },
-    {
-      "file": "easy-mode--open-landscape.webp",
-      "view": "easy-mode",
-      "pose": "open-landscape"
-    },
-    {
-      "file": "machine--open-landscape.webp",
-      "view": "machine",
-      "pose": "open-landscape"
-    },
-    {
-      "file": "settings--open-portrait.webp",
-      "view": "settings",
-      "pose": "open-portrait"
-    },
-    {
-      "file": "easy-mode--open-portrait.webp",
-      "view": "easy-mode",
-      "pose": "open-portrait"
-    },
-    {
-      "file": "machine--open-portrait.webp",
-      "view": "machine",
-      "pose": "open-portrait"
-    },
-    {
-      "file": "settings--half.webp",
-      "view": "settings",
-      "pose": "half"
-    },
-    {
-      "file": "easy-mode--half.webp",
-      "view": "easy-mode",
-      "pose": "half"
-    },
-    {
-      "file": "machine--half.webp",
-      "view": "machine",
-      "pose": "half"
     },
     {
       "file": "settings--open-landscape-flipped.webp",
