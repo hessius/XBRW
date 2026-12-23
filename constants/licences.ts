@@ -559,6 +559,7 @@ export const LICENCES: readonly Licence[] = [
     {name: "expo-file-system", version: "57.0.7", licence: "MIT", copyright: "Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)", text: "mit-1673fc"},
     {name: "expo-font", version: "57.0.4", licence: "MIT", copyright: "Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)", text: "mit-1673fc"},
     {name: "expo-glass-effect", version: "57.0.4", licence: "MIT", copyright: "Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)", text: "mit-1673fc"},
+    {name: "expo-hinge", version: "58.0.2", licence: "MIT", copyright: "Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)", text: "mit-1673fc"},
     {name: "expo-json-utils", version: "57.0.2", licence: "MIT", copyright: "Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)", text: "mit-1673fc"},
     {name: "expo-keep-awake", version: "57.0.2", licence: "MIT", copyright: "Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)", text: "mit-1673fc"},
     {name: "expo-linking", version: "57.0.13", licence: "MIT", copyright: "Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)", text: "mit-1673fc"},
