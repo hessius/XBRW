@@ -36,7 +36,7 @@ export const VIEWS = [
         steps: [{starts: "Kenya Nyeri AA"}, {id: "action-tune"}]},
     {group: "Recipe editor", id: "editor", name: "Settings and stages", url: editor},
     {group: "Recipe editor", id: "editor-stage", name: "A stage opened", url: editor, poses: WIDE,
-        steps: [{starts: "Stage 3 of"}]},
+        steps: [{starts: "Stages, ", poses: ["half-portrait"]}, {starts: "Stage 3 of"}]},
     {group: "Recipe editor", id: "editor-tune", name: "Quick edit", url: editor, poses: WIDE,
         steps: [{id: "action-tune"}]},
     {group: "Recipe editor", id: "editor-about", name: "About", url: editor,
