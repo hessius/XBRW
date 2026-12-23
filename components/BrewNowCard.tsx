@@ -4,8 +4,8 @@ import {View} from "react-native";
 import {YStack} from "tamagui";
 
 import DotMatrixText from "@/components/DotMatrixText";
-import {glyphForPattern, type GlyphKind} from "@/components/PourGlyph";
-import {AGITATION_SENTENCE, LONGEST_NOW_SENTENCE, PATTERN_SENTENCE, PAUSED_NOTE}
+import {glyphForPattern} from "@/components/PourGlyph";
+import {AGITATION_SENTENCE, LONGEST_NOW_SENTENCE, PATTERN_SENTENCE, PATTERN_WORD, PAUSED_NOTE}
     from "@/constants/brewCopy";
 
 import {pauseSeconds} from "@/library/brew/brewShape";
@@ -35,18 +35,6 @@ type Props = {
      * as the pause lasted (#294).
      */
     paused?: boolean;
-};
-
-/**
- * The pattern word, upper case, for the heading.
- *
- * Total over `GlyphKind` for the same reason `PATTERN_SENTENCE` is.
- */
-const PATTERN_WORD: Record<GlyphKind, string> = {
-    centered:  "CENTRED",
-    circular:  "CIRCULAR",
-    spiral:    "SPIRAL",
-    agitation: "AGITATION"
 };
 
 /**

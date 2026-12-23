@@ -1,6 +1,6 @@
 import {useLocalSearchParams} from "expo-router";
 import router from "@/hooks/steadyRouter";
-import React, {useState} from "react";
+import React, {useEffect, useState} from "react";
 import {PixelRatio, ScrollView, useWindowDimensions} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {Text, XStack, YStack} from "tamagui";
@@ -29,6 +29,7 @@ import {beanNameFromRecipe} from "@/library/brew/handoff/beanName";
 import {sharedBrewDatabase, useBrewHistory, useBrewJudgement, type JudgementStore}
     from "@/hooks/useBrewHistory";
 import {useSetting} from "@/hooks/useSetting";
+import {useWideLayout} from "@/hooks/useWideLayout";
 import {bypassViewFromRecord} from "@/library/brew/bypassState";
 import {formatBrewDate, formatBrewTime} from "@/library/brew/brewFormat";
 import {brewFigures, brewFigureAdjustments, brewFigureDetails} from "@/library/brew/brewFigures";
@@ -158,10 +159,33 @@ function getSharedLookup(): RecipeLookup {
     return sharedLookup;
 }
 
+/**
+ * The record drawn inside the history screen rather than as a screen.
+ *
+ * It fills its parent either way, so that its sheets cover the whole screen,
+ * and only its content stands where `area` says.
+ */
+export type EmbeddedRecord = {
+    id: string;
+    /** Where the content goes, or null for the whole screen with a header. */
+    area: {top: number; left: number; width: number} | null;
+    /** Something of the parent's is over the screen. */
+    covered: boolean;
+    onBack: () => void;
+    /** One of the record's own sheets opened or closed. */
+    onCovered: (covered: boolean) => void;
+    /** A rating or a note was saved. */
+    onJudged: () => void;
+};
+
 type Props = {
     /** Injected by tests to avoid opening the real SQLite database. */
     recipeLookup?: RecipeLookup;
+    embedded?: EmbeddedRecord;
 };
+
+/** The summary's share of a record drawn in two columns. */
+const SUMMARY_SHARE = 0.55;
 
 /**
  * A single recorded brew, frozen.
@@ -172,11 +196,20 @@ type Props = {
  * own history. If the recipe has since been deleted the ladder is omitted with
  * a short note; figures and trace remain.
  */
-export default function BrewRecord({recipeLookup}: Props) {
+export default function BrewRecord({recipeLookup, embedded}: Props) {
     const {palette} = useAppearance();
-    const {id, latest} = useLocalSearchParams<{id?: string; latest?: string}>();
-    const {width} = useWindowDimensions();
+    const {id: routeId, latest} = useLocalSearchParams<{id?: string; latest?: string}>();
+    const id = embedded?.id ?? routeId;
+    const {width: windowWidth} = useWindowDimensions();
     const insets = useSafeAreaInsets();
+    // The trace and the ladder beside the verdict and the actions, wherever
+    // there is room, so a record looks the same opened from anywhere.
+    const {wide, insets: sides} = useWideLayout();
+    const area = embedded?.area ?? null;
+    const contentWidth = area?.width ?? windowWidth - sides.left - sides.right;
+    const width = wide === null ? contentWidth : Math.round(contentWidth * SUMMARY_SHARE);
+    const asideWidth = wide === null ? contentWidth : contentWidth - width;
+    const goBack = embedded?.onBack ?? (() => router.back());
 
     const {open, brews} = useBrewHistory();
 
@@ -231,8 +264,10 @@ export default function BrewRecord({recipeLookup}: Props) {
     // row. Optional writes for the same reason the brew screen has them: an
     // injected store need not grow a judgement fake to draw a trace.
     const judgementStore: JudgementStore = {
-        judge: (id, verdict) =>
-            (sharedBrewDatabase() as Partial<JudgementStore>).judge?.(id, verdict)
+        judge: (id, verdict) => {
+            (sharedBrewDatabase() as Partial<JudgementStore>).judge?.(id, verdict);
+            embedded?.onJudged();
+        }
     };
     const judgement = useBrewJudgement(
         () => opened?.record.id ?? null,
@@ -244,6 +279,17 @@ export default function BrewRecord({recipeLookup}: Props) {
     );
     const handoff = useBrewRecordHandoff(opened, recipe, judgement);
 
+    const screenCovered = handoff.namingBean || handoff.ratingBeforeSend || pickingComparison
+        || ratingNoteOpen || storyOpen;
+    const contentHidden = screenCovered || (embedded?.covered ?? false);
+    const onCovered = embedded?.onCovered;
+    useEffect(() => {
+        onCovered?.(screenCovered);
+        return () => onCovered?.(false);
+        // The parent's setter, whose identity says nothing.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [screenCovered]);
+
     // No "All brews" control. The list is the only way in here, so it sat
     // beside a back chevron that already went to exactly the same screen,
     // two affordances for one destination, one of them pushing a *second*
@@ -252,7 +298,7 @@ export default function BrewRecord({recipeLookup}: Props) {
     if (opened === null) {
         return (
             <YStack flex={1} backgroundColor={palette.base}>
-                <ScreenHeader title="Brew" onBack={() => router.back()}/>
+                <ScreenHeader title="Brew" onBack={goBack}/>
                 <YStack flex={1} padding="$4"
                     alignItems="center" justifyContent="center" gap="$2">
                 <DotMatrixText fontSize={14} weight="bold" letterSpacing={1.6}
@@ -354,9 +400,6 @@ export default function BrewRecord({recipeLookup}: Props) {
         setComparisonCandidates([]);
     }
 
-    const screenCovered = handoff.namingBean || handoff.ratingBeforeSend || pickingComparison
-        || ratingNoteOpen || storyOpen;
-
     // The one description of this brew, given to both drawings of it. The
     // record screen adds its width, its measured height and its taps; the
     // story card adds its own width and nothing else. Neither works the
@@ -452,7 +495,7 @@ export default function BrewRecord({recipeLookup}: Props) {
     const storyHasDetails = hasStoryDetails && storyContentRequested("details");
     const storyHasRateChart = hasStoryRateChart && storyContentRequested("flow");
     const storyRecipeInputs = storyContentRequested("recipe") ? summary.recipeInputs : undefined;
-    const actionFullWidth = Math.max(0, width - SCREEN_PADDING * 2);
+    const actionFullWidth = Math.max(0, asideWidth - SCREEN_PADDING * 2);
     const actionHalfWidth = Math.max(0, (actionFullWidth - RECORD_ACTION_GAP) / 2);
     // COMPARE and the Beanconqueror handoff each keep a full width row, then
     // the two short output actions pair. Doto Bold at 11 pt and the bounded
@@ -496,25 +539,31 @@ export default function BrewRecord({recipeLookup}: Props) {
     ];
 
     return (
-        <YStack flex={1} backgroundColor={palette.base}>
+        <YStack flex={1} pointerEvents="box-none"
+                backgroundColor={area === null ? palette.base : palette.none}>
             {/* Hidden from a screen reader while the bean sheet is up. A
                 Tamagui sheet renders as a sibling on Android and isolates
                 nothing on its own, so the screen underneath stays reachable
                 unless it is hidden from here. The sheet sits outside this
                 subtree so it never hides itself. */}
             <YStack {...STABLE_HOST} flex={1} gap="$2" testID="brew-record-content"
-                    accessibilityElementsHidden={screenCovered}
-                    importantForAccessibility={screenCovered ? "no-hide-descendants" : "auto"}>
+                    marginTop={area?.top ?? 0}
+                    marginLeft={area?.left ?? sides.left}
+                    marginRight={area === null
+                        ? sides.right : windowWidth - area.left - area.width}
+                    accessibilityElementsHidden={contentHidden}
+                    importantForAccessibility={contentHidden
+                        ? "no-hide-descendants" : "auto"}>
             {/* Titled "Brew", not with the recipe's name: `BrewSummary` draws
                 that name immediately below, and it has to, because the capture
                 needs it. A header repeating it would say the same word twice in
                 two fonts. The date says the thing the name cannot: which brew
                 of that recipe this is. */}
-            <ScreenHeader
+            {area === null && <ScreenHeader
                 title="Brew"
                 meta={`${formatBrewDate(record.startedAt)} · ${formatBrewTime(record.startedAt)}`}
-                onBack={() => router.back()}
-            />
+                onBack={goBack}
+            />}
             <HistoricalColourNotice accent={record.accent}/>
             {/* BrewSummary owns its own background and padding because the
                 story card still captures the same subtree at a different
@@ -539,6 +588,10 @@ export default function BrewRecord({recipeLookup}: Props) {
                         // bar, which hid the end of the record. The mini bar
                         // that clears it elsewhere is silent on this route.
                         contentContainerStyle={{paddingBottom: 24 + insets.bottom, gap: 8}}>
+            {/* Two columns or two halves of one. The same nodes either way, so a
+                note being written survives the phone being folded. */}
+            <YStack flexDirection={wide === null ? "column" : "row"} gap={wide === null ? 8 : 0}>
+            <YStack gap={8} width={width}>
             {watched ? (
                 <BrewSummary
                     {...summary}
@@ -562,6 +615,10 @@ export default function BrewRecord({recipeLookup}: Props) {
                 </YStack>
             )}
 
+            </YStack>
+
+            <YStack gap={8} width={asideWidth}
+                    paddingTop={wide === null ? 0 : SCREEN_PADDING}>
             {watched && pauseReasons !== undefined && (
                 // Outside the summary, and so outside the story card's height
                 // budget. It survives a swept stream because it is metadata.
@@ -626,6 +683,8 @@ export default function BrewRecord({recipeLookup}: Props) {
                     </YStack>
                 </YStack>
             )}
+            </YStack>
+            </YStack>
             </ScrollView>
             </YStack>
 

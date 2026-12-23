@@ -10,6 +10,7 @@ import type {LibraryQuery} from "@/library/libraryQuery";
 import type {SettingsStorage} from "@/library/Settings";
 import {Settings} from "@/library/Settings";
 import {renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
+import {FOLDED, fold, restoreWindow, setWindow, UNFOLDED} from "@/test-utils/foldable";
 
 const mockPush = jest.fn();
 
@@ -383,5 +384,49 @@ describe("HomeScreen bean filters: the vocabulary follows the user", () => {
 
         await waitFor(() =>
             expect(mockVocabularyRead.mock.calls.length).toBeGreaterThan(1));
+    });
+});
+
+describe("the library on an unfolded phone", () => {
+    const names = ["Guji Washed", "Nyeri Natural"];
+    let recipes: Recipe[];
+    beforeEach(() => {
+        mockPush.mockClear();
+        mockShareIntentState = {
+            hasShareIntent: false, shareIntent: {}, resetShareIntent: jest.fn()
+        };
+        setWindow(UNFOLDED);
+        recipes = names.map(named);
+        recipes.forEach((recipe, i) => { recipe.uuid = `recipe-${i}`; });
+    });
+    afterEach(restoreWindow);
+    const open = () => renderWithProviders(
+        <HomeScreen db={store(recipes) as never} settings={new Settings(memoryStorage())}/>);
+
+    it("shows a tapped recipe beside the list instead of opening it", async () => {
+        await open();
+        expect(screen.getByTestId("overview-name")).toHaveTextContent(names[0]);
+        await fireEvent.press(screen.getByLabelText(new RegExp(`^${names[1]},`)));
+        expect(screen.getByTestId("overview-name")).toHaveTextContent(names[1]);
+        expect(mockPush).not.toHaveBeenCalled();
+        await fireEvent.press(screen.getByTestId("action-edit"));
+        expect(mockPush).toHaveBeenCalledTimes(1);
+    });
+
+    it("has no BREW without a machine", async () => {
+        await open();
+        expect(screen.queryByTestId("action-brew")).toBeNull();
+        expect(screen.getByTestId("action-history")).toBeTruthy();
+    });
+
+    it("remembers the recipe through a fold, and draws the plain list folded", async () => {
+        await open();
+        await fireEvent.press(screen.getByLabelText(new RegExp(`^${names[1]},`)));
+        await fold(FOLDED);
+        expect(screen.queryByTestId("home-overview")).toBeNull();
+        expect(screen.queryByTestId("home-rail")).toBeNull();
+        await fold(UNFOLDED);
+        expect(screen.getByTestId("overview-name")).toHaveTextContent(names[1]);
+        expect(mockPush).not.toHaveBeenCalled();
     });
 });

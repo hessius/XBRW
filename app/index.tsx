@@ -33,6 +33,8 @@ import MachinePickerSheet from "@/components/MachinePickerSheet";
 import NewRecipeSheet from "@/components/NewRecipeSheet";
 import NfcOverlay from "@/components/NfcOverlay";
 import QuickEditPanel from "@/components/QuickEditPanel";
+import RecipeOverview from "@/components/RecipeOverview";
+import RecipeRail from "@/components/RecipeRail";
 import SortSheet from "@/components/SortSheet";
 import SwipeableRecipeRow from "@/components/SwipeableRecipeRow";
 import XbrwSheet from "@/components/XbrwSheet";
@@ -56,6 +58,7 @@ import {useRoasterOffer} from "@/hooks/useRoasterOffer";
 import {useRecipeLibrary, type RecipeStore, type ShelfWriteOutcome}
     from "@/hooks/useRecipeLibrary";
 import {useSetting} from "@/hooks/useSetting";
+import {useWideLayout} from "@/hooks/useWideLayout";
 import {useDrawerHint} from "@/hooks/useDrawerHint";
 import {forgetLastMove, useSteadyRouter} from "@/hooks/steadyRouter";
 import {SHARE_FAILURE_MESSAGE, useShareRecipe} from "@/hooks/useShareRecipe";
@@ -110,6 +113,7 @@ import {asTemperatureUnit, type TemperatureUnit} from "@/library/units";
 import {tagKey} from "@/library/tagKey";
 import {shareBlockReason} from "@/library/shareLink";
 import {type Settings} from "@/library/Settings";
+import {homePanes, RAIL_WIDTH} from "@/library/wideLayout";
 import {UNCLIPPED_LIST} from "@/constants/lists";
 import {STABLE_HOST} from "@/constants/views";
 
@@ -475,6 +479,10 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
             });
         }
     }), [machine]);
+
+    const {wide, insets: sideInsets} = useWideLayout();
+    // Kept while the phone is folded, so unfolding returns to the same recipe.
+    const [selectedUuid, setSelectedUuid] = useState<string | null>(null);
 
     const [editing, setEditing] = useState(false);
     const [scanning, setScanning] = useState(false);
@@ -1390,6 +1398,27 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         router.push(`/brewHistory?recipeUuid=${recipe.uuid}`);
     }
 
+    // The recipe beside the library, on a screen wide enough to show both. The
+    // one last tapped, or the first in the list before anything has been. It is
+    // looked up by id on every render, so an edit or a star shows at once and a
+    // deleted recipe gives way to the next, and it is kept when a search or a
+    // filter hides its row: narrowing the list is not choosing another recipe.
+    //
+    // Not while picking a shelf's members, where a tap ticks a row, and not in
+    // an empty library, which has nothing to show beside itself.
+    const panes = wide !== null && !picker.active && !wholeLibraryEmpty
+        ? homePanes(wide) : null;
+    const overview = panes === null ? undefined
+        : library.recipes.find((recipe) => recipe.uuid === selectedUuid)
+            ?? library.allRecipes().find((recipe) => recipe.uuid === selectedUuid)
+            ?? library.recipes[0] ?? library.allRecipes()[0];
+
+    /** A tap on a recipe: show it alongside, or open it where there is no alongside. */
+    function chooseRecipe(recipe: Recipe): void {
+        if (panes === null) openRecipe(recipe);
+        else setSelectedUuid(recipe.uuid);
+    }
+
     // Every act the shelf room can perform on one of its recipes, built once here
     // and handed to the room per tile. It is the same set the swipe tray offers a
     // list row -- brew (only with a machine, the tray's own rule), share, write,
@@ -1397,7 +1426,8 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     // editor, a long press opens the shared actions sheet. Sharing one builder
     // keeps a tile and a row from drifting about what a recipe can do.
     const roomActionsFor = (recipe: Recipe): RoomRecipeActions => ({
-        onOpen:            () => openRecipe(recipe),
+        onOpen:            () => chooseRecipe(recipe),
+        selected:          panes === null ? undefined : recipe.uuid === overview?.uuid,
         onLongPress:       () => setOverflowRecipe(recipe),
         onBrew:            remembered !== "" ? () => openBrew(recipe) : undefined,
         onShare:           () => shareFromHome(recipe),
@@ -1432,7 +1462,14 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                 — the Android half of what `accessibilityViewIsModal` does on
                 iOS. The sheets are rendered outside this guarded subtree, so
                 they never hide themselves. */}
+            {/* On a wide screen the padding is the room the overview and the
+                rail stand in. They are siblings laid over it rather than the
+                other half of a row, so unfolding changes numbers and never
+                remounts the library, its search or its scroll position. */}
             <YStack {...STABLE_HOST} testID="home-content" flex={1} backgroundColor={palette.base}
+                    paddingLeft={sideInsets.left}
+                    paddingRight={sideInsets.right
+                        + (panes === null ? 0 : panes.detail + RAIL_WIDTH)}
                     accessibilityElementsHidden={screenCovered}
                     importantForAccessibility={screenCovered ? "no-hide-descendants" : "auto"}>
                 {picker.active ? (
@@ -1755,7 +1792,9 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                                 onQuickEdit={() => openQuickEdit(item.recipe)}
                                 onShare={() => shareFromHome(item.recipe)}
                                 onWrite={() => writeCard(item.recipe)}
-                                onPress={() => openRecipe(item.recipe)}
+                                onPress={() => chooseRecipe(item.recipe)}
+                                selected={panes === null
+                                    ? undefined : item.recipe.uuid === overview?.uuid}
                                 // The row's second door onto the actions sheet:
                                 // the same long press a shelf-room tile carries,
                                 // so both idioms open the one sheet rather than
@@ -1779,6 +1818,32 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                         )}/>
                 )}
             </YStack>
+
+            {panes !== null && overview !== undefined && (
+                <>
+                    <YStack {...STABLE_HOST} testID="home-overview" position="absolute"
+                            top={0} bottom={0} right={sideInsets.right + RAIL_WIDTH}
+                            width={panes.detail} backgroundColor={palette.base}
+                            borderLeftWidth={1} borderLeftColor={palette.line}
+                            accessibilityElementsHidden={screenCovered}
+                            importantForAccessibility={screenCovered
+                                ? "no-hide-descendants" : "auto"}>
+                        <RecipeOverview key={overview.uuid} recipe={overview}
+                                        evidence={library.evidence[overview.uuid]}
+                                        dottedProfile={dottedProfile}
+                                        onToggleFavourite={() => library.toggleFavourite(overview)}/>
+                    </YStack>
+                    <RecipeRail recipe={overview} insetRight={sideInsets.right}
+                                covered={screenCovered}
+                                onBrew={remembered !== "" ? () => openBrew(overview) : undefined}
+                                onTune={() => openQuickEdit(overview)}
+                                onEdit={() => openRecipe(overview)}
+                                onWrite={canWriteToCard(overview)
+                                    ? () => void writeCard(overview) : undefined}
+                                onHistory={() => openHistory(overview)}
+                                onMore={() => setOverflowRecipe(overview)}/>
+                </>
+            )}
 
             {/* Hidden while a sheet covers the screen. `screenCovered` guards the
                 main stack, which ends above this, so without this the bar stayed

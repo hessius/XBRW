@@ -1,14 +1,16 @@
 // app/__tests__/brewHistory.test.tsx
 import React from "react";
-import {fireEvent, screen, waitFor} from "@testing-library/react-native";
+import {fireEvent, screen, waitFor, within} from "@testing-library/react-native";
 
 import BrewHistory from "@/app/brewHistory";
 import {renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
+import {FOLDED, fold, restoreWindow, setWindow, UNFOLDED} from "@/test-utils/foldable";
 import type {StoredBrew} from "@/library/BrewDatabase";
 import {sharedSettings} from "@/hooks/useSetting";
 
 const mockPush = jest.fn();
 const mockSetOptions = jest.fn();
+const mockJudge = jest.fn();
 let mockFilter: string | undefined = undefined;
 let mockBrews: StoredBrew[] = [];
 let mockRefresh: jest.Mock = jest.fn();
@@ -37,11 +39,16 @@ jest.mock("@/hooks/useBrewHistory", () => ({
     useBrewHistory: () => ({
         brews: mockBrews,
         remove: (...args: unknown[]) => mockRemove(...args),
-        open: jest.fn(),
+        open: (id: string) => {
+            const record = mockBrews.find((brew) => brew.id === id);
+            return record === undefined ? null : {record, samples: []};
+        },
         refresh: (...args: unknown[]) => mockRefresh(...args)
     }),
-    sharedBrewDatabase: () => ({})
+    useBrewJudgement: jest.requireActual("@/hooks/useBrewHistory").useBrewJudgement,
+    sharedBrewDatabase: () => ({judge: (...args: unknown[]) => mockJudge(...args)})
 }));
+jest.mock("@/library/RecipeDatabase", () => jest.fn(() => ({getRecipe: () => null})));
 
 // react-native-gesture-handler's Swipeable is a native-touch-heavy component.
 // Under Jest, swipe gestures cannot be fired, so the delete tile is exposed
@@ -307,5 +314,79 @@ describe("brew history", () => {
         await fireEvent.press(screen.getByLabelText("Keep this brew"));
 
         expect(mockRemove).not.toHaveBeenCalled();
+    });
+});
+
+describe("brew history on an unfolded phone", () => {
+    beforeEach(() => {
+        setWindow(UNFOLDED);
+        sharedSettings().set("brewHistorySort", "date");
+        sharedSettings().set("brewHistorySortDirection", "desc");
+        mockFilter = undefined;
+        mockBrews = makeBrews();
+        mockPush.mockReset();
+        mockRefresh = jest.fn();
+        mockJudge.mockReset();
+    });
+    afterEach(restoreWindow);
+
+    async function open() {
+        await renderWithProviders(<BrewHistory/>);
+        await fireEvent(screen.getByTestId("brew-history-table"), "layout",
+            {nativeEvent: {layout: {x: 0, y: 140, width: 951, height: 200}}});
+    }
+    const record = () => within(screen.getByTestId("brew-history-record"));
+
+    it("shows a table with the newest brew's record under it", async () => {
+        await open();
+        expect(screen.getAllByTestId("brew-table-row")).toHaveLength(2);
+        expect(record().getAllByText("Ethiopia Guji").length).toBeGreaterThan(0);
+    });
+
+    it("says unrated and no trace, and gives no nought for a missing dose", async () => {
+        await open();
+        const row = screen.getAllByTestId("brew-table-row")[1];
+        expect(within(row).getByText("UNRATED")).toBeTruthy();
+        expect(within(row).getByText("NO TRACE KEPT")).toBeTruthy();
+        expect(within(row).queryByText("0 G")).toBeNull();
+        expect(row.props.accessibilityLabel).toContain("no trace kept");
+    });
+
+    it("changes the record without leaving the table", async () => {
+        await open();
+        await fireEvent.press(screen.getAllByTestId("brew-table-row")[1]);
+        expect(mockPush).not.toHaveBeenCalled();
+        expect(record().getAllByText("Kenya Nyeri").length).toBeGreaterThan(0);
+    });
+
+    it("keeps the chosen record open when folded, and Back returns to the list", async () => {
+        await open();
+        await fireEvent.press(screen.getAllByTestId("brew-table-row")[1]);
+        const note = record().getByTestId("judgement-note");
+        await fold(FOLDED);
+        // The same field, so a note half written is still there.
+        expect(record().getByTestId("judgement-note")).toBe(note);
+        await fireEvent.press(record().getByLabelText("Back"));
+        expect(screen.queryByTestId("brew-history-record")).toBeNull();
+    });
+
+    it("shows only the list when folded with nothing chosen", async () => {
+        await open();
+        await fold(FOLDED);
+        expect(screen.queryByTestId("brew-history-record")).toBeNull();
+    });
+
+    it("saves a rating to the brew shown and reads the table again", async () => {
+        await open();
+        mockRefresh.mockClear();
+        await fireEvent.press(record().getByLabelText("Rate 4 stars"));
+        expect(mockJudge).toHaveBeenCalledWith("a", {rating: 4});
+        expect(mockRefresh).toHaveBeenCalled();
+    });
+
+    it("puts the record away while brews are being selected", async () => {
+        await open();
+        await fireEvent.press(screen.getByLabelText("Edit brews"));
+        expect(screen.queryByTestId("brew-history-record")).toBeNull();
     });
 });

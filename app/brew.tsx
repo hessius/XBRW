@@ -13,7 +13,7 @@ import BrewFigures from "@/components/BrewFigures";
 import BrewJudgement from "@/components/BrewJudgement";
 import BrewNowCard from "@/components/BrewNowCard";
 import BrewRecipeContext from "@/components/BrewRecipeContext";
-import BrewStageLadder from "@/components/BrewStageLadder";
+import BrewStageLadder, {RUNG_DETAIL_TEXT} from "@/components/BrewStageLadder";
 import TeaStageLadder from "@/components/TeaStageLadder";
 import TeaStageDetail from "@/components/TeaStageDetail";
 import BrewSummary from "@/components/BrewSummary";
@@ -47,7 +47,7 @@ import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {resolveAccent} from "@/library/accent";
 import {overflowFor} from "@/library/brew/overflowConfig";
 import type {OverflowSnapshot} from "@/library/brew/OverflowController";
-import {allocateBands} from "@/library/brew/bands";
+import {allocateBands, summaryBands, TRACE_FLOOR} from "@/library/brew/bands";
 import {STAGE_RUNG_TEXT} from "@/library/brew/stageLadderGeometry";
 import {dotoRowHeight} from "@/library/dotoMetrics";
 import {finalOutcome} from "@/library/brew/BrewRecord";
@@ -77,8 +77,12 @@ import {
 import Recipe from "@/library/Recipe";
 import RecipeDatabase from "@/library/RecipeDatabase";
 import {SCREEN_PADDING} from "@/constants/layout";
+import {useWideLayout} from "@/hooks/useWideLayout";
+import {ladderPane, type Box} from "@/library/wideLayout";
 import {STABLE_HOST} from "@/constants/views";
 
+/** The widest a finished brew is drawn: past this its trace is only stretched. */
+const DONE_MAX_WIDTH = 640;
 const WORKING = new Set(["idle", "waking", "sending"]);
 export const BREW_BAND_GAP = 13;
 /** Half a minute of rate in two dozen buckets. See FlowSparkline. */
@@ -243,8 +247,12 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     // made would make it again: `start` replaces a finished run, and this
     // screen would hand it a freshly deserialised recipe on every mount.
     const viewing = view === "1";
-    const {width, height: windowHeight} = useWindowDimensions();
+    const {width: windowWidth, height: windowHeight} = useWindowDimensions();
     const insets = useSafeAreaInsets();
+    // What this screen really has. iOS can put it up as a sheet narrower than
+    // the window, so the window is only the guess until it has been laid out.
+    const [box, setBox] = useState<Box | null>(null);
+    const {wide, insets: sides} = useWideLayout(box ?? undefined);
 
     // A local recipe from the route params. Used for the first render (before
     // RunOwner in the provider has its first tick) and for `total` below.
@@ -327,11 +335,28 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
 
     const [flexHeight, setFlexHeight] = useState(0);
     const usableBandHeight = Math.max(0, flexHeight - BREW_BAND_GAP);
-    const bands = allocateBands(
-        usableBandHeight,
-        recipe.pours.length + (run?.bypass === undefined ? 0 : 1),
-        dotoRowHeight(STAGE_RUNG_TEXT, PixelRatio.getFontScale())
-    );
+    const rungs = recipe.pours.length + (run?.bypass === undefined ? 0 : 1);
+    // On a wide screen the ladder has a column of its own, the actions stand
+    // under it and the trace has the rest. Not for a finished brew, whose
+    // summary is one picture.
+    const [ladderHeight, setLadderHeight] = useState(0);
+    const [actionsHeight, setActionsHeight] = useState(0);
+    const boxWidth = (box?.width ?? windowWidth) - sides.left - sides.right;
+    const ladderWidth = wide === null || phase.name === "done" ? null : ladderPane(wide);
+    const contentWidth = (ladderWidth === null
+        ? Math.min(boxWidth, wide === null ? boxWidth : DONE_MAX_WIDTH)
+        : boxWidth - ladderWidth - SCREEN_PADDING) - SCREEN_PADDING * 2;
+    /** What the finished brew leaves either side of itself on a wide screen. */
+    const margin = ladderWidth === null ? (boxWidth - contentWidth) / 2 : SCREEN_PADDING;
+    const fontScale = PixelRatio.getFontScale();
+    const bands = ladderWidth === null
+        ? allocateBands(usableBandHeight, rungs, dotoRowHeight(STAGE_RUNG_TEXT, fontScale))
+        : {
+            traceHeight: Math.max(TRACE_FLOOR, flexHeight),
+            ...summaryBands(
+                ladderHeight - rungs * dotoRowHeight(RUNG_DETAIL_TEXT, fontScale), rungs),
+            scrolls: false
+        };
     const overflowMaxHeight = Math.max(72, Math.round(windowHeight * 0.2));
     const [doneHeight, setDoneHeight] = useState(0);
     const doneFade = useScrollFade();
@@ -545,6 +570,45 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     const manualPause = phase.name === "paused" && !overflowPause;
     const cardSpeaks = manualPause || (livePour !== undefined && !headline);
 
+    const bottomPadding = SCREEN_PADDING + insets.bottom;
+    const fillsWindow = Platform.OS === "android"
+        || (box === null ? wide !== null : box.height >= windowHeight - 1);
+    const topPadding = SCREEN_PADDING + (fillsWindow ? insets.top : 0);
+
+    // Under the trace, or beside it.
+    const ladder = (
+        <>
+            {teaStages === undefined ? (
+            <BrewStageLadder
+                pours={recipe.pours}
+                accent={accent}
+                activeIndex={activeIndex}
+                barHeight={bands.barHeight}
+                rungGap={bands.rungGap}
+                scrolls={bands.scrolls}
+                fill={true}
+                detailed={ladderWidth !== null}
+                stageWater={stageWater}
+                stalls={stalls}
+                pauseElapsed={pauseElapsed}
+                bypass={bypass}
+                pauseKind={phase.name === "paused" ? phase.pauseKind ?? "manual" : undefined}
+            />
+            ) : (
+                <TeaStageLadder stages={teaStages} accent={accent}
+                                selectedIndex={selectedTeaStage}
+                                onSelectStage={(index) => setSelectedTeaStage(
+                                    (was) => was === index ? null : index
+                                )}
+                                scrolls={bands.scrolls}/>
+            )}
+            {selectedTeaStage !== null && teaStages?.[selectedTeaStage] !== undefined && (
+                <TeaStageDetail stage={teaStages[selectedTeaStage]} accent={accent}
+                                 onClose={() => setSelectedTeaStage(null)}/>
+            )}
+        </>
+    );
+
     return (
         // The finished brew puts a text field at the bottom of a modal, below a
         // scroller that has taken all the height there is -- so on iOS the
@@ -580,10 +644,18 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
             reason: the modal is a full-screen page there, and the recipe title
             and the close chevron were drawn over the clock. On iOS the modal
             is a sheet that starts below the status bar, and the inset the
-            root provider reports would open a gap above the title. */}
+            root provider reports would open a gap above the title. Opened on
+            a wide screen it is a full page there too, and takes the inset. */}
         <YStack {...STABLE_HOST} testID="brew-screen" flex={1} backgroundColor={palette.base}
-                padding="$4" paddingBottom={SCREEN_PADDING + insets.bottom}
-                paddingTop={SCREEN_PADDING + (Platform.OS === "android" ? insets.top : 0)}
+                onLayout={(event) => {
+                    const {width, height} = event.nativeEvent.layout;
+                    setBox((was) => was?.width === width && was.height === height
+                        ? was : {width, height});
+                }}
+                paddingLeft={sides.left + margin}
+                paddingRight={sides.right + margin
+                    + (ladderWidth === null ? 0 : ladderWidth + SCREEN_PADDING)}
+                paddingBottom={bottomPadding} paddingTop={topPadding}
                 gap="$3"
                 accessibilityElementsHidden={namingBean || ratingNoteOpen}
                 importantForAccessibility={namingBean || ratingNoteOpen
@@ -665,7 +737,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                         // edge. The export is unaffected because ViewShot
                         // takes the capture's width from its parent, and this
                         // prop only sizes the trace inside it.
-                        width={width - SCREEN_PADDING * 2}
+                        width={contentWidth}
                         plannedSeconds={plannedSecs}
                         water={brewWater}
                         cup={last?.cup ?? 0}
@@ -703,7 +775,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                 <>
                     <YStack flex={1} gap={0}>
                     <BrewRecipeContext inputs={recipeInputs}
-                                       contentWidth={width - SCREEN_PADDING * 2}/>
+                                       contentWidth={contentWidth}/>
                     <YStack testID="brew-band-region" flex={1} gap={BREW_BAND_GAP}
                             onLayout={(e) => setFlexHeight(e.nativeEvent.layout.height)}>
                         <BrewTrace
@@ -711,7 +783,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                             pours={recipe.pours}
                             samples={samples}
                             accent={accent}
-                            width={width - SCREEN_PADDING * 2}
+                            width={contentWidth}
                             height={bands.traceHeight}
                             plannedSeconds={plannedSecs}
                             holding={holding}
@@ -723,35 +795,21 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                             pauseIntervals={run?.pauseIntervals}
                         />
 
-                        {teaStages === undefined ? (
-                        <BrewStageLadder
-                            pours={recipe.pours}
-                            accent={accent}
-                            activeIndex={activeIndex}
-                            barHeight={bands.barHeight}
-                            rungGap={bands.rungGap}
-                            scrolls={bands.scrolls}
-                            fill={true}
-                            stageWater={stageWater}
-                            stalls={stalls}
-                            pauseElapsed={pauseElapsed}
-                            bypass={bypass}
-                            pauseKind={phase.name === "paused" ? phase.pauseKind ?? "manual" : undefined}
-                        />
-                        ) : (
-                            <TeaStageLadder stages={teaStages} accent={accent}
-                                            selectedIndex={selectedTeaStage}
-                                            onSelectStage={(index) => setSelectedTeaStage(
-                                                (was) => was === index ? null : index
-                                            )}
-                                            scrolls={bands.scrolls}/>
-                        )}
-                        {selectedTeaStage !== null && teaStages?.[selectedTeaStage] !== undefined && (
-                            <TeaStageDetail stage={teaStages[selectedTeaStage]} accent={accent}
-                                             onClose={() => setSelectedTeaStage(null)}/>
-                        )}
+                        {ladderWidth === null && ladder}
                     </YStack>
                     </YStack>
+
+                    {ladderWidth !== null && (
+                        <YStack testID="brew-ladder-pane" position="absolute" width={ladderWidth}
+                                top={topPadding} right={sides.right + SCREEN_PADDING}
+                                bottom={bottomPadding + (steady
+                                    ? actionsHeight + SCREEN_PADDING : 0)}
+                                gap={BREW_BAND_GAP}
+                                onLayout={(event) =>
+                                    setLadderHeight(event.nativeEvent.layout.height)}>
+                            {ladder}
+                        </YStack>
+                    )}
 
                     <BrewFigures
                         beverageKind={beverageKind}
@@ -769,7 +827,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                             ? {}
                             : {drawdown: liveDrawdownFigure.drawdown})}
                         {...(liveDelay === null ? {} : {delay: liveDelay})}
-                        contentWidth={width - SCREEN_PADDING * 2}
+                        contentWidth={contentWidth}
                     />
 
                     {/* One place for what is happening now, the same height
@@ -853,7 +911,13 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
             {/* One row in every phase, so PAUSE arriving at the first grind
                 does not take a second row from the ladder. */}
             {steady ? (
-                <XStack testID="brew-actions" gap="$3">
+                <XStack testID="brew-actions" gap="$3"
+                        onLayout={(event) => setActionsHeight(event.nativeEvent.layout.height)}
+                        {...(ladderWidth === null ? {} : {
+                            position: "absolute" as const,
+                            right: sides.right + SCREEN_PADDING, bottom: bottomPadding,
+                            width: ladderWidth
+                        })}>
                     {phase.name === "readyToStart" && (
                         // The frame this sends is the one that sets a burr
                         // spinning, so it is a press of its own rather than

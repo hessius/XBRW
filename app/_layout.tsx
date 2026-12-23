@@ -21,6 +21,7 @@ import {useRoasterForegroundSync} from '@/hooks/useRoasterForegroundSync';
 import {AppearanceProvider, useAppearance} from '@/hooks/useAppearance';
 import {useNativeAppearance} from '@/hooks/useNativeAppearance';
 import {notify} from '@/components/XbrwToast';
+import {brewPresentation} from '@/library/brewPresentation';
 
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
@@ -188,11 +189,11 @@ function AppFrame() {
                                 default native bar with a
                                 `< index` back title. */}
                             <Stack.Screen name="brew"
-                                          options={{
+                                          options={({route}) => ({
                                               headerShown: false,
-                                              presentation: "modal",
+                                              presentation: brewPresentation(route.key),
                                               animation: "slide_from_bottom"
-                                          }}/>
+                                          })}/>
                         </Stack>
                         {/* Beside the navigator, not inside a
                             screen: a brew you walked away from

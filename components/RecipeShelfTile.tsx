@@ -6,6 +6,7 @@ import DotIcon from "@/components/DotIcon";
 import DotMatrixText from "@/components/DotMatrixText";
 import PourProfile, {PROFILE_BLEED} from "@/components/PourProfile";
 import RecipePhoto from "@/components/RecipePhoto";
+import SelectionRing from "@/components/SelectionRing";
 import {metadataPhotoFits, TILE_PHOTO_SIZE, PHOTO_GAP} from "@/library/recipePictureLayout";
 import {TILE_HEIGHT} from "@/components/ShelfTile";
 import Recipe from "@/library/Recipe";
@@ -192,6 +193,8 @@ type Props = {
     editing?: boolean;
     slotMarker?: SlotMarkerValue;
     onEasyMode?: () => void;
+    /** Whether this recipe is the one shown beside the room. Absent where nothing is. */
+    selected?: boolean;
 };
 
 /**
@@ -218,7 +221,7 @@ type Props = {
 export default function RecipeShelfTile({
     recipe, onPress, onLongPress, showCoffeeMarker = true, dottedProfile = false,
     evidence, bagBadge, onBrew, onShare, onWrite, onDuplicate, onDelete, onToggleFavourite,
-    onHistory, editing = false, slotMarker, onEasyMode, showPicture = false
+    onHistory, editing = false, slotMarker, onEasyMode, selected, showPicture = false
 }: Props) {
     const colour = useAppearance().recipe(resolveAccent(recipe));
     const {fill: accent, onAccent} = colour;
@@ -301,7 +304,10 @@ export default function RecipeShelfTile({
             accessible
             accessibilityRole="button"
             accessibilityLabel={summary}
-            accessibilityHint="Opens this recipe. Long press for its actions."
+            accessibilityState={selected === undefined ? undefined : {selected}}
+            accessibilityHint={selected === undefined
+                ? "Opens this recipe. Long press for its actions."
+                : "Shows this recipe beside the library. Long press for its actions."}
             accessibilityActions={actions}
             onPress={onPress}
             onLongPress={onLongPress}
@@ -389,6 +395,7 @@ export default function RecipeShelfTile({
                         </View>
                     )}
                 </View>
+                {selected && <SelectionRing radius="$4"/>}
             </YStack>
         </Pressable>
     );

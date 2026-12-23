@@ -224,6 +224,30 @@ production readiness or of preserving BLE/NFC safety.
 - Secondary views and tabletop receive design approval before being treated as
   covered by this specification.
 
+## Implemented, 2026-12-23
+
+The four agreed landscape views are built in React Native, with no new package.
+
+- A screen counts as wide when it is landscape, at least 480 points high, and has
+  at least 700 points between its side insets, more when text is enlarged
+  (`library/wideLayout.ts`). Nothing reads the device, an orientation or a hinge.
+- Everything else keeps the one-pane layout, unfolded portrait and half-folded
+  included. Those still need a design.
+- Recipe actions stand on a rail inside the trailing safe area on Home and in
+  the editor. History and Settings stay in the Home header, beside the library.
+- History keeps its chosen record when folded and shows it full screen.
+- The live brew measures its own container. On iOS it opens as a full screen
+  page when the screen is wide, decided once per opening, because a page sheet
+  is too narrow and changing presentation would rebuild a running brew's screen.
+- A finished brew keeps its one-column summary, which is also the shared image.
+
+Packages reviewed the same day: `expo-hinge` and the iPhone Duo work in
+`react-native-screens` 4.30 belong to Expo SDK 58, and this app is on SDK 57.
+They add hinge angle and native toolbars, which matter for a tabletop design and
+not for these four views. Scene support, which iOS 27 requires, is already on.
+
+`tools/foldable-shots` photographs the views in an iPhone Duo simulator.
+
 ## Sources and visual reference
 
 - [Apple: Designing for iPhone Duo](https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo)
