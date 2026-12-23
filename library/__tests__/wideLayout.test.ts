@@ -1,4 +1,4 @@
-import {homePanes, ladderPane, RAIL_WIDTH, wideWidth} from "@/library/wideLayout";
+import {homePanes, ladderPane, RAIL_WIDTH, railPlace, wideWidth} from "@/library/wideLayout";
 
 const none = {left: 0, right: 0};
 
@@ -35,4 +35,26 @@ it.each([700, 867, 1180, 1366])("shares %i points out exactly, the recipe gettin
     expect(collection + detail + RAIL_WIDTH).toBe(usable);
     expect(collection).toBeGreaterThanOrEqual(320 * Math.min(1, usable / 700));
     expect(ladderPane(usable)).toBeLessThan(usable / 2);
+});
+
+describe("railPlace", () => {
+    it("continues the status column of an iPhone Duo, under its clock", () => {
+        const place = railPlace(84);
+        expect(place).toMatchObject({width: 84, beside: 0, clearTop: 98});
+        // The buttons are centred where the clock is, and as wide as they fit.
+        const button = place.width - place.paddingLeft - place.paddingRight;
+        expect(place.paddingRight + button / 2).toBe(48.5);
+        expect(place.paddingLeft).toBeGreaterThan(0);
+    });
+
+    it.each([0, 24, 48])("stands inside a side inset of %d that cannot hold it", (inset) => {
+        expect(railPlace(inset)).toMatchObject({
+            width: RAIL_WIDTH, beside: RAIL_WIDTH, clearTop: 0
+        });
+    });
+
+    it("gives the recipe the room the rail no longer takes", () => {
+        const usable = 867;
+        expect(homePanes(usable, 0).detail - homePanes(usable).detail).toBe(RAIL_WIDTH);
+    });
 });

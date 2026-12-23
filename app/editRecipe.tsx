@@ -59,7 +59,7 @@ import {
 import {useSetting} from "@/hooks/useSetting";
 import {useWideLayout} from "@/hooks/useWideLayout";
 import {resolveAccent} from "@/library/accent";
-import {RAIL_WIDTH, type SideInsets} from "@/library/wideLayout";
+import {railPlace, type SideInsets} from "@/library/wideLayout";
 import {CARD_GRIND_MIN, grindBand} from "@/library/grindBands";
 import {BLE_GRIND_SIZE} from "@/library/cardLimits";
 import {parseCapture} from "@/library/cardDiagnostics";
@@ -928,10 +928,12 @@ export default function EditRecipe(
     // of the two was open, so folding returns to it.
     const {width: windowWidth} = useWindowDimensions();
     const {wide, insets: sideInsets} = useWideLayout();
+    /** What the rail takes from the deck. None where it stands under the clock. */
+    const railWidth = wide === null ? 0 : railPlace(sideInsets.right).beside;
     const sideBySide = wide !== null && deck !== "about";
     const actionBarHeight = wide === null ? barHeight : 0;
     const deckWidth = wide === null
-        ? windowWidth - sideInsets.left - sideInsets.right : wide - RAIL_WIDTH;
+        ? windowWidth - sideInsets.left - sideInsets.right : wide - railWidth;
     const paneWidth = sideBySide ? Math.floor(deckWidth / 2) : deckWidth;
 
     // Layout facts, not state: nothing on screen changes when a stage moves,
@@ -1486,7 +1488,7 @@ export default function EditRecipe(
                     importantForAccessibility={screenCovered ? "no-hide-descendants" : "auto"}>
             <YStack {...STABLE_HOST} testID="editor-deck" flex={1}
                     paddingLeft={sideInsets.left}
-                    paddingRight={sideInsets.right + (wide === null ? 0 : RAIL_WIDTH)}
+                    paddingRight={sideInsets.right + railWidth}
                     accessibilityElementsHidden={deckCovered}
                     importantForAccessibility={deckCovered ? "no-hide-descendants" : "auto"}>
             {/* Outside the scroll view, so it is the screen's header rather
@@ -1686,7 +1688,7 @@ export default function EditRecipe(
                             actionBarHeight={actionBarHeight}
                             sides={{
                                 left:  sideInsets.left,
-                                right: sideInsets.right + (wide === null ? 0 : RAIL_WIDTH)
+                                right: sideInsets.right + railWidth
                             }}
                             twoColumns={wide !== null}
                             onChange={setQuickEditAdjustments}

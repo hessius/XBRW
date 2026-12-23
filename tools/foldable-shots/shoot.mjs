@@ -2,7 +2,7 @@
 /**
  * Photographs every view in every position of a booted iPhone Duo simulator.
  *
- *   node tools/foldable-shots/shoot.mjs --udid <UDID> --out <folder> [--only home,brew] [--pose open-landscape]
+ *   node tools/foldable-shots/shoot.mjs --udid <UDID> --out <folder> [--only home,brew] [--pose open-landscape] [--fullscreen]
  *
  * Needs `duoctl` (folds, turns, taps, photographs) and `axe` (finds a control
  * by its label). Only ever talks to the simulator named by --udid.
@@ -24,6 +24,8 @@ const out = option("out");
 if (udid === undefined || out === undefined) throw new Error("--udid and --out are needed");
 const only = option("only")?.split(",");
 const pose = option("pose");
+/** With the clock and battery hidden. A set of its own, beside the usual one. */
+const fullscreen = process.argv.includes("--fullscreen");
 mkdirSync(out, {recursive: true});
 
 const run = (command, args) => execFileSync(command, args,
@@ -35,7 +37,8 @@ const failures = [];
 
 async function open(url) {
     try { run("xcrun", ["simctl", "terminate", udid, BUNDLE]); } catch { /* not running */ }
-    run("xcrun", ["simctl", "openurl", udid, `xbrw:///${url}`]);
+    run("xcrun", ["simctl", "openurl", udid, `xbrw:///${url}${
+        fullscreen ? `${url.includes("?") ? "&" : "?"}fullscreen=1` : ""}`]);
     await wait(1000);
     await settle();
 }
@@ -91,7 +94,7 @@ for (const position of POSES.filter(({id}) => pose === undefined || id === pose)
     await put(position);
     for (const view of VIEWS.filter(({id}) => only === undefined || only.includes(id))) {
         if (view.poses !== undefined && !view.poses.includes(position.id)) continue;
-        const file = `${view.id}--${position.id}.png`;
+        const file = `${view.id}--${position.id}${fullscreen ? "--fullscreen" : ""}.png`;
         try {
             await open(view.url);
             for (const step of view.steps ?? []) {
@@ -111,7 +114,8 @@ for (const position of POSES.filter(({id}) => pose === undefined || id === pose)
             if (!existsSync(join(out, file))) throw new Error("no picture was written");
             // A view that folds the phone is a picture of where it ended.
             const ended = view.steps?.findLast((step) => step.pose !== undefined)?.pose;
-            shots.push({file, view: view.id, pose: ended ?? position.id});
+            shots.push({file, view: view.id, pose: ended ?? position.id,
+                ...(fullscreen ? {fullscreen} : {})});
             console.log("ok  ", file);
         } catch (error) {
             failures.push({file, error: String(error.stderr || error.message).slice(0, 400)});

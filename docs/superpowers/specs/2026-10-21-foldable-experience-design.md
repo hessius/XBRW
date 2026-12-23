@@ -237,8 +237,11 @@ The four agreed landscape views are built in React Native, with no new package.
 - The clock and battery stand in a column at one side, closed as well as open.
   `components/SideSafeArea.tsx` keeps every screen clear of it, except the five
   that lay out their own sides.
-- Recipe actions stand on a rail inside the trailing safe area on Home and in
+- Recipe actions stand on a rail at the trailing side on Home and in
   the editor. History and Settings stay in the Home header, beside the library.
+  On an iPhone Duo the rail continues the system's own column, under the clock
+  and on its centre line, as in the sketch (`railPlace`). Its first version stood
+  beside that column. Elsewhere there is no such column and the rail has its own.
 - History keeps its chosen record when folded and shows it full screen.
 - The live brew measures its own container. On iOS it opens as a full screen
   page when the screen is wide, decided once per opening, because a page sheet

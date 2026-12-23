@@ -16,6 +16,16 @@ export const WIDE_MIN_HEIGHT = 480;
 /** The strip of actions down the trailing side. */
 export const RAIL_WIDTH = 84;
 
+/**
+ * The status column of an iPhone Duo, unfolded on its side, as measured in the
+ * iOS 27.3 simulator. React Native has no way to ask for it: the safe area says
+ * how wide the column is and not how far down the clock and battery reach.
+ */
+const STATUS_HEIGHT = 98;
+/** From the edge of the screen to the middle of the clock. */
+const STATUS_CENTRE = 48.5;
+const COLUMN_BUTTON = 62;
+
 /** The narrowest phone the library list is designed for. */
 const COLLECTION_MIN = 320;
 const COLLECTION_MAX = 420;
@@ -46,10 +56,46 @@ function share(usable: number, part: number, min: number, max: number): number {
     return Math.round(Math.min(max, Math.max(min, usable * part)));
 }
 
+export type RailPlace = {
+    /** The strip the rail stands in, measured from the edge of the screen. */
+    width: number;
+    /** What the rail takes from the content, on top of the side inset. */
+    beside: number;
+    /** What stays clear above the first action. */
+    clearTop: number;
+    paddingLeft: number;
+    paddingRight: number;
+};
+
+/**
+ * Where the actions stand, given the trailing side inset.
+ *
+ * An iPhone Duo puts its clock and battery in a column down the trailing side,
+ * and Apple's toolbars continue that column rather than starting a second one
+ * beside it. So does the rail, where the inset is a column wide enough to hold
+ * it: under the clock, on the clock's own centre line, and at no cost to the
+ * content. A camera cutout or a navigation bar is narrower than that, and with
+ * those, or no inset at all, the rail stands inside the inset.
+ */
+export function railPlace(insetRight: number): RailPlace {
+    if (insetRight < RAIL_WIDTH) {
+        return {
+            width: RAIL_WIDTH, beside: RAIL_WIDTH, clearTop: 0, paddingLeft: 8, paddingRight: 8
+        };
+    }
+    const paddingRight = STATUS_CENTRE - COLUMN_BUTTON / 2;
+    return {
+        width: insetRight, beside: 0, clearTop: STATUS_HEIGHT,
+        paddingLeft: insetRight - COLUMN_BUTTON - paddingRight, paddingRight
+    };
+}
+
 /** The library beside the recipe selected in it. The rest is the recipe's. */
-export function homePanes(usable: number): {collection: number; detail: number} {
+export function homePanes(
+    usable: number, rail = RAIL_WIDTH
+): {collection: number; detail: number} {
     const collection = share(usable, COLLECTION_SHARE, COLLECTION_MIN, COLLECTION_MAX);
-    return {collection, detail: usable - RAIL_WIDTH - collection};
+    return {collection, detail: usable - rail - collection};
 }
 
 /** The width of the stage ladder beside the live graph. */
