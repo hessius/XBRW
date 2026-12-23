@@ -776,16 +776,19 @@ export default function MachinePanel({
                                 <Pressable accessibilityRole="button" accessibilityLabel="Easy Mode slots"
                                            onPress={onEasyMode}
                                            style={({pressed}) => ({opacity: pressed ? 0.6 : 1})}>
-                                    <XStack testID="easy-mode-entry" minHeight={44} alignItems="center"
-                                            justifyContent="center" marginTop="$2"
-                                            paddingVertical="$2.5" borderRadius="$4"
-                                            borderWidth={1} borderColor={accent}
-                                            pressStyle={{opacity: 0.6, backgroundColor: palette.raised}}>
-                                        <DotMatrixText fontSize={11} weight="bold" letterSpacing={2}
-                                                       color={accent}>
-                                            A B C · EASY MODE
-                                        </DotMatrixText>
-                                    </XStack>
+                                    {/* The Pressable alone takes the touch. See MachineTools. */}
+                                    {({pressed}) => (
+                                        <XStack testID="easy-mode-entry" minHeight={44} alignItems="center"
+                                                justifyContent="center" marginTop="$2"
+                                                paddingVertical="$2.5" borderRadius="$4"
+                                                borderWidth={1} borderColor={accent}
+                                                backgroundColor={pressed ? palette.raised : palette.none}>
+                                            <DotMatrixText fontSize={11} weight="bold" letterSpacing={2}
+                                                           color={accent}>
+                                                A B C · EASY MODE
+                                            </DotMatrixText>
+                                        </XStack>
+                                    )}
                                 </Pressable>
                             )}
                         </>
