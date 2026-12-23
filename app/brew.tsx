@@ -777,6 +777,8 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                         bypass={bypass}
                         pauseIntervals={run?.pauseIntervals}
                         availableHeight={doneHeight}
+                        // Half the screen: lower charts keep the totals in sight.
+                        {...(fold === null ? {} : {traceHeight: 110, rateHeight: 60})}
                         selectedIndex={selectedTeaStage}
                         onSelectStage={teaStages === undefined ? undefined
                             : (index) => setSelectedTeaStage((was) => was === index ? null : index)}
