@@ -5,6 +5,11 @@ const COLOUR_MESSAGE =
     "Colour literals are not allowed here. Add a semantically named token to " +
     "constants/colors.ts (danger, surface, muted — never red) and import it.";
 
+const PRESS_STYLE_MESSAGE =
+    "pressStyle makes this element take the touch, so on Android the Pressable " +
+    "around it never gets its onPress. Style the press from the Pressable's " +
+    "`pressed` state instead.";
+
 /** The CSS named colours, for the "colour-valued property" selectors below. */
 const NAMED_COLOURS = [
     "aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige", "bisque",
@@ -118,6 +123,12 @@ module.exports = defineConfig([
                 {
                     selector: `Property[key.name=/^(?:.*[Cc]olor|fill|stroke|tint)$/] Literal[value=/^(?:${NAMED_COLOURS})$/i]`,
                     message:  COLOUR_MESSAGE
+                },
+                // The button dims and nothing happens, only on Android, and no
+                // test that fires a press can see it (#314).
+                {
+                    selector: "JSXElement[openingElement.name.name='Pressable'] JSXAttribute[name.name='pressStyle']",
+                    message:  PRESS_STYLE_MESSAGE
                 }
             ]
         }

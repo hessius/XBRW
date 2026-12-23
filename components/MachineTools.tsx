@@ -49,25 +49,28 @@ export default function MachineTools({
                             else router.push(machineToolRoute(machineId, id));
                         }}
                         style={({pressed}) => ({flex: 1, opacity: disabled ? 0.4 : pressed ? 0.6 : 1})}>
-                        <XStack
-                            testID={`machine-tool-${id}`}
-                            minHeight={44}
-                            alignItems="center"
-                            justifyContent="center"
-                            paddingVertical="$2.5"
-                            borderRadius="$4"
-                            backgroundColor={selected ? selectedFill : palette.none}
-                            borderWidth={1}
-                            borderColor={border}
-                            pressStyle={disabled ? undefined : {opacity: 0.6, backgroundColor: palette.raised}}>
-                            <DotMatrixText
-                                fontSize={11}
-                                weight="bold"
-                                letterSpacing={2}
-                                color={colour}>
-                                {display}
-                            </DotMatrixText>
-                        </XStack>
+                        {/* No pressStyle here. It makes the stack a touch responder of its own,
+                            which on Android takes the tap away from this Pressable (#314). */}
+                        {({pressed}) => (
+                            <XStack
+                                testID={`machine-tool-${id}`}
+                                minHeight={44}
+                                alignItems="center"
+                                justifyContent="center"
+                                paddingVertical="$2.5"
+                                borderRadius="$4"
+                                backgroundColor={pressed ? palette.raised : selected ? selectedFill : palette.none}
+                                borderWidth={1}
+                                borderColor={border}>
+                                <DotMatrixText
+                                    fontSize={11}
+                                    weight="bold"
+                                    letterSpacing={2}
+                                    color={colour}>
+                                    {display}
+                                </DotMatrixText>
+                            </XStack>
+                        )}
                     </Pressable>
                 );
             })}
