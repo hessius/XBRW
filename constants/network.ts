@@ -254,16 +254,31 @@ export const OUTBOUND_CALLS: OutboundCall[] = [
         ]
     },
     {
+        id:      "convertPage",
+        title:   "Read a recipe on a web page",
+        trigger: "You give Convert a recipe a link, or share a web page to XBRW++ that is not an xBloom link.",
+        host:    "whichever site the link names",
+        hostPinned: false,
+        owner:   "Whoever runs that site",
+        carries: [
+            "Nothing but the request itself: your IP address, the address of the page, and what any app's request says about the phone's system.",
+            "No cookies, no account and nothing from your library.",
+            "Only the page's text is fetched, over HTTPS. Its pictures and scripts are not loaded.",
+            "The recipe is found on this phone. The page does not learn that it was read for one."
+        ],
+        source:  ["library/recipeConversion/webPage.ts", "hooks/useRecipeConversion.ts"]
+    },
+    {
         id:      "photoText",
         title:   "Usage figures from Google's text reader, on Android",
-        trigger: "The Android app reads recipe photos with Google's ML Kit, which is part of the app. Google's library decides when it reports. The iPhone app uses Apple's built-in reader and has no such request.",
+        trigger: "The Android app reads recipe photos and PDFs with Google's ML Kit, which is part of the app. Google's library decides when it reports. The iPhone app uses Apple's built-in reader and has no such request.",
         host:    "whichever Google server ML Kit names",
         hostPinned: false,
         owner:   "Google",
         carries: [
             "By Google's own description: the phone's maker, model and Android version, this app's name and version, an identifier for this installation, how long a reading took, the picture's format and size, how much text came out, and error codes.",
             "Google says this is for diagnostics and usage analytics, and that it is not passed to third parties.",
-            "The picture is read on this phone. XBRW++ does not upload it, or the text found in it."
+            "The picture or PDF is read on this phone. XBRW++ does not upload it, or the text found in it."
         ],
         source:  ["modules/recipe-text/android/src/main/java/com/hessius/recipetext/RecipeTextModule.kt"],
         unverifiable: "This part is Google's and its source is not published, so the list above is what Google says it sends rather than something this repository can show."
@@ -297,8 +312,8 @@ export const SILENT_CAPABILITIES: SilentCapability[] = [
     },
     {
         id:     "photos",
-        title:  "Reading a recipe from a photo",
-        detail: "The picture is read on this phone, and the copy made for reading is deleted afterwards. Neither the picture nor its text is sent anywhere by XBRW++. On Android the reader is Google's, and it reports usage figures of its own, listed below."
+        title:  "Converting a photo, a PDF or text",
+        detail: "These are read on this phone, and the copy made for reading is deleted afterwards. Neither they nor the text in them are sent anywhere by XBRW++. A link is different: the page is fetched, as listed below. On Android the photo and PDF reader is Google's, and it reports usage figures of its own, listed below."
     },
     {
         id:     "library",

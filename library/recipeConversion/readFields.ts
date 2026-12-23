@@ -166,7 +166,7 @@ const OTHER_GRINDER = /\b(?:comandante|c40|1zpresso|zp6|k-?ultra|k-?max|j-?ultra
 
 export type GrindReading =
     | {kind: "xbloom"; value: number}
-    /** A setting for another grinder, or a word like "medium". Quoted, never converted. */
+    /** A setting for another grinder, or a word like "medium". */
     | {kind: "words"; text: string};
 
 export function readGrind(rows: readonly TextRow[]): GrindReading | undefined {
@@ -188,6 +188,13 @@ export function readGrind(rows: readonly TextRow[]): GrindReading | undefined {
                 return {kind: "xbloom", value: Number(near[1])};
             }
         }
+    }
+    // "Medium-coarse grind", "18 g, finely ground", "grind the beans medium-fine".
+    const size = "(?:extra |very )?(?:medium|fine|coarse)(?:ly)?(?:[ /-]+(?:to )?(?:medium|fine|coarse)(?:ly)?)*";
+    for (const {clean} of rows) {
+        const match = new RegExp(`\\b(${size})[ -]+(?:grind|ground)\\b`).exec(clean)
+            ?? new RegExp(`\\bgrind\\b[^.\\d]{0,30}?(?:\\d+\\s*${GRAMS}[^.\\d]{0,30}?)?\\b(${size})\\b`).exec(clean);
+        if (match !== null) return {kind: "words", text: match[1]};
     }
     return undefined;
 }
@@ -239,8 +246,11 @@ export function withoutAsides(text: string): string {
 /** The largest words near the top, which on a bag or a card is what it is called. */
 export function readName(rows: readonly TextRow[]): string | undefined {
     const generic = /\b(?:recipe|brew(?:ing)?|guide|dose|water|ratio|grind|temp|bloom|pour|stage|step|time|coffee|tea|net|weight|total|method|instructions?|cancel|save|edit|share|back|done)\b/;
+    const tops = rows.flatMap((row) => row.cells.map((cell) => cell.y));
+    const middle = (Math.min(...tops) + Math.max(...tops)) / 2;
     const cells = rows.flatMap((row) => row.cells)
-        .filter((cell) => cell.y < 0.5 && !/\d/.test(cell.text)
+        // A whole sentence is not what anything is called.
+        .filter((cell) => cell.y <= middle && !/\d/.test(cell.text.replace(/\b(?:v60|b75)\b/gi, "")) && cell.text.trim().split(/\s+/).length <= 7
             && (cell.text.match(/\p{L}/gu)?.length ?? 0) >= 4 && !generic.test(cell.clean));
     const tallest = cells.sort((a, b) => b.height - a.height)[0];
     return tallest?.text.trim();

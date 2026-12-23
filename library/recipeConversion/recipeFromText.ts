@@ -1,5 +1,5 @@
 /**
- * A recipe the editor can open, from the text in a picture.
+ * A recipe the editor can open, from text: read off a picture, or copied, or on a page.
  *
  * The rule throughout: a value is either read, or it is on the list of things
  * to check. Nothing is quietly converted, rounded or filled in, because the
@@ -22,12 +22,22 @@ import {
     readAside, readBrewer, readDose, readGrind, readMachine, readName, readRatio, readRpm,
     readsAsTea, readTemperature, readTemperatureNear, readWater, type Reading
 } from "./readFields";
+import {brewPart} from "./brewPart";
+import {estimateGrind} from "./grindEstimate";
 import {readSteps, type Step} from "./readSteps";
 import {toRows, type TextLine} from "./textLines";
 
 export type Beverage = "coffee" | "tea";
 
-export type PhotoReading = {
+/** Where the text came from. Kept as the recipe's own `source`. */
+export type ConversionSource = "photo" | "text" | "website" | "pdf";
+
+/** What to call it in a sentence. */
+export const SOURCE_NOUN: Record<ConversionSource, string> = {
+    photo: "picture", text: "text", website: "page", pdf: "PDF"
+};
+
+export type RecipeReading = {
     recipe: Recipe;
     beverage: Beverage;
     /** What to look at before trusting the recipe, in the order the editor shows it. */
@@ -38,6 +48,10 @@ type Options = {
     /** The xBloom this phone is set up for: a grind number only means something on one. */
     machineModel: MachineModel;
     temperatureUnit: TemperatureUnit;
+    /** Defaults to a photo. */
+    source?: ConversionSource;
+    /** What the recipe is called, where that is known apart from the text. */
+    name?: string;
     /** The user's answer, once they have corrected what the text suggested. */
     beverage?: Beverage;
 };
@@ -122,12 +136,33 @@ function list(items: readonly string[]): string {
 }
 
 /**
+ * The steps of the first brew, where a text goes on to describe another.
+ *
+ * A clock that goes back, or a bloom after the pours, is a second recipe. Added
+ * to the first it would make one brew with twice the water. Two blooms in a row
+ * are one recipe: some are written that way.
+ */
+function firstBrew(steps: readonly Step[]): Step[] {
+    const again = steps.findIndex((step, index) => {
+        const before = steps.slice(0, index);
+        return before.some((earlier) =>
+            (step.start !== undefined && earlier.start !== undefined && step.start < earlier.start)
+            || (step.bloom && !earlier.bloom && steps[0].bloom)
+            || (step.ordinal === 1 && earlier.ordinal !== undefined));
+    });
+    return again === -1 ? [...steps] : steps.slice(0, again);
+}
+
+/**
  * @returns the reading, or null when the text does not describe a brew. One
  * loose number is not a recipe: it takes a step with water in it, or two of
  * the values a recipe is made of.
  */
-export function recipeFromText(lines: readonly TextLine[], options: Options): PhotoReading | null {
-    const rows = toRows(lines);
+export function recipeFromText(lines: readonly TextLine[], options: Options): RecipeReading | null {
+    const source = options.source ?? "photo";
+    const it = SOURCE_NOUN[source];
+    const all = toRows(lines);
+    const rows = source === "photo" ? all : brewPart(all);
     const {steps: allSteps, rest} = readSteps(rows);
     const beverage = options.beverage ?? (readsAsTea(rows) ? "tea" : "coffee");
     const tea = beverage === "tea";
@@ -142,8 +177,10 @@ export function recipeFromText(lines: readonly TextLine[], options: Options): Ph
 
     // A bloom given as a multiple of the dose, or with no amount at all, still
     // happens; a time with no water ("3:00 finished") only marks an ending.
-    const steps = allSteps.filter((step) =>
-        step.volume !== undefined || step.timesDose !== undefined || (tea ? step.ordinal !== undefined || step.duration !== undefined : step.bloom));
+    const described = allSteps.filter((step) =>
+        step.volume !== undefined || step.remaining || step.timesDose !== undefined || (tea ? step.ordinal !== undefined || step.duration !== undefined : step.bloom));
+
+    const steps = firstBrew(described);
 
     const known = [statedDose, water, ratio, wide, grind].filter((value) => value !== undefined).length;
     if (!steps.some((step) => step.volume !== undefined || tea) && known < 2) return null;
@@ -151,8 +188,8 @@ export function recipeFromText(lines: readonly TextLine[], options: Options): Ph
     const checks: string[] = [];
     const filledIn: string[] = [];
     const recipe = blankRecipe(beverage);
-    recipe.source = "photo";
-    recipe.name = (readName(rows) ?? "").slice(0, MAX_NAME);
+    recipe.source = source;
+    recipe.name = (options.name || readName(rows) || "").slice(0, MAX_NAME);
 
     const temperature = (celsius: number) =>
         `${toDisplay(Math.round(celsius), options.temperatureUnit)} ${unitSuffix(options.temperatureUnit)}`;
@@ -160,10 +197,18 @@ export function recipeFromText(lines: readonly TextLine[], options: Options): Ph
     // Water first: with no dose in the picture, the dose comes from it.
     const doseHint = statedDose ?? (water !== undefined && ratio !== undefined ? water / ratio.value : undefined);
     const bloomDose = doseHint ?? recipe.dosage;
-    const measured = steps.map((step): Step => step.volume !== undefined ? step
-        : {...step, volume: Math.round(bloomDose * (step.timesDose ?? 2)), mode: "add"});
     const expected = water ?? (statedDose !== undefined && ratio !== undefined
         ? statedDose * ratio.value : undefined);
+    const measured: Step[] = [];
+    for (const step of steps) {
+        if (step.volume !== undefined) measured.push(step);
+        else if (step.remaining && !tea) {
+            // Its running total is the whole brew. With no total it pours nothing,
+            // and the check below says why.
+            if (expected !== undefined) measured.push({...step, volume: expected, mode: "total"});
+        } else measured.push({...step, volume: Math.round(bloomDose * (step.timesDose ?? 2)), mode: "add"});
+    }
+    const lost = measured.length < steps.length;
     const resolved: Volumes = tea
         ? {volumes: measured.map((step) => step.volume ?? 0), sure: true}
         : resolveVolumes(measured, expected, doseHint);
@@ -173,7 +218,7 @@ export function recipeFromText(lines: readonly TextLine[], options: Options): Ph
     if (statedDose !== undefined) {
         recipe.dosage = Math.round(statedDose);
         if (recipe.dosage !== statedDose) {
-            checks.push(`The dose is ${tidy(statedDose)} g in the picture. It is ${recipe.dosage} g here, because a dose is a whole number.`);
+            checks.push(`The dose is ${tidy(statedDose)} g in the ${it}. It is ${recipe.dosage} g here, because a dose is a whole number.`);
         }
     } else if (doseHint !== undefined || (ratio !== undefined && poured > 0 && !tea)) {
         recipe.dosage = Math.max(1, Math.round(doseHint ?? poured / ratio!.value));
@@ -182,7 +227,11 @@ export function recipeFromText(lines: readonly TextLine[], options: Options): Ph
         filledIn.push(`dose ${recipe.dosage} g`);
     }
 
-    if (tea) addTea(recipe, measured, wide, checks, filledIn, temperature);
+    if (steps.length < described.length) {
+        checks.push(`The ${it} seems to hold more than one recipe. This is the first one.`);
+    }
+
+    if (tea) addTea(recipe, measured, wide, checks, filledIn, temperature, it);
     else addCoffee();
 
     function addCoffee(): void {
@@ -205,16 +254,19 @@ export function recipeFromText(lines: readonly TextLine[], options: Options): Ph
         if (measured.length === 0) {
             checks.push("No pours were found. Add the stages yourself.");
         } else if (!resolved.sure) {
-            checks.push(`The pours were read as ${list(volumes.map(String))} ml. The picture does not say whether its figures are each pour or the running total.`);
+            checks.push(`The pours were read as ${list(volumes.map(String))} ml. The ${it} does not say whether its figures are each pour or the running total.`);
+        }
+        if (lost) {
+            checks.push(`The ${it} pours "the remaining water" and does not say how much in all. Add that stage yourself.`);
         }
         steps.forEach((step, index) => {
-            if (step.volume !== undefined) return;
+            if (step.volume !== undefined || step.remaining) return;
             checks.push(step.timesDose !== undefined
-                ? `Stage ${index + 1} is ${tidy(step.timesDose)} times the dose in the picture, so ${volumes[index]} ml.`
-                : `Stage ${index + 1} has no amount in the picture. ${volumes[index]} ml is twice the dose.`);
+                ? `Stage ${index + 1} is ${tidy(step.timesDose)} times the dose in the ${it}, so ${volumes[index]} ml.`
+                : `Stage ${index + 1} has no amount in the ${it}. ${volumes[index]} ml is twice the dose.`);
         });
         if (expected !== undefined && measured.length > 0 && !close(poured, expected)) {
-            checks.push(`The stages add up to ${poured} ml, but the picture says ${tidy(expected)} ml. A pour may be missing.`);
+            checks.push(`The stages add up to ${poured} ml, but the ${it} says ${tidy(expected)} ml. A pour may be missing.`);
         }
 
         settleRatio();
@@ -225,15 +277,15 @@ export function recipeFromText(lines: readonly TextLine[], options: Options): Ph
             checks.push(`The temperature was read as ${temperature(clampCelsius(fallback.value))}.`);
         }
         const odd = measured.flatMap((step, index) => step.flow !== undefined && step.flow !== flows[index]
-            ? [`Stage ${index + 1} flows at ${step.flow / 10} ml/s in the picture. xBloom pours at 3.0 to 3.5, so it is 3.0 here.`] : []);
+            ? [`Stage ${index + 1} flows at ${step.flow / 10} ml/s in the ${it}. xBloom pours at 3.0 to 3.5, so it is 3.0 here.`] : []);
         checks.push(...odd);
         pauses.forEach((pause, index) => {
             if (pause > COFFEE_POUR_PAUSE.max) {
-                checks.push(`Stage ${index + 1} waits ${pause} s in the picture. The most is ${COFFEE_POUR_PAUSE.max} s.`);
+                checks.push(`Stage ${index + 1} waits ${pause} s in the ${it}. The most is ${COFFEE_POUR_PAUSE.max} s.`);
             }
         });
         if (measured.some((step, index) => step.pause === undefined && pauses[index] > 0)) {
-            checks.push("The pauses are worked out from the times in the picture, less the time xBloom takes to pour.");
+            checks.push(`The pauses are worked out from the times in the ${it}, less the time xBloom takes to pour.`);
         }
         if (measured.length > 1 && measured.every((step) =>
             step.pause === undefined && step.start === undefined && step.duration === undefined)) {
@@ -264,7 +316,7 @@ export function recipeFromText(lines: readonly TextLine[], options: Options): Ph
         if (fits === undefined) {
             checks.push(`${recipe.dosage} g and ${poured} ml is a ratio of 1:${tidy(exact)}. It is 1:${recipe.ratio} here, so the stages need AUTO FIX or a change by hand.`);
         } else if (ratio !== undefined && Math.abs(ratio.value - fits) >= 0.5) {
-            checks.push(`The picture says 1:${tidy(ratio.value)}, but its dose and pours make 1:${tidy(fits)}.`);
+            checks.push(`The ${it} says 1:${tidy(ratio.value)}, but its dose and pours make 1:${tidy(fits)}.`);
         }
     }
 
@@ -274,12 +326,16 @@ export function recipeFromText(lines: readonly TextLine[], options: Options): Ph
         if (grind?.kind === "xbloom" && (named === undefined || named === options.machineModel)) {
             recipe.grindSize = grind.value;
             if (named === undefined) {
-                checks.push(`Grind ${grind.value} is used as an xBloom ${mine} setting. The picture does not say which grinder it is for.`);
+                checks.push(`Grind ${grind.value} is used as an xBloom ${mine} setting. The ${it} does not say which grinder it is for.`);
             }
         } else if (grind?.kind === "xbloom" && named !== undefined) {
-            checks.push(`Grind ${grind.value} in the picture is for an xBloom ${MODEL_NAME[named]} and does not convert to your ${mine}. It is ${recipe.grindSize} here.`);
+            checks.push(`Grind ${grind.value} in the ${it} is for an xBloom ${MODEL_NAME[named]} and does not convert to your ${mine}. It is ${recipe.grindSize} here.`);
         } else if (grind?.kind === "words") {
-            checks.push(`The picture says grind "${grind.text}", which does not convert to xBloom. It is ${recipe.grindSize} here.`);
+            const estimate = estimateGrind(grind.text, options.machineModel);
+            if (estimate !== undefined) recipe.grindSize = estimate;
+            checks.push(estimate === undefined
+                ? `The ${it} says grind "${grind.text}", which does not convert to xBloom. It is ${recipe.grindSize} here.`
+                : `The ${it} says grind "${grind.text}". ${estimate} is an estimate for your ${mine}, so adjust it to taste.`);
         } else {
             filledIn.push(`grind ${recipe.grindSize}`);
         }
@@ -287,7 +343,7 @@ export function recipeFromText(lines: readonly TextLine[], options: Options): Ph
         const rpm = readRpm(rows);
         if (rpm === undefined) return;
         if (rpm >= GRIND_RPM.min && rpm <= GRIND_RPM.max) recipe.grindRPM = rpm;
-        else checks.push(`The picture says ${rpm} rpm. The range is ${GRIND_RPM.min} to ${GRIND_RPM.max}, so it is ${recipe.grindRPM} here.`);
+        else checks.push(`The ${it} says ${rpm} rpm. The range is ${GRIND_RPM.min} to ${GRIND_RPM.max}, so it is ${recipe.grindRPM} here.`);
     }
 
     function addAsides(): void {
@@ -298,21 +354,21 @@ export function recipeFromText(lines: readonly TextLine[], options: Options): Ph
             recipe.bypassVolume = clampBypassVolume(bypass);
             recipe.bypassTemp = isUsableBypassTemp(last) ? last : BYPASS_DEFAULT_TEMPERATURE;
             checks.push(bypass > BYPASS_VOLUME.max
-                ? `The picture says ${tidy(bypass)} ml of bypass water. The most is ${BYPASS_VOLUME.max} ml.`
+                ? `The ${it} says ${tidy(bypass)} ml of bypass water. The most is ${BYPASS_VOLUME.max} ml.`
                 : `Bypass is on, with ${recipe.bypassVolume} ml at ${temperature(recipe.bypassTemp)}.`);
         }
         const ice = readAside(rows, "ice");
         if (ice !== undefined) {
-            checks.push(`The picture uses ${tidy(ice)} g of ice. That is not part of the recipe here.`);
+            checks.push(`The ${it} uses ${tidy(ice)} g of ice. That is not part of the recipe here.`);
         }
         const brewer = readBrewer(rows);
         if (brewer !== undefined) {
-            checks.push(`The picture is for another brewer (${brewer.toUpperCase()}). The cup is set to OMNI.`);
+            checks.push(`The ${it} is for another brewer (${brewer.toUpperCase()}). The cup is set to OMNI.`);
         }
     }
 
     if (filledIn.length > 0) {
-        checks.push(`Not in the picture, so filled in: ${list(filledIn)}.`);
+        checks.push(`Not in the ${it}, so filled in: ${list(filledIn)}.`);
     }
     return {recipe, beverage, checks};
 }
@@ -322,7 +378,8 @@ export function recipeFromText(lines: readonly TextLine[], options: Options): Ph
  * that follows from them.
  */
 function addTea(recipe: Recipe, steps: readonly Step[], wide: Reading | undefined,
-                checks: string[], filledIn: string[], temperature: (celsius: number) => string): void {
+                checks: string[], filledIn: string[], temperature: (celsius: number) => string,
+                it: string): void {
     const kept = steps.slice(0, MAX_TEA_POURS);
     const fallback = wide ?? kept.flatMap((step) => step.temperature ?? [])[0];
     let current = fallback?.value ?? DEFAULT_TEA_TEMPERATURE;
@@ -340,19 +397,19 @@ function addTea(recipe: Recipe, steps: readonly Step[], wide: Reading | undefine
         recipe.pours.push(new Pour(
             index + 1, volume, clampCelsius(Math.round(current)), DEFAULT_FLOW,
             AGITATION.ALL_OFF, POUR_PATTERN.CENTERED, Math.min(steep, TEA_POUR_PAUSE.max)));
-        if (steep === 0) checks.push(`Steep ${index + 1} has no time in the picture.`);
+        if (steep === 0) checks.push(`Steep ${index + 1} has no time in the ${it}.`);
         else if (steep > TEA_POUR_PAUSE.max) {
-            checks.push(`Steep ${index + 1} is ${steep} s in the picture. The most is ${TEA_POUR_PAUSE.max} s.`);
+            checks.push(`Steep ${index + 1} is ${steep} s in the ${it}. The most is ${TEA_POUR_PAUSE.max} s.`);
         }
     });
 
     if (recipe.pours.length === 0) checks.push("No steeps were found. Add them yourself.");
     else recipe.fixRatio();
     if (smaller.length > 0) {
-        checks.push(`The picture uses ${list(smaller)}. A tea steep holds at most ${TEA_POUR_VOLUME.max} ml, so use less leaf or expect a stronger cup.`);
+        checks.push(`The ${it} uses ${list(smaller)}. A tea steep holds at most ${TEA_POUR_VOLUME.max} ml, so use less leaf or expect a stronger cup.`);
     }
     if (steps.length > kept.length) {
-        checks.push(`The picture has ${steps.length} steeps. A tea recipe holds ${MAX_TEA_POURS}, so the rest are left out.`);
+        checks.push(`The ${it} has ${steps.length} steeps. A tea recipe holds ${MAX_TEA_POURS}, so the rest are left out.`);
     }
     if (fallback === undefined) filledIn.push(temperature(DEFAULT_TEA_TEMPERATURE));
     else if (!fallback.sure) checks.push(`The temperature was read as ${temperature(fallback.value)}.`);

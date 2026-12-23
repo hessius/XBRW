@@ -1,5 +1,5 @@
-import {recipeFromText, type PhotoReading} from "@/library/recipePhoto/recipeFromText";
-import type {TextLine} from "@/library/recipePhoto/textLines";
+import {recipeFromText, type RecipeReading} from "@/library/recipeConversion/recipeFromText";
+import type {TextLine} from "@/library/recipeConversion/textLines";
 import {brewProblems} from "@/library/cardLimits";
 import {AGITATION, POUR_PATTERN} from "@/library/Pour";
 
@@ -15,15 +15,15 @@ function page(...rows: string[]): TextLine[] {
         }]));
 }
 
-function read(lines: TextLine[], options: Partial<Parameters<typeof recipeFromText>[1]> = {}): PhotoReading {
+function read(lines: TextLine[], options: Partial<Parameters<typeof recipeFromText>[1]> = {}): RecipeReading {
     const reading = recipeFromText(lines, {machineModel: "studio", temperatureUnit: "C", ...options});
     if (reading === null) throw new Error("nothing was read");
     return reading;
 }
 
-const volumes = (reading: PhotoReading) => reading.recipe.pours.map((pour) => pour.volume);
-const pauses = (reading: PhotoReading) => reading.recipe.pours.map((pour) => pour.pauseTime);
-const temperatures = (reading: PhotoReading) => reading.recipe.pours.map((pour) => pour.temperature);
+const volumes = (reading: RecipeReading) => reading.recipe.pours.map((pour) => pour.volume);
+const pauses = (reading: RecipeReading) => reading.recipe.pours.map((pour) => pour.pauseTime);
+const temperatures = (reading: RecipeReading) => reading.recipe.pours.map((pour) => pour.temperature);
 
 describe("a coffee bag", () => {
     const bag = page(
@@ -44,10 +44,10 @@ describe("a coffee bag", () => {
         expect(pauses(read(bag))).toEqual([30, 10, 0]);
     });
 
-    it("quotes a grind in words and does not convert it", () => {
+    it("suggests a grind for words, and says it is an estimate", () => {
         const reading = read(bag);
-        expect(reading.recipe.grindSize).toBe(65);
-        expect(reading.checks.join(" ")).toContain("\"medium fine\"");
+        expect(reading.recipe.grindSize).toBe(42);
+        expect(reading.checks.join(" ")).toContain("\"medium fine\". 42 is an estimate for your Studio");
     });
 });
 

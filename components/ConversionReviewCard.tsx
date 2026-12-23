@@ -12,23 +12,23 @@ type Props = {
 };
 
 /**
- * Stands over a recipe read from a picture until somebody has compared the two.
+ * Stands over a converted recipe until somebody has compared it with its source.
  *
  * Shown even when the reading had no doubts: a misread 5 for a 6 looks exactly
- * like a well-read 6, and only the picture can tell them apart.
+ * like a well-read 6, and only the source can tell them apart.
  */
-export default function PhotoReviewCard({checks, onChecked}: Props) {
+export default function ConversionReviewCard({checks, onChecked}: Props) {
     const {palette, primary} = useAppearance();
     return (
-        <YStack testID="photo-review" marginBottom="$3" padding="$3" gap="$2.5" borderRadius="$4"
+        <YStack testID="conversion-review" marginBottom="$3" padding="$3" gap="$2.5" borderRadius="$4"
                 backgroundColor={palette.raised}
                 borderLeftWidth={2} borderLeftColor={palette.warn}>
             <DotMatrixText fontSize={11} weight="bold" letterSpacing={1.6} color={palette.warn}>
-                CHECK AGAINST THE PICTURE
+                CHECK AGAINST THE SOURCE
             </DotMatrixText>
             <Text fontSize={13} lineHeight={18} color={palette.text}>
-                This recipe was read from a picture, and numbers can be misread. Saving,
-                brewing and writing open once you have checked it.
+                This recipe was converted from somewhere else, and numbers can be misread.
+                Saving, brewing and writing open once you have checked it.
             </Text>
             {checks.map((check) => (
                 <Text key={check} fontSize={12} lineHeight={17} color={palette.dim}>

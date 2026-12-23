@@ -22,7 +22,7 @@ import FillLabel from "@/components/FillLabel";
 import FieldRow from "@/components/FieldRow";
 import HelpSheet from "@/components/HelpSheet";
 import LeaveEditorSheet, {type LeaveIntent} from "@/components/LeaveEditorSheet";
-import PhotoReviewCard from "@/components/PhotoReviewCard";
+import ConversionReviewCard from "@/components/ConversionReviewCard";
 import NfcOverlay from "@/components/NfcOverlay";
 import RecipeHero, {heroFoldAway} from "@/components/RecipeHero";
 import RecipeOverflowSheet from "@/components/RecipeOverflowSheet";
@@ -61,7 +61,7 @@ import {resolveAccent} from "@/library/accent";
 import {CARD_GRIND_MIN, grindBand} from "@/library/grindBands";
 import {BLE_GRIND_SIZE} from "@/library/cardLimits";
 import {parseCapture} from "@/library/cardDiagnostics";
-import {parsePhotoChecks} from "@/library/recipePhoto/photoReview";
+import {parseConversionChecks} from "@/library/recipeConversion/conversionChecks";
 import {MAX_CARD_POUR_VOLUME, maxStagesForBytes, SIGNATURE_BYTES} from "@/library/cardWriteErrors";
 import type Pour from "@/library/Pour";
 import {
@@ -892,8 +892,8 @@ export default function EditRecipe(
     // reason. Note that the compiler is off under jest, so no test can catch a
     // regression here; see `babel-preset-expo` and `app.json`'s experiments.
 
-    const {recipeJSON, photoChecks} =
-        useLocalSearchParams<{recipeJSON: string; photoChecks?: string}>();
+    const {recipeJSON, conversionChecks} =
+        useLocalSearchParams<{recipeJSON: string; conversionChecks?: string}>();
     const navigation = useNavigation();
 
     const [showHint, setShowHint] = useSetting("showHints");
@@ -921,8 +921,8 @@ export default function EditRecipe(
      * among them because a saved recipe can be brewed from the library, where
      * nothing would say its numbers were never checked.
      */
-    const [photoReview, setPhotoReview] = useState(() => parsePhotoChecks(photoChecks));
-    const unchecked = photoReview !== null;
+    const [conversionReview, setConversionReview] = useState(() => parseConversionChecks(conversionChecks));
+    const unchecked = conversionReview !== null;
     const [openStage, setOpenStage] = useState<OpenRung>(null);
     const [actionBarHeight, setActionBarHeight] = useState(0);
 
@@ -1490,9 +1490,9 @@ export default function EditRecipe(
                         onScroll={onScroll} scrollEventThrottle={16}>
                 {/* One child, always: `stickyHeaderIndices` counts them. */}
                 <YStack>
-                    {photoReview !== null && (
-                        <PhotoReviewCard checks={photoReview}
-                                         onChecked={() => setPhotoReview(null)}/>
+                    {conversionReview !== null && (
+                        <ConversionReviewCard checks={conversionReview}
+                                         onChecked={() => setConversionReview(null)}/>
                     )}
                     {recipe.isTea() && <TeaBanner accent={accent}/>}
                 </YStack>

@@ -21,6 +21,8 @@ export type Step = {
     volume?: number;
     /** Whether the figure is this pour or the scale's reading after it. */
     mode?: "add" | "total";
+    /** "The remaining water", which has no volume until the total is known. */
+    remaining?: boolean;
     /** "2x the dose", which has no volume until the dose is known. */
     timesDose?: number;
     /** A wait after the water stops, as written. */
@@ -37,6 +39,7 @@ export type Step = {
 const TIME = /(?:^|[^\d:])(\d{1,2}):([0-5]\d)(?![\d:])/;
 const ORDINAL_WORDS = ["first", "second", "third", "fourth", "fifth", "sixth"];
 const STEP_NOUN = "(?:pour|stage|step|steep|infusion)";
+const REMAINING = /\b(?:remaining|remainder|rest of the) (?:of the )?(?:hot )?(?:water|\d)|\bthe (?:rest|remainder)\b/;
 const FIELD = /^(?:dose|dosage|coffee|beans?|ratio|(?:brew )?water|total|grind(?:er)?|brew(?:ing)? time|yield|brewer|dripper|filter|recipe|notes?|bypass|ice)\b/;
 
 type Marker = {start?: number; bloom: boolean; ordinal?: number; verb: boolean};
@@ -47,7 +50,7 @@ function seconds(match: RegExpExecArray): number {
 
 function markerOf(clause: string): Marker | undefined {
     const timed = /^(?:at\s+|@\s*)?(\d{1,2}):([0-5]\d)(?![\d:])/.exec(clause);
-    const bloom = /^(?:the\s+)?(?:bloom(?:ing)?|pre-?infus\w*|pre-?wet)\b/.test(clause)
+    const bloom = /^(?:(?:the|first|second|1st|2nd)\s+)*(?:bloom(?:ing)?|pre-?infus\w*|pre-?wet)\b/.test(clause)
         || (timed !== null && /\bbloom/.test(clause));
     const numbered = new RegExp(`\\b${STEP_NOUN}\\s*#?\\s*(\\d)(?!\\d|\\s*(?:ml|g|s)\\b|[.:]\\d)`).exec(clause)
         ?? new RegExp(`\\b(\\d)(?:st|nd|rd|th)\\s*${STEP_NOUN}?\\b`).exec(clause);
@@ -55,8 +58,8 @@ function markerOf(clause: string): Marker | undefined {
     const ordinal = numbered !== null && numbered.index <= 6 ? Number(numbered[1])
         : worded !== null ? ORDINAL_WORDS.indexOf(worded[1]) + 1 || 99
             : undefined;
-    const verb = /^(?:slowly\s+|gently\s+|then\s+|continue\s+)?(?:pour(?:ing)?|add|top up|fill|steep)\b/.test(clause)
-        && (volumesIn(clause).length > 0 || /^steep/.test(clause));
+    const verb = /^(?:(?:slowly|gently|then|continue|next|finally|now),?\s+)*(?:to\s+)?(?:pour(?:ing)?|add|top up|fill|steep)\b/.test(clause)
+        && (volumesIn(clause).length > 0 || REMAINING.test(clause) || /^steep/.test(clause));
     if (timed === null && !bloom && ordinal === undefined && !verb) return undefined;
     return {
         ...(timed !== null ? {start: seconds(timed)} : {}),
@@ -78,7 +81,7 @@ function volumesIn(text: string): number[] {
         .filter((value) => value > 0 && value <= 1500);
 }
 
-function readVolume(text: string): Pick<Step, "volume" | "mode" | "timesDose"> {
+function readVolume(text: string): Pick<Step, "volume" | "mode" | "timesDose" | "remaining"> {
     const water = waterText(text);
     const total = new RegExp(
         `\\b(?:to|until|reach(?:es|ing)?|total|target|scale)\\b[^\\d]{0,14}(\\d+(?:\\.\\d+)?)(?!\\d)(?:\\s*${WATER_UNIT}|(?!\\s*(?:s|sec\\w*|min\\w*|°|x|%)|[:.\\d]))`
@@ -89,6 +92,7 @@ function readVolume(text: string): Pick<Step, "volume" | "mode" | "timesDose"> {
         return /\+\s*\d|\b(?:add|another|more)\b/.test(water)
             ? {volume: first, mode: "add"} : {volume: first};
     }
+    if (REMAINING.test(water)) return {remaining: true};
     const multiple = /\b(\d(?:\.\d)?)\s*x\b|\bx\s*(\d(?:\.\d)?)\b/.exec(water);
     if (multiple !== null) return {timesDose: Number(multiple[1] ?? multiple[2])};
     if (/\b(?:double|twice)\b/.test(water)) return {timesDose: 2};
@@ -181,6 +185,8 @@ function middleOf(cell: TextCell): number {
 /** The columns of a table, if this row is its header. */
 function columnsOf(row: TextRow): Column[] | undefined {
     if (row.cells.length < 2 || /\d/.test(row.clean)) return undefined;
+    // "Dose, Water, Temp" heads the recipe's own figures and not its pours.
+    if (row.cells.some((cell) => /\b(?:dose|coffee|ratio|grind)\b/.test(cell.clean))) return undefined;
     const columns = row.cells.map((cell): Column => ({
         middle: middleOf(cell),
         kind: /\btime\b/.test(cell.clean) ? "time"

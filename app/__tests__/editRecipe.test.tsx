@@ -2306,37 +2306,37 @@ describe("custom overflow protection", () => {
     });
 });
 
-describe("a recipe read from a photo", () => {
+describe("a converted recipe", () => {
     const disabled = (label: string) =>
         screen.getByLabelText(label).props.accessibilityState.disabled;
 
-    async function renderPhotoDraft(photoChecks: string) {
+    async function renderConvertedDraft(conversionChecks: string) {
         mockSettings = {machineDeviceId: "AA:BB:CC:DD:EE:FF"};
-        mockParams = {recipeJSON: JSON.stringify(fixture()), photoChecks};
+        mockParams = {recipeJSON: JSON.stringify(fixture()), conversionChecks};
         await renderWithProviders(<EditRecipe/>);
     }
 
     it("cannot be saved, brewed or written until it has been checked", async () => {
-        await renderPhotoDraft(JSON.stringify(["The temperature was read as 93 °C."]));
+        await renderConvertedDraft(JSON.stringify(["The temperature was read as 93 °C."]));
 
         expect(screen.getByText(/read as 93 °C/)).toBeTruthy();
         expect(["Save", "Brew", "Write to Easy Mode or card"].map(disabled)).toEqual([true, true, true]);
 
         await fireEvent.press(screen.getByLabelText("I have checked the recipe"));
 
-        expect(screen.queryByTestId("photo-review")).toBeNull();
+        expect(screen.queryByTestId("conversion-review")).toBeNull();
         expect(["Save", "Brew", "Write to Easy Mode or card"].map(disabled)).toEqual([false, false, false]);
     });
 
-    it.each(["[]", "not json"])("asks even when the list is %s", async (photoChecks) => {
-        await renderPhotoDraft(photoChecks);
-        expect(screen.getByTestId("photo-review")).toBeTruthy();
+    it.each(["[]", "not json"])("asks even when the list is %s", async (conversionChecks) => {
+        await renderConvertedDraft(conversionChecks);
+        expect(screen.getByTestId("conversion-review")).toBeTruthy();
         expect(disabled("Save")).toBe(true);
     });
 
     it("leaves every other recipe alone", async () => {
         await renderEditor();
-        expect(screen.queryByTestId("photo-review")).toBeNull();
+        expect(screen.queryByTestId("conversion-review")).toBeNull();
         expect(disabled("Save")).toBe(false);
     });
 });

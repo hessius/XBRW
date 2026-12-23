@@ -99,7 +99,8 @@ export const MAX_DESCRIPTION = 60;
  * against it, so a new source cannot be added without deciding what a nameless
  * recipe from that source should be called.
  */
-export type RecipeSource = "read" | "import" | "duplicate" | "manual" | "brewmind" | "photo";
+export type RecipeSource = "read" | "import" | "duplicate" | "manual" | "brewmind"
+    | "photo" | "text" | "website" | "pdf";
 
 export function normaliseRecipeTags(tags: unknown): string[] {
     if (!Array.isArray(tags)) return [];

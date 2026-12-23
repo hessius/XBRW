@@ -589,7 +589,10 @@ class Recipe {
             // carries a coffee, and a card reading "Imported Recipe" would
             // lose the one thing that made this one different.
             brewmind:  "BrewMind Recipe",
-            photo:     "Recipe from Photo"
+            photo:     "Recipe from Photo",
+            text:      "Recipe from Text",
+            website:   "Recipe from Website",
+            pdf:       "Recipe from PDF"
         };
 
         if (this.source === "manual" || this.source === "duplicate" || this.createdAt === 0) {

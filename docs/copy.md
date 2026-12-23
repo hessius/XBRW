@@ -170,33 +170,40 @@ tray, and the overflow sheet.
 | `newRecipe.coffee.summary` | `components/NewRecipeSheet.tsx` (`DOORS.coffee.summary`) | Summary under the coffee preset door. | `15 g · 1:16 · grind 65 · OMNI` |
 | `newRecipe.tea.label` | `components/NewRecipeSheet.tsx` (`DOORS.tea.label`) | Doto label on the tea preset door. | `TEA` |
 | `newRecipe.tea.summary` | `components/NewRecipeSheet.tsx` (`DOORS.tea.summary`) | Summary under the tea preset door. | `5 g · 90 ml steeps · up to 3` |
-| `newRecipe.fromPhoto` | `components/NewRecipeSheet.tsx` (`FROM_PHOTO_HEADING`) | Doto heading above the photo door. Only in builds that can read a picture. | `FROM A PHOTO` |
-| `newRecipe.photo.label` | `components/NewRecipeSheet.tsx` (`PHOTO_LABEL`) | Doto label on the photo door. | `PHOTO OR SCREENSHOT` |
-| `newRecipe.photo.summary` | `components/NewRecipeSheet.tsx` (`PHOTO_SUMMARY`) | Summary under the photo door. | `Read a recipe off a bag, a card or a screen.` |
-| `newRecipe.photo.a11y` | `components/NewRecipeSheet.tsx` (a11y) | (a11y) The photo door. | `Read a recipe from a photo or screenshot` |
+| `newRecipe.convert.heading` | `components/NewRecipeSheet.tsx` (`CONVERT_HEADING`) | Doto heading above the converter's door. | `FROM SOMEWHERE ELSE` |
+| `newRecipe.convert.label` | `components/NewRecipeSheet.tsx` (`CONVERT_LABEL`) | Doto label on the door. | `CONVERT A RECIPE` |
+| `newRecipe.convert.summary` | `components/NewRecipeSheet.tsx` (`CONVERT_SUMMARY`) | Summary under the door. | `From a website, text, a photo or a PDF.` |
+| `newRecipe.convert.a11y` | `components/NewRecipeSheet.tsx` (a11y) | (a11y) The door. | `Convert a recipe from a website, text, a photo or a PDF` |
 | `newRecipe.withAi` | `components/NewRecipeSheet.tsx` (`WITH_AI_HEADING`) | Doto heading above the BrewMind door. | `WITH AI` |
 | `newRecipe.brewMind.label` | `components/NewRecipeSheet.tsx` (`BREWMIND_LABEL`) | Doto label on the BrewMind door. | `BREWMIND` |
 | `newRecipe.brewMind.summary` | `components/NewRecipeSheet.tsx` (`BREWMIND_SUMMARY`) | Summary under the BrewMind door. | `Pick a coffee. Bring back a recipe.` |
 | `newRecipe.brewMind.a11y` | `components/NewRecipeSheet.tsx` (a11y) | (a11y) The BrewMind door. | `Build a recipe with BrewMind` |
 | `newRecipe.brewMind.hint` | `components/NewRecipeSheet.tsx` (a11y) | (a11y) Hint for the BrewMind door. | `Opens BrewMind to pick a coffee, then brings the recipe back.` |
 
-### Photo sheet and review card (`components/PhotoRecipeSheet.tsx`, `components/PhotoReviewCard.tsx`)
+### Convert sheet and review card (`components/ConvertRecipeSheet.tsx`, `components/ConversionReviewCard.tsx`)
 
 | ID | Source | Context — when the user sees this | Current text |
 |----|--------|-----------------------------------|--------------|
-| `photo.sheet.title` | `components/PhotoRecipeSheet.tsx` | Title of the photo sheet. | `From a photo` |
-| `photo.intro` | `components/PhotoRecipeSheet.tsx` | Before a picture is given. | `Take a photo of a coffee bag or a brew guide, or choose a screenshot. The dose, water, temperature and pours are read on this phone, and the picture is not uploaded.` |
-| `photo.sources` | `components/PhotoRecipeSheet.tsx` | The two ways to give a picture. | `TAKE PHOTO`, `CHOOSE` |
-| `photo.reading` | `components/PhotoRecipeSheet.tsx` | While the picture is read. | `Reading the picture` |
-| `photo.beverage` | `components/PhotoRecipeSheet.tsx` | Under the coffee or tea choice. | `Coffee or tea cannot be changed later. Everything else can be corrected in the editor, before anything is saved or brewed.` |
-| `photo.open` | `components/PhotoRecipeSheet.tsx` | Opens the draft. | `OPEN IN EDITOR` |
-| `photo.nothing` | `components/PhotoRecipeSheet.tsx` | Text or not, there was no recipe. | `No recipe was found in that picture. Try a closer, straighter photo with the dose and the pours in view.` |
-| `photo.cameraDenied` | `components/PhotoRecipeSheet.tsx` | iOS, camera refused. | `XBRW++ is not allowed to use the camera. You can allow it in the phone's settings, or choose a picture instead.` |
-| `photo.unreadable` | `components/PhotoRecipeSheet.tsx` | The picture could not be opened. | `That picture could not be read. Try another one.` |
-| `photo.copy` | `components/PhotoRecipeSheet.tsx` | Copies what was recognised, for a report. | `COPY THE TEXT THAT WAS READ` |
-| `photo.review.title` | `components/PhotoReviewCard.tsx` | Heading over a recipe read from a picture. | `CHECK AGAINST THE PICTURE` |
-| `photo.review.body` | `components/PhotoReviewCard.tsx` | Under it. The doubts, written in `library/recipePhoto/recipeFromText.ts`, follow. | `This recipe was read from a picture, and numbers can be misread. Saving, brewing and writing open once you have checked it.` |
-| `photo.review.checked` | `components/PhotoReviewCard.tsx` | Confirms, and removes the card. | `CHECKED` |
+| `convert.sheet.title` | `components/ConvertRecipeSheet.tsx` | Title of the sheet. | `Convert a recipe` |
+| `convert.intro` | `components/ConvertRecipeSheet.tsx` | Before anything is given. | `Give it a recipe from somewhere else, and get a draft for xBloom. It is read on this phone. A link is opened from here, and nothing you add is uploaded.` |
+| `convert.field` | `components/ConvertRecipeSheet.tsx` | The one field, for a link or for text. | `A link, or the recipe's text` |
+| `convert.field.actions` | `components/ConvertRecipeSheet.tsx` | Under the field. | `PASTE`, `CONVERT` |
+| `convert.sources` | `components/ConvertRecipeSheet.tsx` | The other ways in. Only in builds that can read a picture. | `CAMERA`, `PHOTOS`, `PDF` |
+| `convert.reading` | `components/ConvertRecipeSheet.tsx` | While it is read. The noun is `picture`, `text`, `page` or `PDF`. | `Reading the {noun}` |
+| `convert.beverage` | `components/ConvertRecipeSheet.tsx` | Under the coffee or tea choice. | `Coffee or tea cannot be changed later. Everything else can be corrected in the editor, before anything is saved or brewed.` |
+| `convert.open` | `components/ConvertRecipeSheet.tsx` | Under a recipe that was found. | `START OVER`, `OPEN IN EDITOR` |
+| `convert.nothing.photo` | `components/ConvertRecipeSheet.tsx` | No recipe in a picture. | `No recipe was found in that picture. Try a closer, straighter photo with the dose and the pours in view.` |
+| `convert.nothing.website` | `components/ConvertRecipeSheet.tsx` | No recipe on a page. | `No recipe was found on that page. Some pages only fill in their text in a browser. Copy the recipe's text and paste it here, or use a screenshot.` |
+| `convert.nothing.text` | `components/ConvertRecipeSheet.tsx` | No recipe in text. | `No recipe was found in that text. It needs a dose and some water, or the pours.` |
+| `convert.nothing.pdf` | `components/ConvertRecipeSheet.tsx` | No recipe in a PDF. | `No recipe was found in that PDF. A screenshot of the page with the recipe may work better.` |
+| `convert.cameraDenied` | `components/ConvertRecipeSheet.tsx` | iOS, camera refused. | `XBRW++ is not allowed to use the camera. You can allow it in the phone's settings, or choose a picture instead.` |
+| `convert.unreachable` | `components/ConvertRecipeSheet.tsx` | The page did not answer. | `That page could not be opened. Check the link and your connection, or copy the recipe's text and paste it here.` |
+| `convert.notAPage` | `components/ConvertRecipeSheet.tsx` | The link is to a file. | `That link is not a web page. If it is a PDF or a picture, download it and choose the file here.` |
+| `convert.unreadable` | `components/ConvertRecipeSheet.tsx` | The file could not be opened. | `That {noun} could not be read. Try another one.` |
+| `convert.copy` | `components/ConvertRecipeSheet.tsx` | Copies what was read, for a report. | `COPY THE TEXT THAT WAS READ` |
+| `convert.review.title` | `components/ConversionReviewCard.tsx` | Heading over a converted recipe. | `CHECK AGAINST THE SOURCE` |
+| `convert.review.body` | `components/ConversionReviewCard.tsx` | Under it. The doubts, written in `library/recipeConversion/recipeFromText.ts`, follow. | `This recipe was converted from somewhere else, and numbers can be misread. Saving, brewing and writing open once you have checked it.` |
+| `convert.review.checked` | `components/ConversionReviewCard.tsx` | Confirms, and removes the card. | `CHECKED` |
 
 ### BrewMind browser (`components/BrewMindBrowser.tsx`)
 

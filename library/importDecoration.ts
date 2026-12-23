@@ -92,6 +92,20 @@ export function parseImportEntry(raw: string): ParsedImportEntry | null {
 }
 
 /**
+ * The same, but only for input that is certainly xBloom's: its own links, this
+ * app's import links and pod codes.
+ *
+ * The import field takes any address with an `id` in it. Where any web page may
+ * be given, a shop's `?id=12` has to stay a web page.
+ */
+export function xbloomEntry(raw: string): ParsedImportEntry | null {
+    const entry = parseImportEntry(raw);
+    if (entry === null || entry.source.kind === "xid" || parseBrewMindLink(raw.trim()) !== null) return entry;
+    const host = new URL(raw.trim()).hostname.toLowerCase();
+    return host === "xbloom.com" || host.endsWith(".xbloom.com") ? entry : null;
+}
+
+/**
  * Tags worth deriving from a coffee.
  *
  * Only the three closed vocabularies, and the tag is always the app's own
