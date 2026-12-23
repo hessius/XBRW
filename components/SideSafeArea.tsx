@@ -1,8 +1,11 @@
 import React, {useMemo} from "react";
-import {View} from "react-native";
+import {Dimensions, Platform, View} from "react-native";
 import {
     SafeAreaFrameContext, SafeAreaInsetsContext, useSafeAreaFrame, useSafeAreaInsets
 } from "react-native-safe-area-context";
+
+import {CameraCornerContext} from "@/hooks/useCameraCorner";
+import {cameraCorner, hidesStatusBar, HIDDEN_STATUS_TOP, NO_CORNER} from "@/library/foldingPhone";
 
 /**
  * The routes that lay out their own sides: they run a rail or a header's colour
@@ -15,41 +18,51 @@ const OWN_SIDES: ReadonlySet<string> = new Set([
 type Props = {route: string; children: React.ReactNode};
 
 /**
- * Keeps a screen out from under the clock and battery at the side.
+ * Keeps a screen clear of what the system or the hardware puts at its sides.
  *
- * An iPhone Duo puts them in a column down one side, closed and unfolded, and
- * they were drawn over the buttons at the right of Settings, Compare, Easy Mode
- * and Machine. Once around the navigator's screens rather than in each of them,
- * so a new screen has it without asking. The insets below it read zero at the
- * sides, or a child that clears them itself would do it twice, and the frame is
- * the width that is left. A screen that sizes a chart reads that frame and not
- * the window.
+ * Once around the navigator's screens rather than in each of them, so a new
+ * screen has it without asking. The insets below it read zero at the sides, or
+ * a child that clears them itself would do it twice, and the frame is the width
+ * that is left. A screen that sizes a chart reads that frame and not the window.
+ *
+ * On a closed iPhone Duo there is no side to clear, only the camera's corner,
+ * and that is the headers' business (`useCameraCorner`).
  *
  * Always the same tree: a phone that folds must not remount its screen.
  */
 export default function SideSafeArea({route, children}: Props) {
-    const insets = useSafeAreaInsets();
-    const own = OWN_SIDES.has(route);
-    const {top, bottom, left, right} = insets;
-    const inner = useMemo(
-        () => own ? {top, bottom, left, right} : {top, bottom, left: 0, right: 0},
-        [own, top, bottom, left, right]
+    const {top, bottom, left, right} = useSafeAreaInsets();
+    const {x, y, width, height} = useSafeAreaFrame();
+    const folding = hidesStatusBar(Platform.OS, Dimensions.get("screen"));
+    const corner = useMemo(
+        () => folding ? cameraCorner({width, height}, right) : NO_CORNER,
+        [folding, width, height, right]
     );
-    const frame = useSafeAreaFrame();
-    const {x, y, width, height} = frame;
+
+    const own = OWN_SIDES.has(route);
+    const clearTop = folding ? Math.max(top, HIDDEN_STATUS_TOP) : top;
+    // What the screen is left to clear, and what is cleared around it.
+    const insetLeft = own ? left : 0;
+    const insetRight = own && corner.width === 0 ? right : 0;
+    const paddingLeft = left - insetLeft;
+    const paddingRight = corner.width > 0 ? 0 : right - insetRight;
+
+    const inner = useMemo(
+        () => ({top: clearTop, bottom, left: insetLeft, right: insetRight}),
+        [clearTop, bottom, insetLeft, insetRight]
+    );
     const innerFrame = useMemo(
-        () => own ? {x, y, width, height}
-            : {x: x + left, y, width: width - left - right, height},
-        [own, x, y, width, height, left, right]
+        () => ({x: x + paddingLeft, y, width: width - paddingLeft - paddingRight, height}),
+        [x, y, width, height, paddingLeft, paddingRight]
     );
 
     return (
-        <View testID="side-safe-area" style={{
-            flex: 1, paddingLeft: left - inner.left, paddingRight: right - inner.right
-        }}>
+        <View testID="side-safe-area" style={{flex: 1, paddingLeft, paddingRight}}>
             <SafeAreaInsetsContext.Provider value={inner}>
                 <SafeAreaFrameContext.Provider value={innerFrame}>
-                    {children}
+                    <CameraCornerContext.Provider value={corner}>
+                        {children}
+                    </CameraCornerContext.Provider>
                 </SafeAreaFrameContext.Provider>
             </SafeAreaInsetsContext.Provider>
         </View>

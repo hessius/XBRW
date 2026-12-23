@@ -10,6 +10,7 @@ import PourProfile, {
     PROFILE_BLEED, PROFILE_STROKE_WIDTH, profileHeightAt
 } from "@/components/PourProfile";
 import {useAppearance} from "@/hooks/useAppearance";
+import {useCameraCorner} from "@/hooks/useCameraCorner";
 import type Pour from "@/library/Pour";
 
 /** How far the watermark runs past the slab before it is clipped. */
@@ -404,8 +405,9 @@ export default function RecipeHero({
     // it, so the screen has one surface at the top instead of a black strip
     // above a coloured card.
     const insets = useSafeAreaInsets();
+    const corner = useCameraCorner();
     const {width, fontScale} = useWindowDimensions();
-    const nameLayout = heroNameLayout(name, width, fontScale, {pours});
+    const nameLayout = heroNameLayout(name, width - corner.width, fontScale, {pours});
 
     // `pours` is the recipe's own array, mutated in place, and the watermark
     // reads each pour through a getter rather than a property — so there is
@@ -415,7 +417,8 @@ export default function RecipeHero({
     return (
         <YStack testID="recipe-hero" backgroundColor={accent}
                 borderBottomLeftRadius="$6" borderBottomRightRadius="$6"
-                paddingHorizontal={SLAB_PADDING_X} paddingTop={insets.top + 6}
+                paddingLeft={SLAB_PADDING_X} paddingRight={SLAB_PADDING_X + corner.width}
+                minHeight={corner.height} paddingTop={insets.top + 6}
                 paddingBottom={SLAB_PADDING_BOTTOM}
                 overflow="hidden">
             {/* No opacity on this wrapper. The stroke colour already carries its

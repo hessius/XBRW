@@ -17,7 +17,6 @@ node tools/foldable-shots/shoot.mjs --udid <DUO-UDID> --out <folder>
 ```
 
 Add `--pose cover` or `--only home,brew` to retake some; `shots.json` keeps the rest.
-`--fullscreen` takes the same pictures with the clock and battery hidden.
 
 `views.mjs` lists the views and the positions. Never install this build on a
 phone that holds a real library.

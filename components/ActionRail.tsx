@@ -8,7 +8,7 @@ import DotMatrixText from "@/components/DotMatrixText";
 import type {DotIconName} from "@/constants/dotIcons";
 import {useAppearance} from "@/hooks/useAppearance";
 import {useBottomInset} from "@/hooks/useBottomInset";
-import {railPlace} from "@/library/wideLayout";
+import {RAIL_WIDTH} from "@/library/wideLayout";
 
 export type RailAction = {
     key: string;
@@ -28,7 +28,7 @@ type Props = {
     actions: readonly RailAction[];
     /** The recipe the actions are about. */
     accent: string;
-    /** The trailing safe-area inset. `railPlace` says whether the rail stands in it. */
+    /** The trailing safe-area inset. The rail stands inside it. */
     insetRight: number;
     /** A sheet or the NFC ceremony is over the screen. */
     covered?: boolean;
@@ -50,25 +50,18 @@ export default function ActionRail({
     const insets = useSafeAreaInsets();
     const bottomInset = useBottomInset();
     const {fill, onAccent} = appearance.recipe(accent);
-    const place = railPlace(insetRight);
-    const inColumn = place.beside === 0;
 
     return (
         <YStack testID={testID} collapsable={false}
-                position="absolute" top={0} bottom={0} right={inColumn ? 0 : insetRight} width={place.width}
+                position="absolute" top={0} bottom={0} right={insetRight} width={RAIL_WIDTH}
                 backgroundColor={palette.base}
-                // The system draws no line beside its own column.
-                borderLeftWidth={inColumn ? 0 : 1} borderLeftColor={palette.line}
+                borderLeftWidth={1} borderLeftColor={palette.line}
                 accessibilityElementsHidden={covered}
                 importantForAccessibility={covered ? "no-hide-descendants" : "auto"}>
-            {/* A margin and not padding, so a rail too tall for the screen
-                scrolls under the clock's lower edge and never behind it. */}
             <ScrollView showsVerticalScrollIndicator={false}
-                        style={{marginTop: place.clearTop}}
                         contentContainerStyle={{
-                            gap: 8, paddingLeft: place.paddingLeft,
-                            paddingRight: place.paddingRight,
-                            paddingTop: Math.max(0, insets.top - place.clearTop) + 12, paddingBottom: bottomInset + 12
+                            gap: 8, paddingHorizontal: 8,
+                            paddingTop: insets.top + 12, paddingBottom: bottomInset + 12
                         }}>
                 {actions.map((action) => {
                     const disabled = action.disabled ?? false;

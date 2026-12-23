@@ -113,7 +113,7 @@ import {asTemperatureUnit, type TemperatureUnit} from "@/library/units";
 import {tagKey} from "@/library/tagKey";
 import {shareBlockReason} from "@/library/shareLink";
 import {type Settings} from "@/library/Settings";
-import {homePanes, railPlace} from "@/library/wideLayout";
+import {homePanes, RAIL_WIDTH} from "@/library/wideLayout";
 import {UNCLIPPED_LIST} from "@/constants/lists";
 import {STABLE_HOST} from "@/constants/views";
 
@@ -1408,9 +1408,8 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     //
     // Not while picking a shelf's members, where a tap ticks a row, and not in
     // an empty library, which has nothing to show beside itself.
-    const railWidth = railPlace(sideInsets.right).beside;
     const panes = wide !== null && !picker.active && !wholeLibraryEmpty
-        ? homePanes(wide, railWidth) : null;
+        ? homePanes(wide) : null;
     const overview = panes === null ? undefined
         : library.recipes.find((recipe) => recipe.uuid === selectedUuid)
             ?? library.allRecipes().find((recipe) => recipe.uuid === selectedUuid)
@@ -1472,7 +1471,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
             <YStack {...STABLE_HOST} testID="home-content" flex={1} backgroundColor={palette.base}
                     paddingLeft={sideInsets.left}
                     paddingRight={sideInsets.right
-                        + (panes === null ? 0 : panes.detail + railWidth)}
+                        + (panes === null ? 0 : panes.detail + RAIL_WIDTH)}
                     accessibilityElementsHidden={screenCovered}
                     importantForAccessibility={screenCovered ? "no-hide-descendants" : "auto"}>
                 {picker.active ? (
@@ -1825,7 +1824,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
             {panes !== null && overview !== undefined && (
                 <>
                     <YStack {...STABLE_HOST} testID="home-overview" position="absolute"
-                            top={0} bottom={0} right={sideInsets.right + railWidth}
+                            top={0} bottom={0} right={sideInsets.right + RAIL_WIDTH}
                             width={panes.detail} backgroundColor={palette.base}
                             borderLeftWidth={1} borderLeftColor={palette.line}
                             accessibilityElementsHidden={screenCovered}

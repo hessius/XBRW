@@ -1,7 +1,7 @@
 import {useFonts} from 'expo-font';
 import {DarkTheme, DefaultTheme, SplashScreen, Stack, ThemeProvider} from 'expo-router';
 import React, {useEffect, useRef, useState} from 'react';
-import {Platform, View} from 'react-native';
+import {Dimensions, Platform, View} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {TamaguiProvider} from 'tamagui';
 import config from '../tamagui.config' // your configuration
@@ -23,6 +23,7 @@ import {AppearanceProvider, useAppearance} from '@/hooks/useAppearance';
 import {useNativeAppearance} from '@/hooks/useNativeAppearance';
 import {notify} from '@/components/XbrwToast';
 import {brewPresentation} from '@/library/brewPresentation';
+import {hidesStatusBar} from '@/library/foldingPhone';
 
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
@@ -87,6 +88,13 @@ function AppFrame() {
     const {scheme, palette} = appearance;
     useNativeAppearance(appearance);
     const [splashDone, setSplashDone] = useState(false);
+    const statusBarStyle = scheme === "light" ? "dark" as const : "light" as const;
+    // iOS asks each screen, a full screen modal included, and ignores a request
+    // made for the whole app. `UIViewControllerBasedStatusBarAppearance` in
+    // app.json is what makes it ask.
+    const statusBar = Platform.OS !== "ios" ? {} : {
+        statusBarStyle, statusBarHidden: hidesStatusBar(Platform.OS, Dimensions.get("screen"))
+    };
     const navigationBase = scheme === "light" ? DefaultTheme : DarkTheme;
     const navigationTheme = {
         ...navigationBase,
@@ -125,6 +133,7 @@ function AppFrame() {
                                 <SideSafeArea route={route.name}>{children}</SideSafeArea>
                             )}
                             screenOptions={{
+                                ...statusBar,
                                 headerStyle:      {
                                     backgroundColor: palette.base
                                 },
@@ -207,7 +216,8 @@ function AppFrame() {
                         <RouteWatcher/>
                         <LiveBrewBar/>
                         <Toasts/>
-                        <StatusBar hidden={false} style={scheme === "light" ? "dark" : "light"}/>
+                        {Platform.OS === "android"
+                            && <StatusBar hidden={false} style={statusBarStyle}/>}
                         {Platform.OS === "android" && <NavigationBar style="auto"/>}
                     </LiveBrewProvider>
                 </View>

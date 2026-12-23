@@ -11,6 +11,7 @@ import {useAppearance} from "@/hooks/useAppearance";
 import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {Settings} from "@/library/Settings";
 import Recipe from "@/library/Recipe";
+import {FOLDED, restoreWindow, setWindow, UNFOLDED} from "@/test-utils/foldable";
 import {renderWithProviders} from "@/test-utils/render";
 import {THEME_IDS} from "@/library/appearance";
 
@@ -18,6 +19,7 @@ const mockMount = jest.fn();
 const mockUnmount = jest.fn();
 const mockBrew = jest.fn(async () => {});
 let mockNavigationTheme: {dark: boolean; colors: Record<string, string>; fonts: unknown};
+const mockStack = jest.fn();
 let mockSettings: Settings;
 
 jest.mock("expo-font", () => ({...jest.requireActual("expo-font"), useFonts: jest.fn(() => [true])}));
@@ -34,7 +36,10 @@ jest.mock("expo-router", () => {
         colors: {primary: "base", background: "base", card: "base", text: "base", border: "base", notification: "base"},
         fonts: {regular: {fontFamily: "navigation-font", fontWeight: "400"}}
     };
-    const Stack = () => <MockProbe/>;
+    const Stack = ({screenOptions}: {screenOptions: object}) => {
+        mockStack(screenOptions);
+        return <MockProbe/>;
+    };
     Stack.Screen = function MockScreen() { return null; };
     return {
         DarkTheme: {...base, dark: true}, DefaultTheme: {...base, dark: false},
@@ -110,7 +115,12 @@ it("mounts persisted Light on OS dark and preserves the real run owner and edito
         expect(mockNavigationTheme.fonts).toEqual({regular: {fontFamily: "navigation-font", fontWeight: "400"}});
         expect(screen.getByTestId("route")).toHaveStyle({backgroundColor: palette.base});
         expect(screen.getByText(`toast:${theme}/original`)).toBeTruthy();
-        expect(screen.getByTestId("native-status")).toHaveTextContent(`${scheme === "light" ? "dark" : "light"}/false`);
+        const statusBarStyle = scheme === "light" ? "dark" : "light";
+        if (Platform.OS === "ios") {
+            expect(mockStack).toHaveBeenLastCalledWith(expect.objectContaining({statusBarStyle, statusBarHidden: false}));
+        } else {
+            expect(screen.getByTestId("native-status")).toHaveTextContent(`${statusBarStyle}/false`);
+        }
         expect(Appearance.setColorScheme).toHaveBeenLastCalledWith(scheme);
         expect(SystemUI.setBackgroundColorAsync).toHaveBeenLastCalledWith(palette.base);
         expect(screen.getByDisplayValue("unsaved draft")).toBeTruthy();
@@ -133,3 +143,18 @@ it("keeps the OS splash until fonts and the application frame are ready", async 
     expect(screen.getByTestId("route")).toBeTruthy();
     expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
 });
+
+if (Platform.OS === "ios") {
+    it("hides the clock and battery on a folding iPhone, however it is held", async () => {
+        try {
+            for (const size of [FOLDED, UNFOLDED]) {
+                setWindow(size);
+                const view = await renderWithProviders(<RootLayout/>);
+                expect(mockStack).toHaveBeenLastCalledWith(expect.objectContaining({statusBarHidden: true}));
+                await view.unmount();
+            }
+        } finally {
+            restoreWindow();
+        }
+    });
+}

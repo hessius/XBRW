@@ -19,10 +19,6 @@ const swapped = {
 const config = getDefaultConfig(root);
 const before = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, name, platform) => {
-    // The clock and battery, which a picture can ask to be hidden.
-    if (name === "expo-router" && context.originModulePath === path.join(root, "app/_layout.tsx")) {
-        return {type: "sourceFile", filePath: path.join(fixtures, "router.js")};
-    }
     const found = (before ?? context.resolveRequest)(context, name, platform);
     const fixture = found.type === "sourceFile" ? swapped[found.filePath] : undefined;
     return fixture === undefined ? found

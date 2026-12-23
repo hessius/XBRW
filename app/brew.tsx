@@ -77,6 +77,7 @@ import {
 import Recipe from "@/library/Recipe";
 import RecipeDatabase from "@/library/RecipeDatabase";
 import {SCREEN_PADDING} from "@/constants/layout";
+import {useCameraCorner} from "@/hooks/useCameraCorner";
 import {useWideLayout} from "@/hooks/useWideLayout";
 import {ladderPane, type Box} from "@/library/wideLayout";
 import {STABLE_HOST} from "@/constants/views";
@@ -251,6 +252,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     // the window, so the window is only the guess until it has been laid out.
     const [box, setBox] = useState<Box | null>(null);
     const {wide, insets: sides} = useWideLayout(box ?? undefined);
+    const corner = useCameraCorner();
 
     // A local recipe from the route params. Used for the first render (before
     // RunOwner in the provider has its first tick) and for `total` below.
@@ -661,7 +663,8 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
             {running && <BrewWakeLock />}
             {/* The nav row the mockup drew. `brew` is declared in the navigator
                 with `headerShown: false`, so this is the only bar. */}
-            <XStack alignItems="center" gap="$2">
+            <XStack alignItems="center" gap="$2" paddingRight={corner.width}
+                    minHeight={Math.max(0, corner.height - topPadding)}>
                 <Pressable accessibilityRole="button" accessibilityLabel="Close"
                            style={styles.close} onPress={() => router.back()}>
                     <DotIcon name="chevron-down" size={16} color={palette.dim} />

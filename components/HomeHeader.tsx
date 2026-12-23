@@ -9,6 +9,7 @@ import MachineDot from "@/components/MachineDot";
 import {TITLE_FONT_SIZE, TITLE_FONT_SIZE_COMPACT} from "@/components/ScreenTitle";
 import type {MachineColour} from "@/constants/colors";
 import {useAppearance} from "@/hooks/useAppearance";
+import {useCameraCorner} from "@/hooks/useCameraCorner";
 import type {DotIconName} from "@/constants/dotIcons";
 import {DURATION, EASING, useReducedMotion} from "@/constants/motion";
 import type {LinkStatus} from "@/hooks/useMachine";
@@ -135,6 +136,7 @@ export default function HomeHeader({
     onSettings
 }: Props) {
     const insets = useSafeAreaInsets();
+    const corner = useCameraCorner();
 
     const reduced = useReducedMotion();
 
@@ -172,7 +174,8 @@ export default function HomeHeader({
                 overridden by it, dropping the header lower than it used to sit. */}
             <XStack testID="home-header"
                     alignItems="center" justifyContent="space-between" gap="$2"
-                    paddingHorizontal="$3" paddingBottom="$2">
+                    paddingLeft="$3" paddingRight={12 + corner.width} paddingBottom="$2"
+                    minHeight={Math.max(0, corner.height - insets.top - 8)}>
                 <HomeTitle count={count} collapsed={collapsed}
                            fontSize={collapsed ? TITLE_FONT_SIZE_COMPACT : TITLE_FONT_SIZE}/>
 

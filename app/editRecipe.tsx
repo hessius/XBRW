@@ -7,7 +7,7 @@ import router from "@/hooks/steadyRouter";
 import {openEasyModeRecipe} from "@/hooks/useEasyModeSlots";
 import {libraryRecipeForSlot, slotRecipeProblem} from "@/library/slots/slotSource";
 import React, {useEffect, useRef, useState} from "react";
-import {Pressable, ScrollView, Share, View, useWindowDimensions} from "react-native";
+import {Platform, Pressable, ScrollView, Share, View, useWindowDimensions} from "react-native";
 import Animated, {FadeIn, FadeOut, SlideInDown, SlideOutDown} from "react-native-reanimated";
 import {Text, XStack, YStack} from "tamagui";
 
@@ -58,8 +58,9 @@ import {
 } from "@/hooks/useBrewHistory";
 import {useSetting} from "@/hooks/useSetting";
 import {useWideLayout} from "@/hooks/useWideLayout";
+import {clockStyleOver} from "@/constants/colors";
 import {resolveAccent} from "@/library/accent";
-import {railPlace, type SideInsets} from "@/library/wideLayout";
+import {RAIL_WIDTH, type SideInsets} from "@/library/wideLayout";
 import {CARD_GRIND_MIN, grindBand} from "@/library/grindBands";
 import {BLE_GRIND_SIZE} from "@/library/cardLimits";
 import {parseCapture} from "@/library/cardDiagnostics";
@@ -928,12 +929,10 @@ export default function EditRecipe(
     // of the two was open, so folding returns to it.
     const {width: windowWidth} = useWindowDimensions();
     const {wide, insets: sideInsets} = useWideLayout();
-    /** What the rail takes from the deck. None where it stands under the clock. */
-    const railWidth = wide === null ? 0 : railPlace(sideInsets.right).beside;
     const sideBySide = wide !== null && deck !== "about";
     const actionBarHeight = wide === null ? barHeight : 0;
     const deckWidth = wide === null
-        ? windowWidth - sideInsets.left - sideInsets.right : wide - railWidth;
+        ? windowWidth - sideInsets.left - sideInsets.right : wide - RAIL_WIDTH;
     const paneWidth = sideBySide ? Math.floor(deckWidth / 2) : deckWidth;
 
     // Layout facts, not state: nothing on screen changes when a stage moves,
@@ -1105,6 +1104,15 @@ export default function EditRecipe(
     // the EXPLAIN caption can be drawn in the recipe's accent. Falls back to a
     // neutral tint on the render where the recipe has not resolved yet.
     const accent = recipe ? resolveAccent(recipe) : palette.dim;
+
+    // The accent runs up behind the clock, so the clock follows its ink and not
+    // the theme's. Android's bar is the root layout's.
+    const clockStyle = recipe ? clockStyleOver(appearance.recipe(accent).onAccent) : null;
+    useEffect(() => {
+        if (Platform.OS === "ios" && clockStyle !== null) {
+            navigation.setOptions({statusBarStyle: clockStyle});
+        }
+    }, [navigation, clockStyle]);
 
     // Read once, when the screen opens: a brew cannot be recorded from inside
     // the editor, so there is nothing for a subscription here to hear. The
@@ -1488,7 +1496,7 @@ export default function EditRecipe(
                     importantForAccessibility={screenCovered ? "no-hide-descendants" : "auto"}>
             <YStack {...STABLE_HOST} testID="editor-deck" flex={1}
                     paddingLeft={sideInsets.left}
-                    paddingRight={sideInsets.right + railWidth}
+                    paddingRight={sideInsets.right + (wide === null ? 0 : RAIL_WIDTH)}
                     accessibilityElementsHidden={deckCovered}
                     importantForAccessibility={deckCovered ? "no-hide-descendants" : "auto"}>
             {/* Outside the scroll view, so it is the screen's header rather
@@ -1688,7 +1696,7 @@ export default function EditRecipe(
                             actionBarHeight={actionBarHeight}
                             sides={{
                                 left:  sideInsets.left,
-                                right: sideInsets.right + railWidth
+                                right: sideInsets.right + (wide === null ? 0 : RAIL_WIDTH)
                             }}
                             twoColumns={wide !== null}
                             onChange={setQuickEditAdjustments}

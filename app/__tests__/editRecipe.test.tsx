@@ -2350,3 +2350,10 @@ describe("on an unfolded phone", () => {
         expect(screen.getByLabelText("Recipe ID")).toBe(typing);
     });
 });
+
+if (Platform.OS === "ios") {
+    it("draws the clock in the ink of the accent behind it", async () => {
+        await renderEditor();
+        expect(mockSetOptions).toHaveBeenCalledWith({statusBarStyle: "dark"});
+    });
+}
