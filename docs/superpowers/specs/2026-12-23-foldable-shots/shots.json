@@ -46,11 +46,6 @@
       "pose": "open-landscape"
     },
     {
-      "file": "history-folded--open-landscape.webp",
-      "view": "history-folded",
-      "pose": "cover"
-    },
-    {
       "file": "record--open-landscape.webp",
       "view": "record",
       "pose": "open-landscape"
@@ -83,6 +78,11 @@
     {
       "file": "brew-done--open-landscape.webp",
       "view": "brew-done",
+      "pose": "open-landscape"
+    },
+    {
+      "file": "brew-done-wide--open-landscape.webp",
+      "view": "brew-done-wide",
       "pose": "open-landscape"
     },
     {
@@ -183,6 +183,11 @@
     {
       "file": "brew-done--open-landscape-flipped.webp",
       "view": "brew-done",
+      "pose": "open-landscape-flipped"
+    },
+    {
+      "file": "brew-done-wide--open-landscape-flipped.webp",
+      "view": "brew-done-wide",
       "pose": "open-landscape-flipped"
     },
     {
@@ -366,6 +371,11 @@
       "pose": "half"
     },
     {
+      "file": "brew-done-wide--half.webp",
+      "view": "brew-done-wide",
+      "pose": "half"
+    },
+    {
       "file": "compare--half.webp",
       "view": "compare",
       "pose": "half"
@@ -384,6 +394,106 @@
       "file": "machine--half.webp",
       "view": "machine",
       "pose": "half"
+    },
+    {
+      "file": "home--half-portrait.webp",
+      "view": "home",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "home-selected--half-portrait.webp",
+      "view": "home-selected",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "home-tune--half-portrait.webp",
+      "view": "home-tune",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "editor--half-portrait.webp",
+      "view": "editor",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "editor-stage--half-portrait.webp",
+      "view": "editor-stage",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "editor-tune--half-portrait.webp",
+      "view": "editor-tune",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "editor-about--half-portrait.webp",
+      "view": "editor-about",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "history--half-portrait.webp",
+      "view": "history",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "history-recipe--half-portrait.webp",
+      "view": "history-recipe",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "record--half-portrait.webp",
+      "view": "record",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "record-no-trace--half-portrait.webp",
+      "view": "record-no-trace",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "brew--half-portrait.webp",
+      "view": "brew",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "brew-paused--half-portrait.webp",
+      "view": "brew-paused",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "brew-long--half-portrait.webp",
+      "view": "brew-long",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "brew-blocked--half-portrait.webp",
+      "view": "brew-blocked",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "brew-done--half-portrait.webp",
+      "view": "brew-done",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "compare--half-portrait.webp",
+      "view": "compare",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "settings--half-portrait.webp",
+      "view": "settings",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "easy-mode--half-portrait.webp",
+      "view": "easy-mode",
+      "pose": "half-portrait"
+    },
+    {
+      "file": "machine--half-portrait.webp",
+      "view": "machine",
+      "pose": "half-portrait"
     },
     {
       "file": "home--cover.webp",
@@ -408,6 +518,11 @@
     {
       "file": "history-recipe--cover.webp",
       "view": "history-recipe",
+      "pose": "cover"
+    },
+    {
+      "file": "history-folded--open-landscape.webp",
+      "view": "history-folded",
       "pose": "cover"
     },
     {
@@ -482,7 +597,11 @@
     },
     {
       "id": "half",
-      "name": "Half folded"
+      "name": "Half folded, landscape"
+    },
+    {
+      "id": "half-portrait",
+      "name": "Half folded, portrait"
     },
     {
       "id": "cover",
@@ -492,12 +611,12 @@
   "views": [
     {
       "id": "home",
-      "name": "Library",
+      "name": "Before a recipe is chosen",
       "group": "Home"
     },
     {
       "id": "home-selected",
-      "name": "Another recipe chosen",
+      "name": "A recipe chosen",
       "group": "Home"
     },
     {
@@ -576,24 +695,29 @@
       "group": "Live brew"
     },
     {
+      "id": "brew-done-wide",
+      "name": "Finished, chart at full width",
+      "group": "Live brew"
+    },
+    {
       "id": "compare",
       "name": "Compare two brews",
-      "group": "Not designed for the open screen yet"
+      "group": "Other pages"
     },
     {
       "id": "settings",
       "name": "Settings",
-      "group": "Not designed for the open screen yet"
+      "group": "Other pages"
     },
     {
       "id": "easy-mode",
       "name": "Easy Mode",
-      "group": "Not designed for the open screen yet"
+      "group": "Other pages"
     },
     {
       "id": "machine",
       "name": "Machine",
-      "group": "Not designed for the open screen yet"
+      "group": "Other pages"
     }
   ]
 }
