@@ -46,7 +46,7 @@ async function open(url) {
  */
 async function settle() {
     let last;
-    for (const end = Date.now() + 12_000; Date.now() < end; await wait(250)) {
+    for (const end = Date.now() + 60_000; Date.now() < end; await wait(250)) {
         const seen = [];
         const walk = ({AXLabel, frame, children}) => {
             // Rounded, and in a fixed order: the raw output is in neither.
