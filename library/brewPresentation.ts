@@ -1,6 +1,7 @@
 import {Dimensions, Platform} from "react-native";
 
-import {wideWidth} from "@/library/wideLayout";
+import {isHalfFolded} from "@/hooks/useHalfFolded";
+import {foldOf, wideWidth} from "@/library/wideLayout";
 
 export type BrewPresentation = "modal" | "fullScreenModal";
 
@@ -21,7 +22,8 @@ export function brewPresentation(key: string): BrewPresentation {
     if (known !== undefined) return known;
     const {width, height, fontScale} = Dimensions.get("window");
     const wide = Platform.OS === "ios"
-        && wideWidth({width, height}, {left: 0, right: 0}, fontScale) !== null;
+        && (wideWidth({width, height}, {left: 0, right: 0}, fontScale) !== null
+            || foldOf({width, height}, height, isHalfFolded()) !== null);
     const presentation = wide ? "fullScreenModal" : "modal";
     chosen.set(key, presentation);
     return presentation;

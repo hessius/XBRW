@@ -1,10 +1,11 @@
 // app/__tests__/brewHistory.test.tsx
 import React from "react";
+import {StyleSheet} from "react-native";
 import {fireEvent, screen, waitFor, within} from "@testing-library/react-native";
 
 import BrewHistory from "@/app/brewHistory";
 import {renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
-import {FOLDED, fold, restoreWindow, setWindow, UNFOLDED} from "@/test-utils/foldable";
+import {FOLDED, fold, halfFold, restoreWindow, setWindow, UNFOLDED, UPRIGHT} from "@/test-utils/foldable";
 import type {StoredBrew} from "@/library/BrewDatabase";
 import {sharedSettings} from "@/hooks/useSetting";
 
@@ -389,4 +390,21 @@ describe("brew history on an unfolded phone", () => {
         await fireEvent.press(screen.getByLabelText("Edit brews"));
         expect(screen.queryByTestId("brew-history-record")).toBeNull();
     });
+});
+
+it("puts the record above the table when standing half folded", async () => {
+    setWindow(UPRIGHT);
+    try {
+        mockFilter = undefined;
+        mockBrews = makeBrews();
+        await renderWithProviders(<BrewHistory/>);
+        expect(screen.queryByTestId("brew-table-row")).toBeNull();
+        await halfFold(true);
+        expect(screen.getAllByTestId("brew-table-row")).toHaveLength(2);
+        const record = StyleSheet.flatten(screen.getByTestId("brew-record-content").props.style);
+        const table = StyleSheet.flatten(screen.getByTestId("brew-history-content").props.style);
+        expect(record.height).toBeLessThan(table.paddingTop as number);
+    } finally {
+        restoreWindow();
+    }
 });

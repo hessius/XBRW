@@ -4,6 +4,7 @@ import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {XStack, YStack} from "tamagui";
 
 import DotIcon from "@/components/DotIcon";
+import Collapsible from "@/components/Collapsible";
 import HomeTitle from "@/components/HomeTitle";
 import MachineDot from "@/components/MachineDot";
 import {TITLE_FONT_SIZE, TITLE_FONT_SIZE_COMPACT} from "@/components/ScreenTitle";
@@ -62,12 +63,9 @@ function Action({icon, label, onPress, active = false, disabled = false}: Action
     );
 }
 
-type Props = {
-    count: number;
-    /** Whether the list has scrolled far enough for the tiles to have gone. */
+/** What {@link HomeKeys} draws, in the header or on the rail. */
+type KeysProps = {
     collapsed: boolean;
-    /** False until sub-project 5 gives import a way to be handed a recipe. */
-    canImport?: boolean;
     /** The machine link status, for the dot. */
     machineStatus?: LinkStatus;
     /** The tank is low on a machine with no tap, for the dot's one-off warning. */
@@ -84,8 +82,6 @@ type Props = {
      * opens the machine picker; absent, a hold does what a tap does.
      */
     onMachineLongPress?: () => void;
-    /** Called when the user taps TRY NOW in the popover. */
-    onMachineConnect?: () => void;
     /**
      * Opens the brew history.
      *
@@ -93,6 +89,56 @@ type Props = {
      * empty rather than draw a button onto a screen with nothing behind it.
      */
     onBrewHistory?: () => void;
+    onSettings: () => void;
+};
+
+/** The buttons that leave the library, or ask about the machine. */
+export function HomeKeys({
+    collapsed, machineStatus, machineAlarm = false, onMachinePress = () => undefined,
+    machine, onMachineLongPress, onBrewHistory, onSettings
+}: KeysProps) {
+    return (
+        <>
+            {machineStatus !== undefined && (
+                <MachineDot
+                    status={machineStatus}
+                    collapsed={collapsed}
+                    alarm={machineAlarm}
+                    machine={machine}
+                    onPress={onMachinePress}
+                    onLongPress={onMachineLongPress}
+                    accessibilityHint={onMachineLongPress === undefined
+                        ? undefined
+                        : "Shows the machine panel. Hold to switch machines."}
+                    longPressActionLabel={onMachineLongPress === undefined
+                        ? undefined
+                        : "Switch machine"}
+                />
+            )}
+            {/* History belongs here rather than beside the search and the
+                filters: those act on the library that is on screen, and this
+                leaves it for a different screen. */}
+            {onBrewHistory !== undefined && (
+                <Action icon="history" label="Brew history" onPress={onBrewHistory}/>
+            )}
+            <Action icon="settings" label="Settings" onPress={onSettings}/>
+        </>
+    );
+}
+
+type Props = KeysProps & {
+    count: number;
+    /** Whether the list has scrolled far enough for the tiles to have gone. */
+    collapsed: boolean;
+    /**
+     * The title and the keys stand on the rail beside this column, so the
+     * header is down to what is only ever here.
+     */
+    inRail?: boolean;
+    /** False until sub-project 5 gives import a way to be handed a recipe. */
+    canImport?: boolean;
+    /** Called when the user taps TRY NOW in the popover. */
+    onMachineConnect?: () => void;
     /**
      * Rendered directly beneath the header row.
      *
@@ -103,7 +149,6 @@ type Props = {
     onScan: () => void;
     onImport: () => void;
     onNew: () => void;
-    onSettings: () => void;
 };
 
 /**
@@ -121,10 +166,11 @@ type Props = {
 export default function HomeHeader({
     count,
     collapsed,
+    inRail = false,
     canImport = true,
     machineStatus,
-    machineAlarm = false,
-    onMachinePress = () => undefined,
+    machineAlarm,
+    onMachinePress,
     machine,
     onMachineLongPress,
     onMachineConnect = () => undefined,
@@ -163,6 +209,15 @@ export default function HomeHeader({
         opacity: fade.value
     }));
 
+    const arriving = (
+        <XStack alignItems="center" width={SLIDE_WIDTH}>
+            <Action icon="scan" label="Read a card" onPress={onScan}/>
+            <Action icon="import" label="Import a recipe"
+                    disabled={!canImport} onPress={onImport}/>
+            <Action icon="plus" label="Create a recipe" onPress={onNew}/>
+        </XStack>
+    );
+
     return (
         // The screen has no navigation bar to clear the status bar for it, so
         // the header carries the top inset itself -- on the wrapper now, so
@@ -172,6 +227,11 @@ export default function HomeHeader({
             {/* The row's spacing is bottom-only: the top spacing is the wrapper's
                 inset, and a top padding here would add to it rather than be
                 overridden by it, dropping the header lower than it used to sit. */}
+            {inRail ? (
+                <Collapsible open={collapsed}>
+                    <XStack paddingHorizontal="$2">{arriving}</XStack>
+                </Collapsible>
+            ) : (
             <XStack testID="home-header"
                     alignItems="center" justifyContent="space-between" gap="$2"
                     paddingLeft="$3" paddingRight={12 + corner.width} paddingBottom="$2"
@@ -199,40 +259,16 @@ export default function HomeHeader({
                                    importantForAccessibility={
                                        collapsed ? "auto" : "no-hide-descendants"
                                    }>
-                        <XStack alignItems="center" width={SLIDE_WIDTH}>
-                            <Action icon="scan" label="Read a card" onPress={onScan}/>
-                            <Action icon="import" label="Import a recipe"
-                                    disabled={!canImport} onPress={onImport}/>
-                            <Action icon="plus" label="Create a recipe" onPress={onNew}/>
-                        </XStack>
+                        {arriving}
                     </Animated.View>
-                    {machineStatus !== undefined && (
-                        <MachineDot
-                            status={machineStatus}
-                            collapsed={collapsed}
-                            alarm={machineAlarm}
-                            machine={machine}
-                            onPress={onMachinePress}
-                            onLongPress={onMachineLongPress}
-                            accessibilityHint={onMachineLongPress === undefined
-                                ? undefined
-                                : "Shows the machine panel. Hold to switch machines."}
-                            longPressActionLabel={onMachineLongPress === undefined
-                                ? undefined
-                                : "Switch machine"}
-                        />
-                    )}
-                    {/* The slot the edit toggle left when it moved down into
-                        the rail. History belongs here rather than in the rail:
-                        the rail's controls all act on the library that is on
-                        screen, and this leaves it for a different screen. */}
-                    {onBrewHistory !== undefined && (
-                        <Action icon="history" label="Brew history"
-                                onPress={onBrewHistory}/>
-                    )}
-                    <Action icon="settings" label="Settings" onPress={onSettings}/>
+                    <HomeKeys collapsed={collapsed} machineStatus={machineStatus}
+                              machineAlarm={machineAlarm} machine={machine}
+                              onMachinePress={onMachinePress}
+                              onMachineLongPress={onMachineLongPress}
+                              onBrewHistory={onBrewHistory} onSettings={onSettings}/>
                 </XStack>
             </XStack>
+            )}
             {machinePanel}
         </YStack>
     );

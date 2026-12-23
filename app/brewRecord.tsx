@@ -14,6 +14,7 @@ import CompareWithSheet from "@/components/CompareWithSheet";
 import StageDetail from "@/components/StageDetail";
 import TeaStageDetail from "@/components/TeaStageDetail";
 import DotMatrixText from "@/components/DotMatrixText";
+import WidenKey from "@/components/WidenKey";
 import HistoricalColourNotice from "@/components/HistoricalColourNotice";
 import {historicalAccent} from "@/library/brew/historicalColour";
 
@@ -168,7 +169,7 @@ function getSharedLookup(): RecipeLookup {
 export type EmbeddedRecord = {
     id: string;
     /** Where the content goes, or null for the whole screen with a header. */
-    area: {top: number; left: number; width: number} | null;
+    area: {top: number; left: number; width: number; height?: number} | null;
     /** Something of the parent's is over the screen. */
     covered: boolean;
     onBack: () => void;
@@ -186,6 +187,8 @@ type Props = {
 
 /** The summary's share of a record drawn in two columns. */
 const SUMMARY_SHARE = 0.55;
+/** Upright the screen is narrower, and the actions need what they need. */
+const SUMMARY_SHARE_UPRIGHT = 0.5;
 
 /**
  * A single recorded brew, frozen.
@@ -204,11 +207,16 @@ export default function BrewRecord({recipeLookup, embedded}: Props) {
     const insets = useSafeAreaInsets();
     // The trace and the ladder beside the verdict and the actions, wherever
     // there is room, so a record looks the same opened from anywhere.
-    const {wide, insets: sides} = useWideLayout();
+    const {wide, insets: sides, fold} = useWideLayout();
     const area = embedded?.area ?? null;
+    // The record's own screen, with the chart asked to take all of it.
+    const [widened, setWidened] = useState(false);
+    const canWiden = wide !== null && area === null;
+    const twoColumns = (wide !== null || (fold !== null && area !== null))
+        && !(canWiden && widened);
     const contentWidth = area?.width ?? windowWidth - sides.left - sides.right;
-    const width = wide === null ? contentWidth : Math.round(contentWidth * SUMMARY_SHARE);
-    const asideWidth = wide === null ? contentWidth : contentWidth - width;
+    const width = !twoColumns ? contentWidth : Math.round(contentWidth * (wide === null ? SUMMARY_SHARE_UPRIGHT : SUMMARY_SHARE));
+    const asideWidth = !twoColumns ? contentWidth : contentWidth - width;
     const goBack = embedded?.onBack ?? (() => router.back());
 
     const {open, brews} = useBrewHistory();
@@ -546,8 +554,11 @@ export default function BrewRecord({recipeLookup, embedded}: Props) {
                 nothing on its own, so the screen underneath stays reachable
                 unless it is hidden from here. The sheet sits outside this
                 subtree so it never hides itself. */}
-            <YStack {...STABLE_HOST} flex={1} gap="$2" testID="brew-record-content"
+            <YStack {...STABLE_HOST} gap="$2" testID="brew-record-content"
                     marginTop={area?.top ?? 0}
+                    {...(area?.height === undefined ? {flex: 1} : {
+                        height: area.height, paddingTop: insets.top
+                    })}
                     marginLeft={area?.left ?? sides.left}
                     marginRight={area === null
                         ? sides.right : windowWidth - area.left - area.width}
@@ -563,6 +574,7 @@ export default function BrewRecord({recipeLookup, embedded}: Props) {
                 title="Brew"
                 meta={`${formatBrewDate(record.startedAt)} · ${formatBrewTime(record.startedAt)}`}
                 onBack={goBack}
+                action={canWiden ? <WidenKey widened={widened} onChange={setWidened}/> : undefined}
             />}
             <HistoricalColourNotice accent={record.accent}/>
             {/* BrewSummary owns its own background and padding because the
@@ -590,7 +602,7 @@ export default function BrewRecord({recipeLookup, embedded}: Props) {
                         contentContainerStyle={{paddingBottom: 24 + insets.bottom, gap: 8}}>
             {/* Two columns or two halves of one. The same nodes either way, so a
                 note being written survives the phone being folded. */}
-            <YStack flexDirection={wide === null ? "column" : "row"} gap={wide === null ? 8 : 0}>
+            <YStack flexDirection={twoColumns ? "row" : "column"} gap={twoColumns ? 0 : 8}>
             <YStack gap={8} width={width}>
             {watched ? (
                 <BrewSummary
@@ -618,7 +630,7 @@ export default function BrewRecord({recipeLookup, embedded}: Props) {
             </YStack>
 
             <YStack gap={8} width={asideWidth}
-                    paddingTop={wide === null ? 0 : SCREEN_PADDING}>
+                    paddingTop={twoColumns ? SCREEN_PADDING : 0}>
             {watched && pauseReasons !== undefined && (
                 // Outside the summary, and so outside the story card's height
                 // budget. It survives a swept stream because it is metadata.

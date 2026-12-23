@@ -24,26 +24,50 @@ export type RailAction = {
     onPress: () => void;
 };
 
+/** A button of the screen rather than of the recipe: Back, Help, Settings. */
+export function RailKey({icon, label, onPress}: {
+    icon: DotIconName; label: string; onPress: () => void;
+}) {
+    const {palette} = useAppearance();
+    return (
+        <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
+                   style={({pressed}) => ({
+                       height: 44, alignItems: "center", justifyContent: "center",
+                       opacity: pressed ? 0.6 : 1
+                   })}>
+            <DotIcon name={icon} size={20} color={palette.dim}/>
+        </Pressable>
+    );
+}
+
 type Props = {
     actions: readonly RailAction[];
     /** The recipe the actions are about. */
     accent: string;
     /** The trailing safe-area inset. The rail stands inside it. */
     insetRight: number;
+    /** Where the rail starts, when it stands in the lower half of a folded phone. */
+    top?: number;
+    /** What stands above the actions, and at the foot: the screen's own buttons. */
+    header?: React.ReactNode;
+    footer?: React.ReactNode;
     /** A sheet or the NFC ceremony is over the screen. */
     covered?: boolean;
     testID?: string;
 };
 
 /**
- * What can be done with the recipe, down the trailing side of a wide screen.
+ * What can be done, down the trailing side of a wide screen.
+ *
+ * The recipe's actions are boxes; the screen's own buttons, which a narrow
+ * screen keeps in its header, are bare icons above and below them.
  *
  * The bottom bar's job on a screen whose height is the scarce dimension. It
  * scrolls, because a large text size can make it taller than the screen and an
  * action must never be out of reach.
  */
 export default function ActionRail({
-    actions, accent, insetRight, covered = false, testID = "action-rail"
+    actions, accent, insetRight, top = 0, header, footer, covered = false, testID = "action-rail"
 }: Props) {
     const appearance = useAppearance();
     const {palette} = appearance;
@@ -53,16 +77,18 @@ export default function ActionRail({
 
     return (
         <YStack testID={testID} collapsable={false}
-                position="absolute" top={0} bottom={0} right={insetRight} width={RAIL_WIDTH}
+                position="absolute" top={top} bottom={0} right={insetRight} width={RAIL_WIDTH}
                 backgroundColor={palette.base}
                 borderLeftWidth={1} borderLeftColor={palette.line}
                 accessibilityElementsHidden={covered}
                 importantForAccessibility={covered ? "no-hide-descendants" : "auto"}>
             <ScrollView showsVerticalScrollIndicator={false}
                         contentContainerStyle={{
-                            gap: 8, paddingHorizontal: 8,
-                            paddingTop: insets.top + 12, paddingBottom: bottomInset + 12
+                            flexGrow: 1, gap: 8, paddingHorizontal: 8,
+                            paddingTop: top > 0 ? 0 : insets.top + 8,
+                            paddingBottom: Math.max(bottomInset, 12)
                         }}>
+                {header}
                 {actions.map((action) => {
                     const disabled = action.disabled ?? false;
                     const filled = (action.primary ?? false) && !disabled;
@@ -90,6 +116,9 @@ export default function ActionRail({
                         </Pressable>
                     );
                 })}
+                {footer !== undefined && (
+                    <YStack marginTop="auto">{footer}</YStack>
+                )}
             </ScrollView>
         </YStack>
     );

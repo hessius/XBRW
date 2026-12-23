@@ -4,11 +4,13 @@ export const POSES = [
     {id: "open-landscape-flipped", name: "Open, landscape, other way up",
         commands: [["open"], ["rotate", "landscape-flipped"]]},
     {id: "open-portrait", name: "Open, portrait", commands: [["open"], ["rotate", "portrait"]]},
-    {id: "half", name: "Half folded", commands: [["rotate", "landscape"], ["half"]]},
+    {id: "half", name: "Half folded, landscape", commands: [["open"], ["rotate", "landscape"], ["half"]]},
+    {id: "half-portrait", name: "Half folded, portrait",
+        commands: [["open"], ["half"], ["rotate", "portrait"]]},
     {id: "cover", name: "Closed", commands: [["close"], ["rotate", "portrait"]]}
 ];
 
-const WIDE = ["open-landscape", "open-landscape-flipped", "half"];
+const WIDE = ["open-landscape", "open-landscape-flipped", "half", "half-portrait"];
 
 const recipe = (index) => encodeURIComponent(JSON.stringify(DEMO[index]));
 /** The first demo recipe, as the editor's route carries it. */
@@ -27,11 +29,11 @@ const editor = `editRecipe?saveEnabled=true&recipeJSON=${recipe(0)}`;
  * control's spoken label, the start of one (`starts`), or its test id.
  */
 export const VIEWS = [
-    {group: "Home", id: "home", name: "Library", url: ""},
-    {group: "Home", id: "home-selected", name: "Another recipe chosen", url: "", poses: WIDE,
+    {group: "Home", id: "home", name: "Before a recipe is chosen", url: ""},
+    {group: "Home", id: "home-selected", name: "A recipe chosen", url: "", poses: WIDE,
         steps: [{starts: "Kenya Nyeri AA"}]},
     {group: "Home", id: "home-tune", name: "Tune for one brew", url: "", poses: WIDE,
-        steps: [{id: "action-tune"}]},
+        steps: [{starts: "Kenya Nyeri AA"}, {id: "action-tune"}]},
     {group: "Recipe editor", id: "editor", name: "Settings and stages", url: editor},
     {group: "Recipe editor", id: "editor-stage", name: "A stage opened", url: editor, poses: WIDE,
         steps: [{starts: "Stage 3 of"}]},
@@ -55,12 +57,15 @@ export const VIEWS = [
     {group: "Live brew", id: "brew-blocked", name: "Not enough water",
         url: "brew?view=1&shot=blocked"},
     {group: "Live brew", id: "brew-done", name: "Finished", url: "brew?view=1&shot=done"},
-    {group: "Not designed for the open screen yet", id: "compare", name: "Compare two brews",
+    {group: "Live brew", id: "brew-done-wide", name: "Finished, chart at full width",
+        url: "brew?view=1&shot=done", poses: ["open-landscape", "open-landscape-flipped", "half"],
+        steps: [{starts: "Show the chart across"}]},
+    {group: "Other pages", id: "compare", name: "Compare two brews",
         url: "brewCompare?a=brew-0&b=brew-3"},
-    {group: "Not designed for the open screen yet", id: "settings", name: "Settings",
+    {group: "Other pages", id: "settings", name: "Settings",
         url: "settings"},
-    {group: "Not designed for the open screen yet", id: "easy-mode", name: "Easy Mode",
+    {group: "Other pages", id: "easy-mode", name: "Easy Mode",
         url: "easyMode"},
-    {group: "Not designed for the open screen yet", id: "machine", name: "Machine",
+    {group: "Other pages", id: "machine", name: "Machine",
         url: "machineHome?machineId=DEMO"}
 ];

@@ -334,8 +334,11 @@ export default function BrewHistory() {
     // Unfolded, the history is a table with one brew's record under it. The
     // record chosen there is kept when the phone is folded, and then fills the
     // screen the way an opened record does.
-    const {height: windowHeight} = useWindowDimensions();
-    const {wide, insets: sides} = useWideLayout();
+    // Standing half folded, the record is on the upper half and the table on
+    // the lower one, under the hand that scrolls it.
+    const {wide, insets: sides, fold} = useWideLayout();
+    const {width: windowWidth, height: windowHeight} = useWindowDimensions();
+    const tabled = wide !== null || fold !== null;
     const [shownId, setShownId] = useState<string | null>(null);
     const [recordCovered, setRecordCovered] = useState(false);
     const [tableBottom, setTableBottom] = useState(0);
@@ -373,7 +376,7 @@ export default function BrewHistory() {
             toggleSelected(brew.id);
             return;
         }
-        if (wide !== null) {
+        if (tabled) {
             // A note still being typed is saved when its field loses focus.
             Keyboard.dismiss();
             setShownId(brew.id);
@@ -471,8 +474,9 @@ export default function BrewHistory() {
     // The brew last chosen, or the first one before any has been. Folded, only
     // a chosen one is shown: nobody asked for the first.
     const chosen = filtered.find((brew) => brew.id === shownId);
-    const shown = selecting ? undefined : wide !== null ? chosen ?? filtered[0] : chosen;
-    const recordFills = wide === null && shown !== undefined;
+    const shown = selecting && fold === null ? undefined
+        : tabled ? chosen ?? filtered[0] : chosen;
+    const recordFills = !tabled && shown !== undefined;
 
     useEffect(() => {
         if (!recordFills) return;
@@ -502,6 +506,7 @@ export default function BrewHistory() {
                 themselves. */}
             <YStack {...STABLE_HOST} flex={1} testID="brew-history-content"
                     paddingLeft={sides.left} paddingRight={sides.right}
+                    paddingTop={fold?.bottom ?? 0}
                     accessibilityElementsHidden={screenCovered}
                     importantForAccessibility={screenCovered ? "no-hide-descendants" : "auto"}>
                 <HistoryHeader recipeName={recipeName} count={filtered.length} />
@@ -526,7 +531,7 @@ export default function BrewHistory() {
                     onDelete={() => setConfirmingBatchDelete(true)}
                     onCancel={handleSelectCancel}
                 />}
-                {wide !== null && filtered.length > 0 && <BrewTableHeader/>}
+                {tabled && filtered.length > 0 && <BrewTableHeader/>}
                 <View testID="brew-history-table"
                       style={wide !== null && shown !== undefined
                           ? {height: Math.round(windowHeight * TABLE_SHARE)} : {flex: 1}}
@@ -544,7 +549,7 @@ export default function BrewHistory() {
                             onDeleteRequest={(ref) => handleDeleteRequest(item, ref)}
                             selecting={selecting}
                             selected={selectedIds.includes(item.id)}
-                            table={wide === null ? undefined : {
+                            table={!tabled ? undefined : {
                                 named: recipeUuid === undefined, shown: item.id === shown?.id
                             }}
                         />
@@ -583,8 +588,12 @@ export default function BrewHistory() {
                       style={{position: "absolute", top: 0, right: 0, bottom: 0, left: 0}}>
                     <BrewRecord key={shown.id} embedded={{
                         id: shown.id,
-                        area: wide === null ? null
-                            : {top: tableBottom, left: sides.left, width: wide},
+                        area: wide !== null
+                            ? {top: tableBottom, left: sides.left, width: wide}
+                            : fold === null ? null : {
+                                top: 0, height: fold.top, left: sides.left,
+                                width: windowWidth - sides.left - sides.right
+                            },
                         covered: ownSheetOpen,
                         onBack: () => setShownId(null),
                         onCovered: setRecordCovered,

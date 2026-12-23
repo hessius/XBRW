@@ -25,6 +25,7 @@ import {AppearanceScope, useAppearance} from "@/hooks/useAppearance";
 import DotIcon from "@/components/DotIcon";
 import OverflowStatus from "@/components/OverflowStatus";
 import DotMatrixText from "@/components/DotMatrixText";
+import WidenKey from "@/components/WidenKey";
 import MachineDot from "@/components/MachineDot";
 import {notify} from "@/components/XbrwToast";
 import {parseBagRunRequest} from "@/library/bagRun";
@@ -251,7 +252,9 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     // What this screen really has. iOS can put it up as a sheet narrower than
     // the window, so the window is only the guess until it has been laid out.
     const [box, setBox] = useState<Box | null>(null);
-    const {wide, insets: sides} = useWideLayout(box ?? undefined);
+    const {wide, insets: sides, fold} = useWideLayout(box ?? undefined);
+    // The finished brew's chart, asked to take the whole width.
+    const [widened, setWidened] = useState(false);
     const corner = useCameraCorner();
 
     // A local recipe from the route params. Used for the first render (before
@@ -342,12 +345,17 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     const [ladderHeight, setLadderHeight] = useState(0);
     const [actionsHeight, setActionsHeight] = useState(0);
     const boxWidth = (box?.width ?? windowWidth) - sides.left - sides.right;
-    const columnWidth = wide === null ? null : ladderPane(wide);
+    // Standing half folded, that column is the lower half instead and has the
+    // full width: the graph stands up, and what is touched lies flat.
+    const columnWidth = wide !== null ? ladderPane(wide)
+        : fold !== null ? boxWidth - SCREEN_PADDING * 2 : null;
     /** The finished brew's rating and exports, in the column beside it. */
     const doneBeside = phase.name === "done" && columnWidth !== null;
+    const doneAlone = doneBeside && wide !== null && widened;
     const ladderWidth = phase.name === "done" ? null : columnWidth;
     /** What the column and the space before it take off the trace. */
-    const besideWidth = columnWidth === null ? 0 : columnWidth + SCREEN_PADDING;
+    const besideWidth = wide === null || columnWidth === null || doneAlone
+        ? 0 : columnWidth + SCREEN_PADDING;
     const contentWidth = boxWidth - besideWidth - SCREEN_PADDING * 2;
     const fontScale = PixelRatio.getFontScale();
     const bands = ladderWidth === null
@@ -574,6 +582,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     const fillsWindow = Platform.OS === "android"
         || (box === null ? wide !== null : box.height >= windowHeight - 1);
     const topPadding = SCREEN_PADDING + (fillsWindow ? insets.top : 0);
+    const columnTop = fold?.bottom ?? topPadding;
 
     // Under the trace, or beside it.
     const ladder = (
@@ -654,7 +663,9 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                 }}
                 paddingLeft={sides.left + SCREEN_PADDING}
                 paddingRight={sides.right + SCREEN_PADDING + besideWidth}
-                paddingBottom={bottomPadding} paddingTop={topPadding}
+                paddingBottom={fold === null ? bottomPadding
+                    : (box?.height ?? windowHeight) - fold.top}
+                paddingTop={topPadding}
                 gap="$3"
                 accessibilityElementsHidden={namingBean || ratingNoteOpen}
                 importantForAccessibility={namingBean || ratingNoteOpen
@@ -684,6 +695,9 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                                    weight="bold" letterSpacing={1.4} color={palette.dim}>
                         {`${phase.pour}/${phase.pours}`}
                     </DotMatrixText>
+                )}
+                {doneBeside && wide !== null && (
+                    <WidenKey widened={widened} onChange={setWidened}/>
                 )}
             </XStack>
 
@@ -801,8 +815,8 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
 
                     {ladderWidth !== null && (
                         <YStack testID="brew-ladder-pane" position="absolute" width={ladderWidth}
-                                top={topPadding} right={sides.right + SCREEN_PADDING}
-                                bottom={bottomPadding + (steady
+                                top={columnTop} right={sides.right + SCREEN_PADDING}
+                                bottom={bottomPadding + (steady || fold !== null
                                     ? actionsHeight + SCREEN_PADDING : 0)}
                                 gap={BREW_BAND_GAP}
                                 onLayout={(event) =>
@@ -950,11 +964,13 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                         </View>
                     )}
                 </XStack>
-            ) : (
+            ) : doneAlone ? null : (
                 <YStack gap="$3" testID="brew-ending"
-                        {...(columnWidth === null || !doneBeside ? {} : {
-                            position: "absolute" as const, top: topPadding,
-                            right: sides.right + SCREEN_PADDING, width: columnWidth
+                        onLayout={(event) => setActionsHeight(event.nativeEvent.layout.height)}
+                        {...(columnWidth === null || !(doneBeside || fold !== null) ? {} : {
+                            position: "absolute" as const,
+                            right: sides.right + SCREEN_PADDING, width: columnWidth,
+                            ...(doneBeside ? {top: columnTop} : {bottom: bottomPadding})
                         })}>
                     {doneBeside && (
                         <PhaseHeadline text={headline} color={headlineColor}

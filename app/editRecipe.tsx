@@ -11,7 +11,7 @@ import {Platform, Pressable, ScrollView, Share, View, useWindowDimensions} from 
 import Animated, {FadeIn, FadeOut, SlideInDown, SlideOutDown} from "react-native-reanimated";
 import {Text, XStack, YStack} from "tamagui";
 
-import ActionRail, {type RailAction} from "@/components/ActionRail";
+import ActionRail, {RailKey, type RailAction} from "@/components/ActionRail";
 import AboutDeck from "@/components/AboutDeck";
 import {BeanProfileSheet} from "@/components/BeanProfileSheet";
 import BypassRung from "@/components/BypassRung";
@@ -60,7 +60,7 @@ import {useSetting} from "@/hooks/useSetting";
 import {useWideLayout} from "@/hooks/useWideLayout";
 import {clockStyleOver} from "@/constants/colors";
 import {resolveAccent} from "@/library/accent";
-import {RAIL_WIDTH, type SideInsets} from "@/library/wideLayout";
+import {PANEL_WIDTH, RAIL_WIDTH, type SideInsets} from "@/library/wideLayout";
 import {CARD_GRIND_MIN, grindBand} from "@/library/grindBands";
 import {BLE_GRIND_SIZE} from "@/library/cardLimits";
 import {parseCapture} from "@/library/cardDiagnostics";
@@ -402,6 +402,8 @@ type StageProfileCardProps = {
     collapsed: boolean;
     /** The width of the pane the card is in, its padding included. */
     paneWidth: number;
+    /** How tall to draw the curve, where it has a screen half of its own. */
+    height?: number;
     onSelect: (index: number | "bypass") => void;
     /** Reports how much of the content the pinned card covers, once laid out. */
     onHeight: (height: number) => void;
@@ -430,7 +432,8 @@ type StageProfileCardProps = {
 export const PROFILE_HEIGHT = {full: 92, compact: 52} as const;
 
 function StageProfileCard({
-    pours, target, accent, selected, bypassVolume, collapsed, paneWidth, onSelect, onHeight
+    pours, target, accent, selected, bypassVolume, collapsed, paneWidth, height, onSelect,
+    onHeight
 }: StageProfileCardProps) {
     "use no memo";
     const appearance = useAppearance();
@@ -448,9 +451,9 @@ function StageProfileCard({
                 <StageProfile testID="stage-profile" pours={pours}
                               target={target} accent={accent}
                               width={collapsed ? paneWidth - 56 : paneWidth - 64}
-                              height={collapsed
+                              height={height ?? (collapsed
                                   ? PROFILE_HEIGHT.compact
-                                  : PROFILE_HEIGHT.full}
+                                  : PROFILE_HEIGHT.full)}
                               bypassVolume={bypassVolume}
                               selected={selected ?? undefined} onSelect={onSelect}/>
             </YStack>
@@ -793,15 +796,19 @@ type QuickEditLayerProps = {
     actionBarHeight: number;
     /** What the layer must leave uncovered at the sides: the rail, and the insets. */
     sides: SideInsets;
-    twoColumns: boolean;
+    /** Where the panel may start: the lower half of a phone standing half folded. */
+    top: number;
+    layout: "bar" | "beside" | "half";
     onChange: (adjustments: QuickEditAdjustments) => void;
     onClose: () => void;
 };
 
 const QUICK_EDIT_HORIZONTAL_PADDING = 16;
+/** What the curve's card adds around the curve: its margins and its own padding. */
+const UPPER_CARD_CHROME = 48;
 
 function QuickEditLayer({
-    open, recipe, adjustments, accent, temperatureUnit, actionBarHeight, sides, twoColumns,
+    open, recipe, adjustments, accent, temperatureUnit, actionBarHeight, sides, top, layout,
     onChange, onClose
 }: QuickEditLayerProps) {
     const appearance = useAppearance();
@@ -828,7 +835,7 @@ function QuickEditLayer({
         <View pointerEvents="box-none" aria-label="Quick edit"
               style={{
             position: "absolute",
-            top:      0,
+            top,
             right:    sides.right,
             bottom:   actionBarHeight,
             left:     sides.left,
@@ -851,12 +858,15 @@ function QuickEditLayer({
             <Animated.View testID="editor-quick-edit-frame" entering={entering} exiting={exiting}
                            style={{
                                position: "absolute",
-                               left:     QUICK_EDIT_HORIZONTAL_PADDING,
                                right:    QUICK_EDIT_HORIZONTAL_PADDING,
+                               // On a wide screen, about a phone's width: across
+                               // all of it a label and its knob drift apart.
+                               ...(layout === "beside" ? {width: PANEL_WIDTH}
+                                   : {left: QUICK_EDIT_HORIZONTAL_PADDING}),
                                bottom:   0,
-                               // Nothing stands below it on a wide screen.
-                               paddingBottom: twoColumns ? QUICK_EDIT_HORIZONTAL_PADDING : 0,
-                               maxHeight: "100%"
+                               maxHeight: "100%",
+                               // Without the bar nothing stands below it.
+                               paddingBottom: layout === "bar" ? 0 : QUICK_EDIT_HORIZONTAL_PADDING
                            }}>
                 <ScrollView testID="editor-quick-edit-scroll" style={{flexShrink: 1}}
                             keyboardShouldPersistTaps="handled">
@@ -864,7 +874,7 @@ function QuickEditLayer({
                                     adjustments={adjustments}
                                     accent={accent}
                                     temperatureUnit={temperatureUnit}
-                                    twoColumns={twoColumns}
+                                    twoColumns={layout === "half"}
                                     onChange={onChange}/>
                 </ScrollView>
             </Animated.View>
@@ -928,11 +938,15 @@ export default function EditRecipe(
     // actions move from the bottom bar to a rail. `deck` still remembers which
     // of the two was open, so folding returns to it.
     const {width: windowWidth} = useWindowDimensions();
-    const {wide, insets: sideInsets} = useWideLayout();
+    // Standing half folded, the recipe is drawn on the upper half and edited on
+    // the lower, where the decks are tabs again as they are on a phone.
+    const {wide, insets: sideInsets, fold} = useWideLayout();
+    const railed = wide !== null || fold !== null;
     const sideBySide = wide !== null && deck !== "about";
-    const actionBarHeight = wide === null ? barHeight : 0;
-    const deckWidth = wide === null
-        ? windowWidth - sideInsets.left - sideInsets.right : wide - RAIL_WIDTH;
+    const actionBarHeight = railed ? 0 : barHeight;
+    const deckWidth = windowWidth - sideInsets.left - sideInsets.right
+        - (wide === null ? 0 : RAIL_WIDTH);
+    const [heroHeight, setHeroHeight] = useState(0);
     const paneWidth = sideBySide ? Math.floor(deckWidth / 2) : deckWidth;
 
     // Layout facts, not state: nothing on screen changes when a stage moves,
@@ -971,6 +985,11 @@ export default function EditRecipe(
             ? bypassOffset.current
             : stageOffsets.current[index];
         if (tileY === undefined) return;
+        if (fold !== null) {
+            setDeck("stages");
+            scrollRef.current?.scrollTo({y: Math.max(0, deckOffset.current + tileY), animated: true});
+            return;
+        }
         if (sideBySide) {
             // Nothing is pinned over this one, and the deck starts its content.
             stagesRef.current?.scrollTo({y: Math.max(0, tileY), animated: true});
@@ -1451,6 +1470,18 @@ export default function EditRecipe(
             onPress: () => void onWritePress()}
     ];
 
+    const profileCard = (height?: number) => (
+        <StageProfileCard pours={recipe.pours} target={balance.target}
+                          accent={accent} selected={openStage}
+                          bypassVolume={recipe.bypassEnabled ? recipe.bypassVolume : 0}
+                          collapsed={collapsed && !sideBySide && height === undefined}
+                          paneWidth={paneWidth} height={height}
+                          onSelect={selectStage}
+                          onHeight={(laid) => {
+                              profileHeight.current = laid;
+                          }}/>
+    );
+
     // One element, drawn under the brew settings or beside them.
     const stagesDeck = (
         <StagesDeck recipe={recipe} balance={balance} accent={accent}
@@ -1470,6 +1501,11 @@ export default function EditRecipe(
                     temperatureUnit={temperatureUnit}
                     maxStages={maxStagesFromLastCard(lastCardRead)}/>
     );
+
+    async function onBackPress() {
+        await flushDrafts();
+        navigation.goBack();
+    }
 
     async function onSavePress() {
         await flushDrafts();
@@ -1506,18 +1542,28 @@ export default function EditRecipe(
                 the list under it would snap up in one frame. The two-threshold
                 hysteresis in `useCollapsibleHeader` keeps it from strobing when
                 the list rests near the threshold. */}
+            <YStack {...STABLE_HOST} onLayout={(event) => setHeroHeight(event.nativeEvent.layout.height)}>
             <RecipeHero name={recipe.displayName()} named={recipe.hasName()}
                         xid={recipe.xid} accent={accent}
                         // Height is what a wide screen is short of.
-                        collapsed={collapsed || wide !== null}
+                        collapsed={(collapsed && fold === null) || wide !== null}
                         beverage={recipe.isTea() ? "TEA" : "COFFEE"} pours={recipe.pours}
-                        onBack={async () => { await flushDrafts(); navigation.goBack(); }}
-                        onMore={() => setOverflowOpen(true)}
-                        onHelp={() => setHelpOpen(true)}
+                        // Beside a rail these three stand on it.
+                        onBack={wide === null ? () => void onBackPress() : undefined}
+                        onMore={wide === null ? () => setOverflowOpen(true) : undefined}
+                        onHelp={wide === null ? () => setHelpOpen(true) : undefined}
                         onRename={() => setRenameOpen(true)}/>
 
             {machinePicker.available && (
                 <MachineChip label={machinePicker.label} onPress={machinePicker.show}/>
+            )}
+            </YStack>
+
+            {fold !== null && heroHeight > 0 && (
+                <YStack testID="editor-upper-half" height={fold.bottom - heroHeight}
+                        paddingHorizontal={16}>
+                    {profileCard(fold.top - heroHeight - UPPER_CARD_CHROME)}
+                </YStack>
             )}
 
             {/* `stickyHeaderIndices` only sticks *direct* children, and it
@@ -1533,16 +1579,18 @@ export default function EditRecipe(
             {/* Always in this row, alone or beside the stages, so unfolding
                 never remounts a field somebody is typing in. */}
             <XStack flex={1}>
-            <ScrollView testID="editor-scroll" ref={scrollRef} style={{flex: 1}}
+            <ScrollView testID="editor-scroll" ref={scrollRef}
+                        style={{flex: 1, marginRight: fold === null ? 0 : RAIL_WIDTH}}
                         contentContainerStyle={{
                             padding:       16,
+                            ...(fold === null ? {} : {paddingTop: 0}),
                             // Measured, not guessed: the bar's height depends on
                             // the OS text size and on the home indicator, and a
                             // fixed 120 was both too much on some phones and
                             // too little on others.
                             paddingBottom: actionBarHeight + 16
                         }}
-                        stickyHeaderIndices={deck === "stages" && !sideBySide ? [2] : undefined}
+                        stickyHeaderIndices={deck === "stages" && !sideBySide && fold === null ? [2] : undefined}
                         // iOS grows the scroll view's own bottom inset by the
                         // keyboard's height so a focused field low on the screen
                         // — the Recipe ID and Name rows, which moved to the
@@ -1603,18 +1651,8 @@ export default function EditRecipe(
                     </XStack>
                 )}
 
-                {deck === "stages" || sideBySide ? (
-                    <StageProfileCard pours={recipe.pours} target={balance.target}
-                                      accent={accent} selected={openStage}
-                                      bypassVolume={recipe.bypassEnabled
-                                          ? recipe.bypassVolume
-                                          : 0}
-                                      collapsed={collapsed && !sideBySide}
-                                      paneWidth={paneWidth}
-                                      onSelect={selectStage}
-                                      onHeight={(height) => {
-                                          profileHeight.current = height;
-                                      }}/>
+                {fold === null && (deck === "stages" || sideBySide) ? (
+                    profileCard()
                 ) : <YStack/>}
 
                 {/* No `key` on the deck: the model is mutated in place, so
@@ -1624,7 +1662,7 @@ export default function EditRecipe(
                     instead. (An earlier key on the ScrollView sent the user
                     back to the top of the screen on every nudge.) */}
                 {/* The bottom bar holds this when there is one. */}
-                {sideBySide && <BagChoice manager={bagManager}/>}
+                {railed && deck !== "about" && <BagChoice manager={bagManager}/>}
 
                 {deck === "brew" || sideBySide ? (
                     <BrewDeck recipe={recipe} accent={accent} balanceTarget={balance.target}
@@ -1668,7 +1706,7 @@ export default function EditRecipe(
             </XStack>
             </YStack>
 
-            {wide === null ? (
+            {!railed ? (
             <ActionBar accent={accent} canWrite={canChooseWrite} canSave={canSave}
                        bagChoice={<BagChoice manager={bagManager}/>}
                        canBrewAtAll={rememberedMachine !== ""}
@@ -1681,7 +1719,17 @@ export default function EditRecipe(
                        onHeight={setActionBarHeight}/>
             ) : (
                 <ActionRail testID="editor-rail" accent={accent} insetRight={sideInsets.right}
-                            actions={railActions}/>
+                            top={fold?.bottom} actions={railActions}
+                            {...(wide === null ? {} : {
+                                header: <RailKey icon="back" label="Back"
+                                                 onPress={() => void onBackPress()}/>,
+                                footer: <>
+                                    <RailKey icon="help" label="Help"
+                                             onPress={() => setHelpOpen(true)}/>
+                                    <RailKey icon="overflow" label="More"
+                                             onPress={() => setOverflowOpen(true)}/>
+                                </>
+                            })}/>
             )}
 
             </YStack>
@@ -1696,9 +1744,10 @@ export default function EditRecipe(
                             actionBarHeight={actionBarHeight}
                             sides={{
                                 left:  sideInsets.left,
-                                right: sideInsets.right + (wide === null ? 0 : RAIL_WIDTH)
+                                right: sideInsets.right + (railed ? RAIL_WIDTH : 0)
                             }}
-                            twoColumns={wide !== null}
+                            top={fold?.bottom ?? 0}
+                            layout={wide !== null ? "beside" : fold !== null ? "half" : "bar"}
                             onChange={setQuickEditAdjustments}
                             onClose={closeQuickEdit}/>
 

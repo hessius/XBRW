@@ -8,7 +8,7 @@ import {freshnessLine} from "@/library/restPeak";
 import {useBagSuggestions} from "@/hooks/useBagSuggestions";
 import ReadyToBrewCard from "@/components/ReadyToBrewCard";
 import React, {useEffect, useRef, useState} from "react";
-import {BackHandler, Platform, ScrollView, Share} from "react-native";
+import {BackHandler, Platform, ScrollView, Share, useWindowDimensions} from "react-native";
 // gesture-handler's FlatList, not React Native's: it keeps the list scroll
 // gesture and each row's swipe gesture from fighting each other on Android.
 import {FlatList} from "react-native-gesture-handler";
@@ -21,7 +21,8 @@ import BeanFilterSheet from "@/components/BeanFilterSheet";
 import CtaTile from "@/components/CtaTile";
 import DotMatrixText from "@/components/DotMatrixText";
 import EmptyLibrary from "@/components/EmptyLibrary";
-import HomeHeader from "@/components/HomeHeader";
+import HomeHeader, {HomeKeys} from "@/components/HomeHeader";
+import HomeTitle from "@/components/HomeTitle";
 import ImportSheet from "@/components/ImportSheet";
 import RoasterOfferSheet from "@/components/RoasterOfferSheet";
 import ImportTile from "@/components/ImportTile";
@@ -33,6 +34,7 @@ import MachinePickerSheet from "@/components/MachinePickerSheet";
 import NewRecipeSheet from "@/components/NewRecipeSheet";
 import NfcOverlay from "@/components/NfcOverlay";
 import QuickEditPanel from "@/components/QuickEditPanel";
+import OverviewPrompt from "@/components/OverviewPrompt";
 import RecipeOverview from "@/components/RecipeOverview";
 import RecipeRail from "@/components/RecipeRail";
 import SortSheet from "@/components/SortSheet";
@@ -261,6 +263,9 @@ function EmptySelection() {
     );
 }
 
+/** The mark, small enough for the rail. */
+const RAIL_TITLE = 17;
+
 function HomeQuickEditSheet({
     state,
     onOpenChange,
@@ -282,11 +287,14 @@ function HomeQuickEditSheet({
     const adjustments = state?.adjustments ?? {};
     const accent = recipe ? resolveAccent(recipe) : palette.text;
     const colour = appearance.recipe(accent);
-    const wide = useWideLayout().wide !== null;
+    const {wide, insets, fold} = useWideLayout();
 
     return (
         <XbrwSheet open={recipe !== null} onOpenChange={onOpenChange}
-                   title="QUICK EDIT" heightPercent={wide ? 60 : 72} covered={bagManager.covered}>
+                   title="QUICK EDIT" heightPercent={wide !== null ? 74 : fold !== null ? 45 : 72}
+                   // Over the recipe it is about, beside the rail.
+                   right={wide === null ? undefined : insets.right + RAIL_WIDTH}
+                   covered={bagManager.covered}>
             {recipe !== null && (
                 <YStack flex={1} gap="$2">
                 <BagChoice manager={bagManager}/>
@@ -298,7 +306,8 @@ function HomeQuickEditSheet({
                         accent={accent}
                         temperatureUnit={temperatureUnit}
                         onChange={onChange}
-                        twoColumns={wide}
+                        // Half the screen is wide and short.
+                        twoColumns={fold !== null}
                         renderBrewAction={(brewability) => (
                             <Button
                                 testID="home-quick-edit-brew"
@@ -331,7 +340,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     const libraryQuery = useLibraryQuery(settings);
     const [myShelves, setMyShelves] = useSetting("myShelves", settings);
     const library = useRecipeLibrary(db, libraryQuery.query, parseHidden(myShelves));
-    const {collapsed, onScroll} = useCollapsibleHeader();
+    const {collapsed: scrolled, onScroll} = useCollapsibleHeader();
     // The picker's selection lives apart from the library's query, which is
     // what lets a ticked recipe survive a change of lens: filter to tea, tick
     // three, clear the filter, and the three are still ticked.
@@ -482,7 +491,10 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         }
     }), [machine]);
 
-    const {wide, insets: sideInsets} = useWideLayout();
+    const {wide, insets: sideInsets, fold} = useWideLayout();
+    const {height: windowHeight} = useWindowDimensions();
+    // Half a screen has no room for the tiles, so the header carries them.
+    const collapsed = scrolled || fold !== null;
     // Kept while the phone is folded, so unfolding returns to the same recipe.
     const [selectedUuid, setSelectedUuid] = useState<string | null>(null);
 
@@ -1400,24 +1412,92 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         router.push(`/brewHistory?recipeUuid=${recipe.uuid}`);
     }
 
-    // The recipe beside the library, on a screen wide enough to show both. The
-    // one last tapped, or the first in the list before anything has been. It is
-    // looked up by id on every render, so an edit or a star shows at once and a
-    // deleted recipe gives way to the next, and it is kept when a search or a
-    // filter hides its row: narrowing the list is not choosing another recipe.
+    // The recipe beside the library, on a screen wide enough to show both, or
+    // under it on a phone standing half folded. The one last tapped, and none
+    // before that: the pane then says what it is for. It is looked up by id on
+    // every render, so an edit or a star shows at once, and it is kept when a
+    // search or a filter hides its row: narrowing the list is not choosing
+    // another recipe.
     //
     // Not while picking a shelf's members, where a tap ticks a row, and not in
     // an empty library, which has nothing to show beside itself.
-    const panes = wide !== null && !picker.active && !wholeLibraryEmpty
-        ? homePanes(wide) : null;
-    const overview = panes === null ? undefined
+    const paired = !picker.active && !wholeLibraryEmpty;
+    const panes = wide !== null && paired ? homePanes(wide) : null;
+    const halves = paired ? fold : null;
+    const hasOverview = panes !== null || halves !== null;
+    const overview = !hasOverview || selectedUuid === null ? undefined
         : library.recipes.find((recipe) => recipe.uuid === selectedUuid)
-            ?? library.allRecipes().find((recipe) => recipe.uuid === selectedUuid)
-            ?? library.recipes[0] ?? library.allRecipes()[0];
+            ?? library.allRecipes().find((recipe) => recipe.uuid === selectedUuid);
+
+    // In the lower half it holds nothing until a recipe is chosen.
+    const hasRail = panes !== null || overview !== undefined;
+
+    // In the header, or on the rail beside it.
+    const keys = {
+        // Shown whether or not a machine has ever been paired. It
+        // was hidden until one was remembered, which meant the one
+        // control that connects a machine only appeared once you
+        // had connected one: a first-time user had nowhere to
+        // start. Idle draws grey and the panel offers TRY NOW,
+        // which scans and remembers, so the first connection now
+        // happens through the same drawer as every one after it.
+        // With nothing remembered the dot is idle whatever the
+        // link last said. There is nothing to be out of range
+        // from, and forgetting a machine leaves the link on its
+        // last status, which would otherwise show a faint red
+        // "not in range" to someone who has no machine at all.
+        machineStatus: remembered === "" ? "idle" : machineStatus,
+        // Derived, never stored. It becomes true the moment a
+        // connected machine answers with a low tank and no tap to
+        // draw from, which is the moment the fact becomes knowable,
+        // and false again as soon as the tank is filled and the
+        // readings refreshed. Nothing has to remember to raise or
+        // clear it, and a second connection to a machine that is
+        // still low says so again.
+        machineAlarm: machineStatus === "connected"
+            && machineVitals !== null
+            && machineVitals.waterFeed !== "tap"
+            && !machineVitals.waterEnough,
+        // Only with two or more saved. One machine draws the
+        // green it always has, and a hold does what a tap does.
+        machine: machinePicker.available
+            ? {name: machinePicker.label, colour: machinePicker.colour}
+            : undefined,
+        onMachinePress: () => {
+            if (popoverOpen && inlineTool !== null) {
+                const controls = sharedMachineControls();
+                const snap = controls.getSnapshot();
+                const expectedSerial = homeMachine?.serial.trim() || null;
+                const sameMachine = snap.identity === null || homeMachine === undefined
+                    || (snap.identity.deviceId === homeMachine.id
+                        && (expectedSerial === null || snap.identity.serial === expectedSerial));
+                const reason = sameMachine
+                    ? inlineCloseBlockReason(snap, inlineTool, homeMachine?.id, homeMachine?.serial, machineStatus !== "connected")
+                    : null;
+                if (reason !== null) {
+                    setPanelShakeKey((count) => count + 1);
+                    notify({tone: "info", message: reason});
+                    return;
+                }
+                if (sameMachine && snap.identity !== null && snap.phase === "ready") {
+                    void controls.closeInBackground().catch(() => {});
+                }
+                setInlineTool(null);
+            }
+            setPopoverNow(Date.now());
+            setPopoverOpen((open) => !open);
+        },
+        // Straight to the picker, past the panel: the switch is
+        // the one thing the hold is for. The picker's own guard
+        // locks its rows during a brew, so this needs none.
+        onMachineLongPress: machinePicker.available ? machinePicker.show : undefined,
+        onBrewHistory: () => router.push("/brewHistory"),
+        onSettings: () => router.push("/settings")
+    };
 
     /** A tap on a recipe: show it alongside, or open it where there is no alongside. */
     function chooseRecipe(recipe: Recipe): void {
-        if (panes === null) openRecipe(recipe);
+        if (!hasOverview) openRecipe(recipe);
         else setSelectedUuid(recipe.uuid);
     }
 
@@ -1429,7 +1509,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     // keeps a tile and a row from drifting about what a recipe can do.
     const roomActionsFor = (recipe: Recipe): RoomRecipeActions => ({
         onOpen:            () => chooseRecipe(recipe),
-        selected:          panes === null ? undefined : recipe.uuid === overview?.uuid,
+        selected:          !hasOverview ? undefined : recipe.uuid === overview?.uuid,
         onLongPress:       () => setOverflowRecipe(recipe),
         onBrew:            remembered !== "" ? () => openBrew(recipe) : undefined,
         onShare:           () => shareFromHome(recipe),
@@ -1472,6 +1552,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                     paddingLeft={sideInsets.left}
                     paddingRight={sideInsets.right
                         + (panes === null ? 0 : panes.detail + RAIL_WIDTH)}
+                    paddingBottom={halves === null ? 0 : windowHeight - halves.top}
                     accessibilityElementsHidden={screenCovered}
                     importantForAccessibility={screenCovered ? "no-hide-descendants" : "auto"}>
                 {picker.active ? (
@@ -1484,35 +1565,11 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                             : () => setShelfActions(editingTag)}/>
                 ) : (
                 <HomeHeader
+                    {...keys}
+                    inRail={panes !== null}
                     count={library.librarySize}
                     collapsed={collapsed}
                     canImport
-                    // Shown whether or not a machine has ever been paired. It
-                    // was hidden until one was remembered, which meant the one
-                    // control that connects a machine only appeared once you
-                    // had connected one: a first-time user had nowhere to
-                    // start. Idle draws grey and the panel offers TRY NOW,
-                    // which scans and remembers, so the first connection now
-                    // happens through the same drawer as every one after it.
-                    // With nothing remembered the dot is idle whatever the
-                    // link last said. There is nothing to be out of range
-                    // from, and forgetting a machine leaves the link on its
-                    // last status, which would otherwise show a faint red
-                    // "not in range" to someone who has no machine at all.
-                    machineStatus={remembered === "" ? "idle" : machineStatus}
-                    // Derived, never stored. It becomes true the moment a
-                    // connected machine answers with a low tank and no tap to
-                    // draw from, which is the moment the fact becomes knowable,
-                    // and false again as soon as the tank is filled and the
-                    // readings refreshed. Nothing has to remember to raise or
-                    // clear it, and a second connection to a machine that is
-                    // still low says so again.
-                    machineAlarm={
-                        machineStatus === "connected"
-                        && machineVitals !== null
-                        && machineVitals.waterFeed !== "tap"
-                        && !machineVitals.waterEnough
-                    }
                     machinePanel={(
                         <MachinePanel
                             open={popoverOpen}
@@ -1542,45 +1599,10 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                             onChooseMachine={machinePicker.show}
                         />
                     )}
-                    // Only with two or more saved. One machine draws the
-                    // green it always has, and a hold does what a tap does.
-                    machine={machinePicker.available
-                        ? {name: machinePicker.label, colour: machinePicker.colour}
-                        : undefined}
-                    onMachinePress={() => {
-                        if (popoverOpen && inlineTool !== null) {
-                            const controls = sharedMachineControls();
-                            const snap = controls.getSnapshot();
-                            const expectedSerial = homeMachine?.serial.trim() || null;
-                            const sameMachine = snap.identity === null || homeMachine === undefined
-                                || (snap.identity.deviceId === homeMachine.id
-                                    && (expectedSerial === null || snap.identity.serial === expectedSerial));
-                            const reason = sameMachine
-                                ? inlineCloseBlockReason(snap, inlineTool, homeMachine?.id, homeMachine?.serial, machineStatus !== "connected")
-                                : null;
-                            if (reason !== null) {
-                                setPanelShakeKey((count) => count + 1);
-                                notify({tone: "info", message: reason});
-                                return;
-                            }
-                            if (sameMachine && snap.identity !== null && snap.phase === "ready") {
-                                void controls.closeInBackground().catch(() => {});
-                            }
-                            setInlineTool(null);
-                        }
-                        setPopoverNow(Date.now());
-                        setPopoverOpen((open) => !open);
-                    }}
-                    // Straight to the picker, past the panel: the switch is
-                    // the one thing the hold is for. The picker's own guard
-                    // locks its rows during a brew, so this needs none.
-                    onMachineLongPress={machinePicker.available ? machinePicker.show : undefined}
                     onMachineConnect={connectMachine}
                     onScan={readCard}
                     onImport={() => setImportOpen(true)}
-                    onNew={() => setNewOpen(true)}
-                    onBrewHistory={() => router.push("/brewHistory")}
-                    onSettings={() => router.push("/settings")}/>
+                    onNew={() => setNewOpen(true)}/>
                 )}
 
                 <Collapsible open={!collapsed && !picker.active}>
@@ -1795,7 +1817,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                                 onShare={() => shareFromHome(item.recipe)}
                                 onWrite={() => writeCard(item.recipe)}
                                 onPress={() => chooseRecipe(item.recipe)}
-                                selected={panes === null
+                                selected={!hasOverview
                                     ? undefined : item.recipe.uuid === overview?.uuid}
                                 // The row's second door onto the actions sheet:
                                 // the same long press a shelf-room tile carries,
@@ -1821,29 +1843,53 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                 )}
             </YStack>
 
-            {panes !== null && overview !== undefined && (
+            {hasOverview && (
                 <>
                     <YStack {...STABLE_HOST} testID="home-overview" position="absolute"
-                            top={0} bottom={0} right={sideInsets.right + RAIL_WIDTH}
-                            width={panes.detail} backgroundColor={palette.base}
-                            borderLeftWidth={1} borderLeftColor={palette.line}
+                            top={halves?.bottom ?? 0} bottom={0}
+                            right={sideInsets.right + (hasRail ? RAIL_WIDTH : 0)}
+                            {...(panes === null
+                                ? {left: sideInsets.left} : {width: panes.detail})}
+                            backgroundColor={palette.base}
+                            borderLeftWidth={panes === null ? 0 : 1} borderLeftColor={palette.line}
                             accessibilityElementsHidden={screenCovered}
                             importantForAccessibility={screenCovered
                                 ? "no-hide-descendants" : "auto"}>
-                        <RecipeOverview key={overview.uuid} recipe={overview}
-                                        evidence={library.evidence[overview.uuid]}
-                                        dottedProfile={dottedProfile}
-                                        onToggleFavourite={() => library.toggleFavourite(overview)}/>
+                        {overview === undefined ? (
+                            <OverviewPrompt recipes={library.allRecipes()}
+                                            evidence={library.evidence}
+                                            onChoose={chooseRecipe}/>
+                        ) : (
+                            <RecipeOverview key={overview.uuid} recipe={overview}
+                                            evidence={library.evidence[overview.uuid]}
+                                            dottedProfile={dottedProfile}
+                                            clearTop={halves === null}
+                                            onHistory={() => openHistory(overview)}
+                                            onToggleFavourite={() =>
+                                                library.toggleFavourite(overview)}/>
+                        )}
                     </YStack>
-                    <RecipeRail recipe={overview} insetRight={sideInsets.right}
-                                covered={screenCovered}
-                                onBrew={remembered !== "" ? () => openBrew(overview) : undefined}
-                                onTune={() => openQuickEdit(overview)}
-                                onEdit={() => openRecipe(overview)}
-                                onWrite={canWriteToCard(overview)
+                    {hasRail && <RecipeRail recipe={overview} insetRight={sideInsets.right}
+                                covered={screenCovered} top={halves?.bottom}
+                                // Standing half folded, the library's own header
+                                // is in the upper half and keeps them.
+                                header={panes === null ? undefined : (
+                                    <YStack alignItems="center" paddingVertical="$2">
+                                        <HomeTitle count={0} collapsed fontSize={RAIL_TITLE}/>
+                                    </YStack>
+                                )}
+                                footer={panes === null ? undefined : (
+                                    <YStack alignItems="center">
+                                        <HomeKeys {...keys} collapsed={false}/>
+                                    </YStack>
+                                )}
+                                onBrew={overview !== undefined && remembered !== ""
+                                    ? () => openBrew(overview) : undefined}
+                                onTune={() => overview && openQuickEdit(overview)}
+                                onEdit={() => overview && openRecipe(overview)}
+                                onWrite={overview !== undefined && canWriteToCard(overview)
                                     ? () => void writeCard(overview) : undefined}
-                                onHistory={() => openHistory(overview)}
-                                onMore={() => setOverflowRecipe(overview)}/>
+                                onMore={() => overview && setOverflowRecipe(overview)}/>}
                 </>
             )}
 

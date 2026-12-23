@@ -9,6 +9,8 @@ import {SCREEN_PADDING} from "@/constants/layout";
 import {DURATION} from "@/constants/motion";
 import {STABLE_HOST} from "@/constants/views";
 import {useBottomInset} from "@/hooks/useBottomInset";
+import {useWideLayout} from "@/hooks/useWideLayout";
+import {PANEL_WIDTH} from "@/library/wideLayout";
 
 type Props = {
     open: boolean;
@@ -51,6 +53,8 @@ type Props = {
      * twice, and do it while nobody is looking.
      */
     prewarm?: boolean;
+    /** On a wide screen, how far in from the right to stand. Centred by default. */
+    right?: number;
     children: React.ReactNode;
 };
 
@@ -89,10 +93,11 @@ export function insetSnapPoint(heightPercent: number, inset: number, screenHeigh
 /** The house sheet: a bottom sheet with a dot-matrix title and CLOSE affordance. */
 export default function XbrwSheet({
     open, onOpenChange, title, showTitle = true, heightPercent = 70,
-    prewarm = false, covered = false, children
+    prewarm = false, covered = false, right, children
 }: Props) {
     const {palette} = useAppearance();
     const bottomInset = useBottomInset();
+    const wide = useWideLayout().wide !== null;
     const {height: screenHeight} = useSafeAreaFrame();
     // The sheet is put in the tree closed, and opened on the frame after.
     //
@@ -247,7 +252,15 @@ export default function XbrwSheet({
                 navigation bar, so a sheet whose content filled its height put
                 the end of it under the bar. The snap point grows by the same
                 amount, so the content keeps the room it was tuned for. */}
+            {/* A row stretched across an unfolded phone puts its label and its
+                control too far apart to read as one, so there the sheet keeps
+                about a phone's width. */}
             <Sheet.Frame testID="sheet-frame" padding="$4"
+                         {...(wide ? {
+                             width: PANEL_WIDTH,
+                             alignSelf: right === undefined ? "center" as const : "flex-end" as const,
+                             marginRight: right
+                         } : {})}
                          paddingBottom={SCREEN_PADDING + bottomInset}
                          backgroundColor={palette.surface}>
                 {/* Modal only while it is actually up. It stays in the tree

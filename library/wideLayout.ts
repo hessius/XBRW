@@ -25,6 +25,14 @@ const LADDER_MIN = 270;
 const LADDER_MAX = 380;
 const LADDER_SHARE = 0.36;
 
+/** The strip a half folded phone bends in, half of it on each side of the hinge. */
+const FOLD_GAP = 40;
+/** The least width that holds the lower half's controls and the rail beside them. */
+const STACKED_MIN_WIDTH = 600;
+
+/** A sheet or panel on a wide screen, where the whole width is too much for its rows. */
+export const PANEL_WIDTH = 440;
+
 export type Box = {width: number; height: number};
 export type SideInsets = {left: number; right: number};
 
@@ -40,6 +48,24 @@ export function wideWidth(box: Box, insets: SideInsets, fontScale = 1): number |
     const usable = box.width - insets.left - insets.right;
     if (box.width <= box.height || box.height < WIDE_MIN_HEIGHT) return null;
     return usable >= WIDE_MIN_WIDTH * Math.max(1, fontScale) ? usable : null;
+}
+
+/** Where a screen divides: the upper half ends at `top`, the lower starts at `bottom`. */
+export type Fold = {top: number; bottom: number};
+
+/**
+ * The two halves of a phone standing half folded like a small laptop, or null.
+ *
+ * The upper half stands up and is for looking at; the lower lies flat and is
+ * for touching. Only held this way round: turned on its side the fold runs
+ * between the two panes, where `wideWidth` already puts nothing.
+ *
+ * @param box the screen's own space, which a page sheet starts further down
+ */
+export function foldOf(box: Box, windowHeight: number, halfFolded: boolean): Fold | null {
+    if (!halfFolded || box.height <= box.width || box.width < STACKED_MIN_WIDTH) return null;
+    const hinge = windowHeight / 2 - Math.max(0, windowHeight - box.height);
+    return {top: Math.round(hinge - FOLD_GAP / 2), bottom: Math.round(hinge + FOLD_GAP / 2)};
 }
 
 function share(usable: number, part: number, min: number, max: number): number {

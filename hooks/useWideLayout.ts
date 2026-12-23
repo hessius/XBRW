@@ -1,7 +1,8 @@
 import {useWindowDimensions} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 
-import {wideWidth, type Box, type SideInsets} from "@/library/wideLayout";
+import {useHalfFolded} from "@/hooks/useHalfFolded";
+import {foldOf, wideWidth, type Box, type Fold, type SideInsets} from "@/library/wideLayout";
 
 export type WideLayout = {
     /** The width between the side insets when two panes fit, or null. */
@@ -12,6 +13,8 @@ export type WideLayout = {
      * never assumed equal.
      */
     insets: SideInsets;
+    /** The two halves of a phone standing half folded, or null. Never with `wide`. */
+    fold: Fold | null;
 };
 
 /**
@@ -24,5 +27,10 @@ export function useWideLayout(box?: Box): WideLayout {
     const {width, height, fontScale} = useWindowDimensions();
     const {left, right} = useSafeAreaInsets();
     const insets = {left, right};
-    return {wide: wideWidth(box ?? {width, height}, insets, fontScale), insets};
+    const halfFolded = useHalfFolded();
+    const space = box ?? {width, height};
+    return {
+        wide: wideWidth(space, insets, fontScale), insets,
+        fold: foldOf(space, height, halfFolded)
+    };
 }

@@ -1,4 +1,4 @@
-import {homePanes, ladderPane, RAIL_WIDTH, wideWidth} from "@/library/wideLayout";
+import {foldOf, homePanes, ladderPane, RAIL_WIDTH, wideWidth} from "@/library/wideLayout";
 
 const none = {left: 0, right: 0};
 
@@ -27,6 +27,27 @@ describe("wideWidth", () => {
         expect(wideWidth({width: 951, height: 669}, none, 1.4)).toBeNull();
         // Smaller text does not make a narrow screen a wide one.
         expect(wideWidth({width: 690, height: 600}, none, 0.8)).toBeNull();
+    });
+});
+
+describe("foldOf", () => {
+    const upright = {width: 669, height: 951};
+
+    it("leaves the bend empty between two equal halves", () => {
+        const fold = foldOf(upright, 951, true);
+        expect(fold).toEqual({top: 456, bottom: 496});
+    });
+
+    it("finds the hinge from inside a page that starts below the top", () => {
+        expect(foldOf({width: 669, height: 891}, 951, true)).toEqual({top: 396, bottom: 436});
+    });
+
+    it.each([
+        ["flat", upright, false],
+        ["on its side", {width: 951, height: 669}, true],
+        ["an ordinary phone", {width: 393, height: 852}, true]
+    ])("is nothing for %s", (_name, box, half) => {
+        expect(foldOf(box, box.height, half)).toBeNull();
     });
 });
 

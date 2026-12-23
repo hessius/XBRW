@@ -226,14 +226,21 @@ production readiness or of preserving BLE/NFC safety.
 
 ## Implemented, 2026-12-23
 
-The four agreed landscape views are built in React Native, with no new package.
+The four agreed landscape views are built in React Native. The second round
+follows Jesper's review of the simulator pictures the same day.
 
 - A screen counts as wide when it is landscape, at least 480 points high, and has
   at least 700 points between its side insets, more when text is enlarged
   (`library/wideLayout.ts`). Nothing reads the device, an orientation or a hinge.
-- Everything else keeps the one-pane layout, unfolded portrait included. Half
-  folded on its side, the simulator reports the same window as flat, so the two
-  panes stay and nothing avoids the fold yet. Both still need a design.
+- Flat and upright, and on every ordinary phone, the one-pane layout stays.
+- Half folded and upright, the phone stands like a small laptop and the screen is
+  two halves with the 40 points around the hinge left empty (`foldOf`). What is
+  looked at goes on the upper half and what is touched on the lower: Home has the
+  library above the recipe, history the record above the table, a live brew the
+  graph above the stages, and the editor the curve above its three tabs. Half
+  folded on its side it keeps the two panes, which already part at the hinge.
+- `expo-hinge` says whether the phone is half folded. It is the SDK 58 package,
+  pinned, on SDK 57. The app reads the system's status and never the angle.
 - The clock and battery are hidden on an iPhone Duo, open and closed (Jesper's
   decision). The system stands them in a column at one side, which only two views
   could share, so the other views lost 84 points to it. Unfolded, that gives back
@@ -245,20 +252,27 @@ The four agreed landscape views are built in React Native, with no new package.
   `UIViewControllerBasedStatusBarAppearance`, and so a new native build.
 - `components/SideSafeArea.tsx` keeps every screen clear of what is left at the
   sides, except the five that lay out their own.
-- Recipe actions stand on a rail at the trailing side on Home and in
-  the editor. History and Settings stay in the Home header, beside the library.
+- Recipe actions stand on a rail at the trailing side on Home and in the editor.
+  Where the rail runs the full height it also holds what a phone keeps in the
+  header: the mark, the machine, history and settings on Home, and Back, Help and
+  More in the editor. A recipe's own history is a row in its pane.
+- Nothing is chosen on Home until a recipe is tapped. The pane says so and offers
+  the recipes brewed last.
+- Sheets and Quick edit are a phone's width (`PANEL_WIDTH`) on a wide screen, and
+  Quick edit stands beside the rail.
+- Settings and the machine page are two columns, and Easy Mode's three slots stand
+  side by side.
 - History keeps its chosen record when folded and shows it full screen.
 - The live brew measures its own container. On iOS it opens as a full screen
   page when the screen is wide, decided once per opening, because a page sheet
   is too narrow and changing presentation would rebuild a running brew's screen.
 - A finished brew keeps its one-column summary, which is also the shared image.
-  Its rating, note and exports stand beside it.
-- Quick edit stands its knobs in two columns on a wide screen.
+  Its rating, note and exports stand beside it, and FULL WIDTH gives the chart
+  their room.
 
-Packages reviewed the same day: `expo-hinge` and the iPhone Duo work in
-`react-native-screens` 4.30 belong to Expo SDK 58, and this app is on SDK 57.
-They add hinge angle and native toolbars, which matter for a tabletop design and
-not for these four views. Scene support, which iOS 27 requires, is already on.
+`react-native-screens` 4.30, which brings native toolbars to iPhone Duo, belongs to
+Expo SDK 58 and waits for that upgrade. Scene support, which iOS 27 requires, is
+already on.
 
 `tools/foldable-shots` photographs the views in an iPhone Duo simulator.
 

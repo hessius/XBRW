@@ -73,15 +73,19 @@ function SettingRow({identity, id, controls, snapshot, onSelect}: {
     );
 }
 
+export type SettingGroups = readonly (typeof MACHINE_SETTING_GROUPS)[number][];
+
 /** Summary only: mounting this list never reads, connects, switches or applies. */
-export default function MachineSettingsList({identity, onSelect, controls: injected}: {
+export default function MachineSettingsList({identity, onSelect, controls: injected, groups = MACHINE_SETTING_GROUPS}: {
     identity: ControlIdentity; onSelect: (id: SettingId) => void; controls?: MachineControls;
+    /** Which groups to list, where they are divided over two columns. */
+    groups?: SettingGroups;
 }) {
     const {palette} = useAppearance();
     const {controls, snapshot} = useMachineControls(injected);
     return (
         <YStack gap="$4">
-            {MACHINE_SETTING_GROUPS.map(group => (
+            {groups.map(group => (
                 <YStack key={group.title} gap="$2">
                     <Text accessibilityRole="header" textTransform="uppercase" color={palette.dim}
                           {...dotMatrixTextProps({fontSize: 11, weight: "bold", letterSpacing: 1.6})}>

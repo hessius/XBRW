@@ -1,5 +1,5 @@
 import React from "react";
-import {AccessibilityInfo} from "react-native";
+import {AccessibilityInfo, StyleSheet} from "react-native";
 import {act, fireEvent, screen, waitFor, within} from "@testing-library/react-native";
 
 import HomeScreen from "@/app/index";
@@ -10,7 +10,7 @@ import type {LibraryQuery} from "@/library/libraryQuery";
 import type {SettingsStorage} from "@/library/Settings";
 import {Settings} from "@/library/Settings";
 import {renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
-import {FOLDED, fold, restoreWindow, setWindow, UNFOLDED} from "@/test-utils/foldable";
+import {FOLDED, halfFold, UPRIGHT, fold, restoreWindow, setWindow, UNFOLDED} from "@/test-utils/foldable";
 
 const mockPush = jest.fn();
 
@@ -405,7 +405,8 @@ describe("the library on an unfolded phone", () => {
 
     it("shows a tapped recipe beside the list instead of opening it", async () => {
         await open();
-        expect(screen.getByTestId("overview-name")).toHaveTextContent(names[0]);
+        expect(screen.getByTestId("overview-prompt")).toBeTruthy();
+        expect(screen.queryByTestId("action-edit")).toBeNull();
         await fireEvent.press(screen.getByLabelText(new RegExp(`^${names[1]},`)));
         expect(screen.getByTestId("overview-name")).toHaveTextContent(names[1]);
         expect(mockPush).not.toHaveBeenCalled();
@@ -415,8 +416,9 @@ describe("the library on an unfolded phone", () => {
 
     it("has no BREW without a machine", async () => {
         await open();
+        await fireEvent.press(screen.getByLabelText(new RegExp(`^${names[1]},`)));
         expect(screen.queryByTestId("action-brew")).toBeNull();
-        expect(screen.getByTestId("action-history")).toBeTruthy();
+        expect(screen.getByTestId("action-write")).toBeTruthy();
     });
 
     it("remembers the recipe through a fold, and draws the plain list folded", async () => {
@@ -428,5 +430,28 @@ describe("the library on an unfolded phone", () => {
         await fold(UNFOLDED);
         expect(screen.getByTestId("overview-name")).toHaveTextContent(names[1]);
         expect(mockPush).not.toHaveBeenCalled();
+    });
+
+    it("keeps the header's buttons on the rail, chosen recipe or not", async () => {
+        await open();
+        const rail = within(screen.getByTestId("home-rail"));
+        await fireEvent.press(rail.getByLabelText("Settings"));
+        expect(mockPush).toHaveBeenCalledWith("/settings");
+        expect(rail.getByLabelText("Brew history")).toBeTruthy();
+        expect(screen.queryByTestId("home-header")).toBeNull();
+    });
+
+    it("puts the library above the recipe when standing half folded", async () => {
+        setWindow(UPRIGHT);
+        await open();
+        expect(screen.queryByTestId("home-overview")).toBeNull();
+        await halfFold(true);
+        expect(screen.getByTestId("home-header")).toBeTruthy();
+        await fireEvent.press(screen.getByLabelText(new RegExp(`^${names[1]},`)));
+        expect(mockPush).not.toHaveBeenCalled();
+        expect(StyleSheet.flatten(screen.getByTestId("home-overview").props.style).top)
+            .toBeGreaterThan(UPRIGHT.height / 2);
+        expect(StyleSheet.flatten(screen.getByTestId("home-content").props.style).paddingBottom)
+            .toBeGreaterThan(UPRIGHT.height / 2);
     });
 });

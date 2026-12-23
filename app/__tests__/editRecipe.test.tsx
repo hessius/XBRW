@@ -5,7 +5,7 @@ import {act, fireEvent, screen, waitFor, within} from "@testing-library/react-na
 
 import EditRecipe, {PROFILE_HEIGHT, stageScrollTarget} from "@/app/editRecipe";
 import {renderWithProviders, SHEET_PRESS_TIMEOUT, THREE_BUTTON_METRICS} from "@/test-utils/render";
-import {FOLDED, fold, restoreWindow, setWindow, UNFOLDED} from "@/test-utils/foldable";
+import {FOLDED, fold, halfFold, restoreWindow, setWindow, UNFOLDED, UPRIGHT} from "@/test-utils/foldable";
 import {sharedSlotDatabase} from "@/hooks/useEasyModeSlots";
 
 import Pour, {POUR_PATTERN} from "@/library/Pour";
@@ -2357,3 +2357,22 @@ if (Platform.OS === "ios") {
         expect(mockSetOptions).toHaveBeenCalledWith({statusBarStyle: "dark"});
     });
 }
+
+it("draws the recipe on the upper half and edits it on the lower", async () => {
+    setWindow(UPRIGHT);
+    mockSettings = {machineDeviceId: "WORK"};
+    try {
+        await renderEditor();
+        await halfFold(true);
+        await fireEvent(screen.getByTestId("recipe-hero").parent!, "layout",
+            {nativeEvent: {layout: {x: 0, y: 0, width: 669, height: 120}}});
+        expect(within(screen.getByTestId("editor-upper-half")).getByTestId("stage-profile"))
+            .toBeTruthy();
+        expect(within(screen.getByTestId("editor-scroll")).queryByTestId("stage-profile"))
+            .toBeNull();
+        expect(screen.getByTestId("action-save")).toBeTruthy();
+        expect(screen.queryByTestId("editor-actions")).toBeNull();
+    } finally {
+        restoreWindow();
+    }
+});

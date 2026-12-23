@@ -13,7 +13,7 @@ import {
     PAUSED_NOTE, RATING_CAN_WAIT
 } from "@/constants/brewCopy";
 import {Providers, renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
-import {FOLDED, fold, restoreWindow, setWindow, UNFOLDED} from "@/test-utils/foldable";
+import {FOLDED, fold, halfFold, restoreWindow, setWindow, UNFOLDED, UPRIGHT} from "@/test-utils/foldable";
 import {resolveAppearance} from "@/constants/colors";
 import {resolveAccent} from "@/library/accent";
 import type {BrewPhase} from "@/library/machine/Machine";
@@ -2104,6 +2104,32 @@ describe("on an unfolded phone", () => {
         expect(within(screen.getByTestId("brew-band-region")).queryByTestId("ladder")).toBeNull();
         expect(screen.getByTestId("rung-detail-0", {includeHiddenElements: true}))
             .toHaveTextContent("THEN 20 S", {exact: false});
+    });
+
+    it("puts the ladder under the hinge when standing half folded, and sends nothing", async () => {
+        mockView = "1";
+        setWindow(UPRIGHT);
+        await renderWithProviders(<Brew/>);
+        expect(screen.queryByTestId("brew-ladder-pane")).toBeNull();
+        await halfFold(true);
+        const pane = StyleSheet.flatten(screen.getByTestId("brew-ladder-pane").props.style);
+        expect(pane.top).toBeGreaterThan(UPRIGHT.height / 2);
+        await halfFold(false);
+        expect(screen.queryByTestId("brew-ladder-pane")).toBeNull();
+        for (const command of [mockStart, mockStartInPro, mockBrew, mockStartBrew,
+            mockCancelBrew, mockPauseBrew, mockResumeBrew]) {
+            expect(command).not.toHaveBeenCalled();
+        }
+    });
+
+    it("gives a finished brew's chart the whole width, and the rating back", async () => {
+        mockPhase = {name: "done"} as BrewPhase;
+        await renderWithProviders(<Brew/>);
+        expect(screen.getByTestId("brew-ending")).toBeTruthy();
+        await fireEvent.press(screen.getByLabelText("Show the chart across the whole width"));
+        expect(screen.queryByTestId("brew-ending")).toBeNull();
+        await fireEvent.press(screen.getByLabelText(/^Show the rating/));
+        expect(screen.getByTestId("brew-ending")).toBeTruthy();
     });
 
     it("sends the machine nothing when it is folded and unfolded", async () => {

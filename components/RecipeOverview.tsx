@@ -16,7 +16,11 @@ import {evidenceLine, spokenEvidence} from "@/library/recipeEvidence";
 
 const PADDING = 20;
 const HERO_PADDING = 16;
-const HERO_HEIGHT = 170;
+/** The profile takes the height the pane has left, between these. */
+const HERO_MIN = 110;
+const HERO_MAX = 340;
+/** What stands around it: the name, the figures, a note and the brews. */
+const AROUND_HERO = 330;
 const STAR = 24;
 
 function Figure({label, value}: {label: string; value: string}) {
@@ -39,6 +43,9 @@ type Props = {
     evidence?: RecipeEvidence;
     dottedProfile?: boolean;
     onToggleFavourite: () => void;
+    onHistory: () => void;
+    /** Whether the pane starts at the top of the screen, and so clears its inset. */
+    clearTop?: boolean;
 };
 
 /**
@@ -48,7 +55,9 @@ type Props = {
  * a recipe commits to nothing. The profile is the recipe's silhouette, with
  * time divided evenly between pours, exactly as its card draws it.
  */
-export default function RecipeOverview({recipe, evidence, dottedProfile = false, onToggleFavourite}: Props) {
+export default function RecipeOverview({
+    recipe, evidence, dottedProfile = false, onToggleFavourite, onHistory, clearTop = true
+}: Props) {
     const appearance = useAppearance();
     const {palette} = appearance;
     const insets = useSafeAreaInsets();
@@ -57,6 +66,8 @@ export default function RecipeOverview({recipe, evidence, dottedProfile = false,
     const {fill, ink, onAccent} = appearance.recipe(accent);
     // The profile is an SVG of a fixed size, so it waits for one layout.
     const [heroWidth, setHeroWidth] = useState(0);
+    const [paneHeight, setPaneHeight] = useState(0);
+    const heroHeight = Math.min(HERO_MAX, Math.max(HERO_MIN, paneHeight - AROUND_HERO));
 
     const isTea = recipe.isTea();
     const stages = recipe.pours.length;
@@ -66,8 +77,9 @@ export default function RecipeOverview({recipe, evidence, dottedProfile = false,
 
     return (
         <ScrollView testID="recipe-overview" showsVerticalScrollIndicator={false}
+                    onLayout={(event) => setPaneHeight(event.nativeEvent.layout.height)}
                     contentContainerStyle={{
-                        paddingHorizontal: PADDING, paddingTop: insets.top + 16,
+                        paddingHorizontal: PADDING, paddingTop: clearTop ? insets.top + 16 : 0,
                         paddingBottom: bottomInset + 16, gap: 14
                     }}>
             <XStack alignItems="flex-start" gap="$3">
@@ -96,11 +108,11 @@ export default function RecipeOverview({recipe, evidence, dottedProfile = false,
             </XStack>
 
             <YStack testID="overview-profile" borderRadius="$8" padding={HERO_PADDING}
-                    minHeight={HERO_HEIGHT + HERO_PADDING * 2} style={{backgroundColor: fill}}
+                    minHeight={heroHeight + HERO_PADDING * 2} style={{backgroundColor: fill}}
                     onLayout={(event) => setHeroWidth(event.nativeEvent.layout.width)}>
                 {heroWidth > HERO_PADDING * 2 && (
                     <PourProfile pours={recipe.pours} dotted={dottedProfile}
-                                 width={heroWidth - HERO_PADDING * 2 - 2} height={HERO_HEIGHT}
+                                 width={heroWidth - HERO_PADDING * 2 - 2} height={heroHeight}
                                  stroke={onAccent.profileStroke} fill={onAccent.profileFill}
                                  dot={onAccent.profileDot}/>
                 )}
@@ -115,9 +127,13 @@ export default function RecipeOverview({recipe, evidence, dottedProfile = false,
             </XStack>
 
             {brewed !== null && brewed !== undefined && (
-                <YStack accessible accessibilityLabel={spokenEvidence(evidence).join(", ")}
-                        borderLeftWidth={2} borderLeftColor={ink} paddingLeft="$3">
-                    <XStack alignItems="center" gap="$1.5">
+                <Pressable testID="overview-history" accessibilityRole="button"
+                           accessibilityLabel={`Brew history of ${recipe.displayName()}`}
+                           accessibilityValue={{text: spokenEvidence(evidence).join(", ")}}
+                           onPress={onHistory} hitSlop={8}>
+                    <XStack alignItems="center" gap="$1.5" minHeight={44}
+                            borderWidth={1} borderColor={palette.line} borderRadius="$4"
+                            paddingHorizontal="$3">
                         {(evidence?.avgRating ?? 0) > 0 && (
                             <DotIcon name="favourite" size={10} color={palette.dim}/>
                         )}
@@ -125,8 +141,14 @@ export default function RecipeOverview({recipe, evidence, dottedProfile = false,
                                        color={palette.dim}>
                             {brewed}
                         </DotMatrixText>
+                        <XStack flex={1}/>
+                        <DotMatrixText fontSize={12} weight="bold" letterSpacing={1.2}
+                                       color={palette.text}>
+                            HISTORY
+                        </DotMatrixText>
+                        <DotIcon name="chevron-right" size={12} color={palette.dim}/>
                     </XStack>
-                </YStack>
+                </Pressable>
             )}
             {recipe.description.length > 0 && (
                 <Text testID="overview-note" fontSize={14} lineHeight={20} color={palette.dim}>
