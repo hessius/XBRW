@@ -16,5 +16,7 @@ EXPO_OVERRIDE_METRO_CONFIG=tools/foldable-shots/metro.config.js \
 node tools/foldable-shots/shoot.mjs --udid <DUO-UDID> --out <folder>
 ```
 
+Add `--pose cover` or `--only home,brew` to retake some; `shots.json` keeps the rest.
+
 `views.mjs` lists the views and the positions. Never install this build on a
 phone that holds a real library.

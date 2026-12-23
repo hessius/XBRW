@@ -24,17 +24,17 @@ const editor = `editRecipe?saveEnabled=true&recipeJSON=${recipe(0)}`;
 
 /**
  * What is photographed. `url` opens it, `steps` are taps after that, by the
- * control's spoken label or its test id.
+ * control's spoken label, the start of one (`starts`), or its test id.
  */
 export const VIEWS = [
     {group: "Home", id: "home", name: "Library", url: ""},
     {group: "Home", id: "home-selected", name: "Another recipe chosen", url: "", poses: WIDE,
-        steps: [{label: "Kenya Nyeri AA"}]},
+        steps: [{starts: "Kenya Nyeri AA"}]},
     {group: "Home", id: "home-tune", name: "Tune for one brew", url: "", poses: WIDE,
         steps: [{id: "action-tune"}]},
     {group: "Recipe editor", id: "editor", name: "Settings and stages", url: editor},
     {group: "Recipe editor", id: "editor-stage", name: "A stage opened", url: editor, poses: WIDE,
-        steps: [{label: "Stage 3"}]},
+        steps: [{starts: "Stage 3 of"}]},
     {group: "Recipe editor", id: "editor-tune", name: "Quick edit", url: editor, poses: WIDE,
         steps: [{id: "action-tune"}]},
     {group: "Recipe editor", id: "editor-about", name: "About", url: editor,
@@ -44,7 +44,7 @@ export const VIEWS = [
         url: "brewHistory?recipeUuid=demo-0"},
     {group: "Brew history", id: "history-folded", name: "Folded with a record chosen",
         url: "brewHistory", poses: ["open-landscape"],
-        steps: [{label: "Kenya Nyeri AA"}, {pose: "cover"}]},
+        steps: [{starts: "Kenya Nyeri AA"}, {pose: "cover"}]},
     {group: "Brew history", id: "record", name: "One brew's record", url: "brewRecord?id=brew-0"},
     {group: "Brew history", id: "record-no-trace", name: "A record whose trace has expired",
         url: "brewRecord?id=brew-3"},
@@ -62,5 +62,5 @@ export const VIEWS = [
     {group: "Not designed for the open screen yet", id: "easy-mode", name: "Easy Mode",
         url: "easyMode"},
     {group: "Not designed for the open screen yet", id: "machine", name: "Machine",
-        url: "machineHome"}
+        url: "machineHome?machineId=DEMO"}
 ];

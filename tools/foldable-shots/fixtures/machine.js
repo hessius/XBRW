@@ -1,7 +1,14 @@
+import {loadSavedMachines} from "@/library/machine/savedMachineSettings";
+
 import {quiet} from "./quiet";
+import {sharedSettings} from "./settings";
 
 const nothing = () => {};
 const support = {bound: false, supported: false};
+const settingSupport = {
+    policy: {}, unavailable: null, reason: null, reading: "current", readingReason: null,
+    recoverable: false, reconnectable: false
+};
 const snapshot = {identity: null, tool: null, phase: "closed", error: null};
 
 const machine = quiet({
@@ -12,11 +19,16 @@ const machine = quiet({
 const controls = quiet({
     subscribe: () => nothing, getSnapshot: () => snapshot,
     subscribeToolSupport: () => nothing, describeTool: () => support,
+    describeSettings: () => settingSupport,
     closeInBackground: async () => {}
 });
 const link = {
     machine, status: "connected", error: null, remembered: "DEMO",
-    connect: async () => {}, forget: nothing
+    connect: async () => {}, forget: nothing, forgetMachine: nothing, choose: async () => {},
+    add: async () => {}, keepMachineInUse: nothing, changeBlocker: null,
+    canOpenSettings: false, openSettings: nothing, machineModel: "studio",
+    // Looks ready to write, and refuses to.
+    slotPort: {available: true, acquire: async () => { throw new Error("Demo data."); }}
 };
 
 export const sharedMachine = () => machine;
@@ -30,5 +42,5 @@ export const findUnsavedMachines = async () => [];
 export const chooseMachine = async () => {};
 export const addMachine = async () => {};
 export const forgetMachineReadings = nothing;
-export const useMachine = () => link;
+export const useMachine = () => ({...link, machines: loadSavedMachines(sharedSettings())});
 export default useMachine;
