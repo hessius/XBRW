@@ -4,6 +4,7 @@ import {fireEvent, screen} from "@testing-library/react-native";
 import CtaTile from "@/components/CtaTile";
 import {palette} from "@/constants/colors";
 import {DOT_ICONS, litCells} from "@/constants/dotIcons";
+import {FOLDED, restoreWindow, setWindow, UPRIGHT} from "@/test-utils/foldable";
 import {renderWithProviders} from "@/test-utils/render";
 
 const TOUCH = {
@@ -38,6 +39,17 @@ function tile(name = "SCAN") {
 }
 
 describe("CtaTile", () => {
+    beforeEach(() => setWindow(FOLDED));
+    afterEach(restoreWindow);
+
+    it("is lower than it is wide on an unfolded phone", async () => {
+        setWindow(UPRIGHT);
+        await renderWithProviders(<CtaTile icon="scan" label="SCAN" onPress={jest.fn()}/>);
+        const style = tile().props.style as Record<string, number | undefined>;
+        expect(style.aspectRatio).toBeUndefined();
+        expect(style.height).toBeLessThan(UPRIGHT.width / 4);
+    });
+
     it("is square, so the three-tile row reads as a row of squares", async () => {
         // The tile used to take its height from padding around its contents,
         // which gave a wide, shallow box that read as cramped. `flex` fixes the

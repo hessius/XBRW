@@ -1,4 +1,6 @@
-import {foldOf, homePanes, ladderPane, RAIL_WIDTH, wideWidth} from "@/library/wideLayout";
+import {
+    foldOf, historyPanes, homePanes, ladderPane, RAIL_WIDTH, recordPanes, wideWidth
+} from "@/library/wideLayout";
 
 const none = {left: 0, right: 0};
 
@@ -56,4 +58,13 @@ it.each([700, 867, 1180, 1366])("shares %i points out exactly, the recipe gettin
     expect(collection + detail + RAIL_WIDTH).toBe(usable);
     expect(collection).toBeGreaterThanOrEqual(320 * Math.min(1, usable / 700));
     expect(ladderPane(usable)).toBeLessThan(usable / 2);
+});
+
+it("gives a brew's record about two thirds, and the history's list about two fifths", () => {
+    const {chart, aside} = recordPanes(951);
+    expect(chart + aside).toBe(951);
+    expect(chart / 951).toBeCloseTo(2 / 3, 1);
+    const {list, detail} = historyPanes(951);
+    expect(list + detail).toBe(951);
+    expect(list / 951).toBeCloseTo(0.42, 1);
 });

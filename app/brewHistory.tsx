@@ -1,7 +1,7 @@
 import {useFocusEffect, useLocalSearchParams} from "expo-router";
 import router from "@/hooks/steadyRouter";
 import React, {useEffect, useRef, useState} from "react";
-import {BackHandler, Keyboard, View, useWindowDimensions} from "react-native";
+import {BackHandler, Keyboard, useWindowDimensions, View} from "react-native";
 import {FlatList} from "react-native-gesture-handler";
 import Swipeable, {type SwipeableMethods} from "react-native-gesture-handler/ReanimatedSwipeable";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
@@ -24,6 +24,7 @@ import {useBrewHistoryQuery} from "@/hooks/useBrewHistoryQuery";
 import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {useWideLayout} from "@/hooks/useWideLayout";
 import type {StoredBrew} from "@/library/BrewDatabase";
+import {historyPanes} from "@/library/wideLayout";
 import {canHandOff} from "@/library/brew/handoff/targets";
 import {queryBrewHistory, type HistorySort, type HistorySortDirection} from "@/library/brew/historyQuery";
 import {UNCLIPPED_LIST} from "@/constants/lists";
@@ -31,9 +32,6 @@ import {STABLE_HOST} from "@/constants/views";
 
 /** How long one push to the record screen refuses a second (same latch as index.tsx). */
 const PUSH_GUARD_MS = 2000;
-
-/** The table's share of a wide screen's height. The rest is the record's. */
-const TABLE_SHARE = 0.3;
 
 const TILE_WIDTH = 76;
 const TILE_GLYPH_SIZE = 24;
@@ -331,17 +329,16 @@ export default function BrewHistory() {
     // differently: one names a brew, the other counts them.
     const [confirmingBatchDelete, setConfirmingBatchDelete] = useState(false);
     const {ratingNoteOpen} = useLiveBrew();
-    // Unfolded, the history is a table with one brew's record under it. The
+    // Unfolded, the history is a table with one brew's record beside it. The
     // record chosen there is kept when the phone is folded, and then fills the
     // screen the way an opened record does.
-    // Standing half folded, the record is on the upper half and the table on
-    // the lower one, under the hand that scrolls it.
+    // Standing half folded, the record's charts have the upper half, and the
+    // lower one, under the hand, holds the table with the rating and exports.
     const {wide, insets: sides, fold} = useWideLayout();
-    const {width: windowWidth, height: windowHeight} = useWindowDimensions();
+    const {width: windowWidth} = useWindowDimensions();
     const tabled = wide !== null || fold !== null;
     const [shownId, setShownId] = useState<string | null>(null);
     const [recordCovered, setRecordCovered] = useState(false);
-    const [tableBottom, setTableBottom] = useState(0);
     // Keep a ref to the currently-open swipeable so it can be closed when the
     // confirmation sheet is dismissed without deleting.
     const swipeableRef = useRef<SwipeableMethods | null>(null);
@@ -474,9 +471,11 @@ export default function BrewHistory() {
     // The brew last chosen, or the first one before any has been. Folded, only
     // a chosen one is shown: nobody asked for the first.
     const chosen = filtered.find((brew) => brew.id === shownId);
-    const shown = selecting && fold === null ? undefined
-        : tabled ? chosen ?? filtered[0] : chosen;
+    const shown = tabled ? chosen ?? filtered[0] : chosen;
     const recordFills = !tabled && shown !== undefined;
+    const usable = windowWidth - sides.left - sides.right;
+    const panes = tabled && shown !== undefined ? historyPanes(usable) : null;
+    const listRight = panes === null ? 0 : sides.left + panes.list;
 
     useEffect(() => {
         if (!recordFills) return;
@@ -505,7 +504,7 @@ export default function BrewHistory() {
                 The sheets sit outside this subtree, so they never hide
                 themselves. */}
             <YStack {...STABLE_HOST} flex={1} testID="brew-history-content"
-                    paddingLeft={sides.left} paddingRight={sides.right}
+                    paddingLeft={sides.left} paddingRight={sides.right + (panes?.detail ?? 0)}
                     paddingTop={fold?.bottom ?? 0}
                     accessibilityElementsHidden={screenCovered}
                     importantForAccessibility={screenCovered ? "no-hide-descendants" : "auto"}>
@@ -532,13 +531,7 @@ export default function BrewHistory() {
                     onCancel={handleSelectCancel}
                 />}
                 {tabled && filtered.length > 0 && <BrewTableHeader/>}
-                <View testID="brew-history-table"
-                      style={wide !== null && shown !== undefined
-                          ? {height: Math.round(windowHeight * TABLE_SHARE)} : {flex: 1}}
-                      onLayout={(event) => {
-                          const {y, height} = event.nativeEvent.layout;
-                          setTableBottom(y + height);
-                      }}>
+                <View testID="brew-history-table" style={{flex: 1}}>
                 <FlatList {...UNCLIPPED_LIST}
                     data={filtered}
                     keyExtractor={(item) => item.id}
@@ -557,8 +550,9 @@ export default function BrewHistory() {
                     // The last row scrolls clear of the navigation bar or
                     // home indicator, the way the library's does. The mini bar
                     // is silent here, so nothing else takes the inset.
-                    contentContainerStyle={wide !== null && shown !== undefined
-                        ? undefined : {paddingTop: 8, paddingBottom: 8 + insets.bottom}}
+                    contentContainerStyle={{
+                        paddingTop: tabled ? 0 : 8, paddingBottom: 8 + insets.bottom
+                    }}
                     ListEmptyComponent={
                         <YStack padding="$4" alignItems="center" gap="$2">
                             <DotMatrixText fontSize={14} weight="bold" letterSpacing={1.6}
@@ -583,17 +577,16 @@ export default function BrewHistory() {
             </YStack>
 
             {/* Before the history's own sheets, which have to cover it. */}
-            {shown !== undefined && (wide === null || tableBottom > 0) && (
+            {shown !== undefined && (
                 <View testID="brew-history-record" pointerEvents="box-none"
                       style={{position: "absolute", top: 0, right: 0, bottom: 0, left: 0}}>
                     <BrewRecord key={shown.id} embedded={{
                         id: shown.id,
-                        area: wide !== null
-                            ? {top: tableBottom, left: sides.left, width: wide}
-                            : fold === null ? null : {
-                                top: 0, height: fold.top, left: sides.left,
-                                width: windowWidth - sides.left - sides.right
-                            },
+                        area: panes === null ? null
+                            : fold === null ? {left: listRight, width: panes.detail}
+                            : {left: sides.left, width: usable, height: fold.top},
+                        aside: panes === null || fold === null ? undefined
+                            : {top: fold.bottom, left: listRight, width: panes.detail},
                         covered: ownSheetOpen,
                         onBack: () => setShownId(null),
                         onCovered: setRecordCovered,

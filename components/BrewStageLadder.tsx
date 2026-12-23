@@ -78,8 +78,9 @@ type Props = {
     detailed?: boolean;
 };
 
-/** The size of the line under a rung. */
+/** The size of the line under a rung, and the space that keeps it off the bar. */
 export const RUNG_DETAIL_TEXT = 11;
+export const RUNG_DETAIL_GAP = 6;
 
 /** `SPIRAL · 3.2 ML/S · THEN 20 S`. The rung above already has the rest. */
 function rungDetail(pour: Pour): string {
@@ -208,7 +209,8 @@ export default function BrewStageLadder({
                 {detailed && (
                     // The rung's own label already says all of this.
                     <View accessibilityElementsHidden
-                          importantForAccessibility="no-hide-descendants">
+                          importantForAccessibility="no-hide-descendants"
+                          style={{marginTop: RUNG_DETAIL_GAP}}>
                         <DotMatrixText testID={`rung-detail-${index}`}
                                        fontSize={RUNG_DETAIL_TEXT} letterSpacing={1}
                                        color={state === "active" ? palette.text : palette.dim}

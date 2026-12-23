@@ -227,7 +227,8 @@ production readiness or of preserving BLE/NFC safety.
 ## Implemented, 2026-12-23
 
 The four agreed landscape views are built in React Native. The second round
-follows Jesper's review of the simulator pictures the same day.
+follows Jesper's review of the simulator pictures the same day, and the third their
+review of the new layouts that evening.
 
 - A screen counts as wide when it is landscape, at least 480 points high, and has
   at least 700 points between its side insets, more when text is enlarged
@@ -236,7 +237,7 @@ follows Jesper's review of the simulator pictures the same day.
 - Half folded and upright, the phone stands like a small laptop and the screen is
   two halves with the 40 points around the hinge left empty (`foldOf`). What is
   looked at goes on the upper half and what is touched on the lower: Home has the
-  library above the recipe, history the record above the table, a live brew the
+  library above the recipe, history the charts above the table and the rating, a live brew the
   graph above the stages, and the editor the curve above its three tabs. Half
   folded on its side it keeps the two panes, which already part at the hinge.
 - `expo-hinge` says whether the phone is half folded. It is the SDK 58 package,
@@ -255,7 +256,7 @@ follows Jesper's review of the simulator pictures the same day.
   sides, except the five that lay out their own.
 - Recipe actions stand on a rail at the trailing side on Home and in the editor.
   Where the rail runs the full height it also holds what a phone keeps in the
-  header: the mark, the machine, history and settings on Home, and Back, Help and
+  header: the mark, Read card, Import, New, the machine, history and settings on Home, and Back, Help and
   More in the editor. A recipe's own history is a row in its pane.
 - Nothing is chosen on Home until a recipe is tapped. The pane says so and offers
   the recipes brewed last.
@@ -263,7 +264,14 @@ follows Jesper's review of the simulator pictures the same day.
   Quick edit stands beside the rail.
 - Settings and the machine page are two columns, and Easy Mode's three slots stand
   side by side.
+- History is a list at about two fifths of the width with the chosen record beside
+  it. This replaces the table above the record. Dose, grind, time and rating keep
+  their columns; a missing trace or an early end is a line under the date.
 - History keeps its chosen record when folded and shows it full screen.
+- A record on its own screen gives the charts two thirds and the rating and exports
+  one third.
+- The line under a live stage's bar stands clear of it, and goes when there are too
+  many stages for it to be plain which bar it belongs to.
 - The live brew measures its own container. On iOS it opens as a full screen
   page when the screen is wide, decided once per opening, because a page sheet
   is too narrow and changing presentation would rebuild a running brew's screen.

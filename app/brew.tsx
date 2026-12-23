@@ -13,7 +13,7 @@ import BrewFigures from "@/components/BrewFigures";
 import BrewJudgement from "@/components/BrewJudgement";
 import BrewNowCard from "@/components/BrewNowCard";
 import BrewRecipeContext from "@/components/BrewRecipeContext";
-import BrewStageLadder, {RUNG_DETAIL_TEXT} from "@/components/BrewStageLadder";
+import BrewStageLadder, {RUNG_DETAIL_GAP, RUNG_DETAIL_TEXT} from "@/components/BrewStageLadder";
 import TeaStageLadder from "@/components/TeaStageLadder";
 import TeaStageDetail from "@/components/TeaStageDetail";
 import BrewSummary from "@/components/BrewSummary";
@@ -358,12 +358,17 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
         ? 0 : columnWidth + SCREEN_PADDING;
     const contentWidth = boxWidth - besideWidth - SCREEN_PADDING * 2;
     const fontScale = PixelRatio.getFontScale();
+    const rungText = dotoRowHeight(STAGE_RUNG_TEXT, fontScale);
+    const detailedBands = columnBands(ladderHeight, rungs, rungText,
+        dotoRowHeight(RUNG_DETAIL_TEXT, fontScale) + RUNG_DETAIL_GAP);
+    // The line under a bar has to stand nearer that bar than the next one. Where
+    // the stages are too many for that, the bars go without it.
+    const detailed = ladderWidth !== null && detailedBands.rungGap > RUNG_DETAIL_GAP;
     const bands = ladderWidth === null
-        ? allocateBands(usableBandHeight, rungs, dotoRowHeight(STAGE_RUNG_TEXT, fontScale))
+        ? allocateBands(usableBandHeight, rungs, rungText)
         : {
             traceHeight: Math.max(TRACE_FLOOR, flexHeight),
-            ...columnBands(ladderHeight, rungs, dotoRowHeight(STAGE_RUNG_TEXT, fontScale),
-                dotoRowHeight(RUNG_DETAIL_TEXT, fontScale))
+            ...(detailed ? detailedBands : columnBands(ladderHeight, rungs, rungText, 0))
         };
     const overflowMaxHeight = Math.max(72, Math.round(windowHeight * 0.2));
     const [doneHeight, setDoneHeight] = useState(0);
@@ -596,7 +601,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                 rungGap={bands.rungGap}
                 scrolls={bands.scrolls}
                 fill={true}
-                detailed={ladderWidth !== null}
+                detailed={detailed}
                 stageWater={stageWater}
                 stalls={stalls}
                 pauseElapsed={pauseElapsed}
@@ -772,6 +777,8 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                         bypass={bypass}
                         pauseIntervals={run?.pauseIntervals}
                         availableHeight={doneHeight}
+                        // Half the screen: lower charts keep the totals in sight.
+                        {...(fold === null ? {} : {traceHeight: 110, rateHeight: 60})}
                         selectedIndex={selectedTeaStage}
                         onSelectStage={teaStages === undefined ? undefined
                             : (index) => setSelectedTeaStage((was) => was === index ? null : index)}
