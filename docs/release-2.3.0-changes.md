@@ -55,3 +55,11 @@ Before each upload the connection log records the dose and pour volumes, whether
 the brew starts by itself, the machine's last known state and its age, and the
 previous upload. What is sent to the machine is unchanged. This is evidence for
 the report of a machine brewing the previous recipe, not a fix for it.
+
+## Machine panel buttons work on Android (#314)
+
+Grind, Scale, Pour and A B C · Easy Mode dimmed when tapped on Android and did
+nothing. Each was a touchable stack inside a `Pressable`, and the stack took the
+tap. The `Pressable` now draws its own pressed look, and a lint rule stops the
+nesting from coming back. Release candidate 1 and iOS build 32 do not have this
+change.
