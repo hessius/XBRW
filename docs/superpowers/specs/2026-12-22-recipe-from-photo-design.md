@@ -2,7 +2,7 @@
 
 Status: built for 2.4.0, not yet tried on a phone. Base: `develop` at `a3bee8f`.
 The Android module compiles, and the merged manifest has no CAMERA permission.
-The iOS module has not been compiled: that needs Xcode.
+The iOS module compiles too (Xcode, Release build on a Mac, 2026-12-23).
 
 ## Flow
 
@@ -46,7 +46,7 @@ Rules that matter:
 
 - Accuracy on real bags and screenshots is unknown. COPY THE TEXT THAT WAS READ
   gives the text with its boxes, which can go into the tests as a fixture.
-- Compile the iOS module, and run on an iPhone and an Android phone. On Android,
+- Run on an iPhone and an Android phone. On Android,
   also open the camera inside BrewMind.
 - An Android phone that ends the app while the camera is open loses the photo.
 - Only Latin script, and labels in English.
