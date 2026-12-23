@@ -240,7 +240,8 @@ follows Jesper's review of the simulator pictures the same day.
   graph above the stages, and the editor the curve above its three tabs. Half
   folded on its side it keeps the two panes, which already part at the hinge.
 - `expo-hinge` says whether the phone is half folded. It is the SDK 58 package,
-  pinned, on SDK 57. The app reads the system's status and never the angle.
+  pinned, on SDK 57; `plugins/withHingeOnSdk57` renames the one call SDK 57 lacks
+  on iOS and goes with the SDK 58 upgrade. The app reads the system's status and never the angle.
 - The clock and battery are hidden on an iPhone Duo, open and closed (Jesper's
   decision). The system stands them in a column at one side, which only two views
   could share, so the other views lost 84 points to it. Unfolded, that gives back
