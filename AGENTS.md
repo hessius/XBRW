@@ -82,6 +82,30 @@ Do not leave completed worktrees as an unexplained backlog.
 - Git branch names do not select EAS channels. Do not add deployment automation
   or change production settings as an incidental workflow improvement.
 
+## Local iPad and iPhone builds
+
+- Device build, from `ios/`: `xcodebuild -workspace XBRW.xcworkspace -scheme XBRW
+  -configuration Release -destination generic/platform=iOS -derivedDataPath
+  build/DerivedData -allowProvisioningUpdates DEVELOPMENT_TEAM=<team>
+  CODE_SIGN_STYLE=Automatic build`. Never set `EXPO_OVERRIDE_METRO_CONFIG` for it.
+- After adding or changing a module in `modules/`, run `npx expo prebuild -p ios`
+  and check that its pod is in `ios/Podfile.lock` before building.
+- Do not boot simulators while a native build runs. Boot one at a time, and wait
+  until `axe displays --udid <UDID>` succeeds before reading its screen.
+- If a simulator's clock stops or `simctl install` hangs, check `uptime`: another
+  session's test run may be using every core. Leave it alone, then shut down and
+  boot your own simulator again.
+
+## Checking iPad windows in the simulator
+
+- Test both modes in Settings > Multitasking & Gestures. A full-size window in
+  Windowed Apps mode is a separate case from Full Screen Apps mode.
+- Drag the bottom right corner with `axe swipe` to resize the window. Quitting the
+  app resets its size, so move between screens inside the app.
+- Open `brew` last: in a narrow window it is a sheet, and later links stack on it.
+- iPadOS corner insets are not zero without window buttons: rounded corners gave
+  9 to 14 pt, the buttons 66 pt (iOS 27.3). Do not test for "greater than zero".
+
 ## Cleanup
 
 Destructive local cleanup requires explicit approval too. Before proposing it,
