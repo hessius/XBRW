@@ -1840,6 +1840,7 @@ export default function EditRecipe(
             </XStack>
             </YStack>
 
+            {!railed ? (
             <ActionBar accent={accent} canWrite={canChooseWrite} canSave={canSaveNow}
                        bagChoice={<BagChoice manager={bagManager}/>}
                        canBrewAtAll={rememberedMachine !== ""}
