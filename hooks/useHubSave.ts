@@ -14,6 +14,7 @@ import {useRef, useState} from "react";
 
 import {useSetting} from "@/hooks/useSetting";
 import {assignAccent} from "@/library/accent";
+import {noteArrival} from "@/library/arrivals";
 import {resolveOnOpen} from "@/library/duplicates";
 import type {HubRecipe} from "@/library/hub/hubRow";
 import {parseImportInput} from "@/library/importInput";
@@ -123,6 +124,8 @@ async function runSave(
                     store.updateRecipe(recipe.uuid, recipe);
                     outcome.saved += 1;
                 }
+                // One recipe is one to look at. Of several, none is the one.
+                if (rows.length === 1) noteArrival(recipe.uuid);
             } catch {
                 outcome.failed.push(row.name);
             }

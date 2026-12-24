@@ -2,9 +2,11 @@ import {useAppearance} from "@/hooks/useAppearance";
 import React, {useEffect, useState} from "react";
 import {Pressable, ScrollView} from "react-native";
 import {FlatList} from "react-native-gesture-handler";
+import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {Button, Text, XStack, YStack} from "tamagui";
 
 import HubFilterSheet from "@/components/HubFilterSheet";
+import HubRecipeDetail from "@/components/HubRecipeDetail";
 import HubRow from "@/components/HubRow";
 import HubSaveBar from "@/components/HubSaveBar";
 import RailChip from "@/components/RailChip";
@@ -18,11 +20,14 @@ import {notify} from "@/components/XbrwToast";
 import router from "@/hooks/steadyRouter";
 import {useBottomInset} from "@/hooks/useBottomInset";
 import {useHubBrowse} from "@/hooks/useHubBrowse";
+import {useHubDetail} from "@/hooks/useHubDetail";
 import {useHubSave} from "@/hooks/useHubSave";
+import {useWideLayout} from "@/hooks/useWideLayout";
 import {loadHubCriteria, roastLabel} from "@/library/hub/hubCriteria";
 import {HUB_SORTS, type HubFacet, type HubSort} from "@/library/hub/hubQuery";
 import type {HubCriteria} from "@/library/hub/hubApi";
 import type {HubRecipe} from "@/library/hub/hubRow";
+import {historyPanes} from "@/library/wideLayout";
 import {UNCLIPPED_LIST} from "@/constants/lists";
 import {STABLE_HOST} from "@/constants/views";
 
@@ -348,6 +353,11 @@ function HubFooter({
     return null;
 }
 
+/** The recipe chosen from the list. Keyed by its id, so SAVED is said of one recipe. */
+function HubPane({id, top}: {id: number; top: number}) {
+    return <HubRecipeDetail hub={useHubDetail(id)} paneTop={top}/>;
+}
+
 export default function HubScreen() {
     const appearance = useAppearance();
     const {palette} = appearance;
@@ -359,6 +369,11 @@ export default function HubScreen() {
     const [roastOpen, setRoastOpen] = useState(false);
     const [choosing, setChoosing] = useState(false);
     const [chosen, setChosen] = useState<ReadonlySet<number>>(new Set());
+    // The recipe open beside the list, on a screen with room for both.
+    const [shownId, setShownId] = useState<number | null>(null);
+    const {wide, fold} = useWideLayout();
+    const insets = useSafeAreaInsets();
+    const paired = wide !== null || fold !== null;
     const [criteria, setCriteria] = useState<HubCriteria | null>(null);
 
     useEffect(() => {
@@ -383,6 +398,10 @@ export default function HubScreen() {
     }
 
     function openRow(row: HubRecipe) {
+        if (paired) {
+            setShownId(row.id);
+            return;
+        }
         router.push({pathname: "/hubRecipe", params: {id: String(row.id)}});
     }
 
@@ -434,7 +453,7 @@ export default function HubScreen() {
     const roastSheetSelected = criteria === null
         ? []
         : selectedRoastNames(criteria, browse.query.roasts);
-    const bottomPadding = bottomInset + 8 + (choosing ? SAVE_BAR_SPACE : 0);
+    const bottomPadding = (fold === null ? bottomInset : 0) + 8 + (choosing ? SAVE_BAR_SPACE : 0);
 
     let body: React.ReactNode;
     if (rows.length === 0 && browse.arriving) {
@@ -477,6 +496,7 @@ export default function HubScreen() {
                         recipe={item}
                         selecting={choosing}
                         selected={chosen.has(item.id)}
+                        shown={paired && item.id === shownId}
                         onPress={() => pressRow(item)}
                         onLongPress={() => holdRow(item)}/>
                 )}/>
@@ -486,31 +506,47 @@ export default function HubScreen() {
     return (
         <>
             <YStack {...STABLE_HOST} flex={1} backgroundColor={palette.base}
+                    flexDirection={wide === null ? "column" : "row"}
                     accessibilityElementsHidden={screenCovered}
                     importantForAccessibility={screenCovered ? "no-hide-descendants" : "auto"}>
-                <ScreenHeader title="XBLOOM CATALOGUE" count={rows.length}
-                              onBack={() => router.back()}/>
-                <HubRail
-                    browse={browse}
-                    criteria={criteria}
-                    openFacet={openFacet}
-                    sortOpen={sortOpen}
-                    roastOpen={roastOpen}
-                    onSortOpen={() => setSortOpen(true)}
-                    onFacetOpen={(facet) => setOpenFacet(facet)}
-                    onRoastOpen={() => setRoastOpen(true)}/>
-                {body}
+                <YStack {...STABLE_HOST} testID="hub-browse"
+                        {...(wide !== null ? {width: historyPanes(wide).list}
+                            : fold !== null ? {height: fold.top} : {flex: 1})}>
+                    <ScreenHeader title="XBLOOM CATALOGUE" count={rows.length}
+                                  onBack={() => router.back()}/>
+                    <HubRail
+                        browse={browse}
+                        criteria={criteria}
+                        openFacet={openFacet}
+                        sortOpen={sortOpen}
+                        roastOpen={roastOpen}
+                        onSortOpen={() => setSortOpen(true)}
+                        onFacetOpen={(facet) => setOpenFacet(facet)}
+                        onRoastOpen={() => setRoastOpen(true)}/>
+                    {body}
+                    {choosing && !screenCovered && (
+                        <HubSaveBar
+                            count={chosen.size}
+                            saving={save.saving}
+                            progress={save.progress}
+                            paddingBottom={fold === null ? bottomInset : 0}
+                            onCancel={closeChoosing}
+                            onSave={saveChosen}/>
+                    )}
+                </YStack>
+                {paired && (
+                    <YStack testID="hub-recipe-pane" flex={1}
+                            marginTop={fold === null ? 0 : fold.bottom - fold.top}
+                            paddingBottom={bottomInset}
+                            borderLeftWidth={wide === null ? 0 : 1} borderLeftColor={palette.line}>
+                        {shownId === null
+                            ? <HubStatus title="CHOOSE A RECIPE"
+                                         body="Tap one in the list to see it here."/>
+                            : <HubPane key={shownId} id={shownId}
+                                       top={fold === null ? insets.top + 16 : 0}/>}
+                    </YStack>
+                )}
             </YStack>
-
-            {choosing && !screenCovered && (
-                <HubSaveBar
-                    count={chosen.size}
-                    saving={save.saving}
-                    progress={save.progress}
-                    paddingBottom={bottomInset}
-                    onCancel={closeChoosing}
-                    onSave={saveChosen}/>
-            )}
 
             <HubFilterSheet
                 open={openFacet !== null}

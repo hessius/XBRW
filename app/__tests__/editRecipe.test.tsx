@@ -2325,11 +2325,11 @@ describe("on an unfolded phone", () => {
         }
     });
 
-    it("offers no BREW or TUNE without a machine", async () => {
+    it("offers BREW and TUNE before a machine is saved", async () => {
         mockSettings = {};
         await renderEditor();
-        expect(screen.queryByTestId("action-brew")).toBeNull();
-        expect(screen.queryByTestId("action-tune")).toBeNull();
+        expect(screen.getByTestId("action-brew")).toBeTruthy();
+        expect(screen.getByTestId("action-tune")).toBeTruthy();
         expect(screen.getByTestId("action-write")).toBeTruthy();
     });
 

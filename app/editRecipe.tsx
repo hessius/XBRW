@@ -21,6 +21,7 @@ import BypassRung from "@/components/BypassRung";
 import BypassWriteSheet from "@/components/BypassWriteSheet";
 import WriteChooserSheet from "@/components/WriteChooserSheet";
 import DeckSwitch, {type Deck} from "@/components/DeckSwitch";
+import DeleteRecipeSheet from "@/components/DeleteRecipeSheet";
 import DotMatrixText from "@/components/DotMatrixText";
 import FillLabel from "@/components/FillLabel";
 import FieldRow from "@/components/FieldRow";
@@ -1041,6 +1042,7 @@ export default function EditRecipe(
     }
     const [overflowOpen, setOverflowOpen] = useState(false);
     const [revertOpen, setRevertOpen] = useState(false);
+    const [deleteOpen, setDeleteOpen] = useState(false);
     const [helpOpen, setHelpOpen] = useState(false);
     const [renameOpen, setRenameOpen] = useState(false);
     const machinePicker = useMachinePicker();
@@ -1515,7 +1517,7 @@ export default function EditRecipe(
     // -- must also hide the screen from TalkBack, which an absolutely
     // positioned overlay only covers visually. This is the Android half of what
     // `accessibilityViewIsModal` does on iOS.
-    const screenCovered = showNfcOverlay || overflowOpen || revertOpen || helpOpen
+    const screenCovered = showNfcOverlay || overflowOpen || deleteOpen || revertOpen || helpOpen
         || bypassWriteOpen || writeChooserOpen || renameOpen || beanProfileOpen || leavePrompt !== null
         || ratingNoteOpen || machinePicker.open || bagManager.covered;
     // The quick edit panel covers the deck but not the action bar, which holds
@@ -1531,17 +1533,43 @@ export default function EditRecipe(
     const railActions: RailAction[] = [
         {key: "save", icon: "success", label: "Save", primary: true, disabled: !canSave,
             onPress: () => void onSavePress()},
-        ...(machineKnown ? [
-            {key: "brew", icon: "brew" as const, label: "Brew", disabled: !canBrewNow,
-                onPress: () => void (quickEditOpen ? onQuickEditBrewPress() : onBrewPress())},
-            {key: "tune", icon: "settings" as const, label: "Tune", expanded: quickEditOpen,
-                accessibilityLabel: quickEditOpen ? "Close quick edit" : "Quick edit brew",
-                onPress: () => void (quickEditOpen ? closeQuickEdit() : onQuickEditOpen())}
-        ] : []),
+        // Offered with no machine saved too, unlike on the bar, which has no
+        // room for it: the brew screen finds and saves one.
+        {key: "brew", icon: "brew", label: "Brew", disabled: !canBrewNow,
+            onPress: () => void (quickEditOpen ? onQuickEditBrewPress() : onBrewPress())},
+        {key: "tune", icon: "settings", label: "Tune", expanded: quickEditOpen,
+            accessibilityLabel: quickEditOpen ? "Close quick edit" : "Quick edit brew",
+            onPress: () => void (quickEditOpen ? closeQuickEdit() : onQuickEditOpen())},
         ...(canOfferWrite ? [{
             key: "write", icon: "write" as const, label: "Write", disabled: !canChooseWrite,
             accessibilityLabel: writeLabel, onPress: () => void onWritePress()
-        }] : [])
+        }] : []),
+        // What More holds, where the rail is tall enough for it.
+        {key: "share", icon: "share", label: "Share", extra: true,
+            onPress: () => void onSharePress()},
+        {key: "history", icon: "history", label: "History", extra: true,
+            accessibilityLabel: "Brew history",
+            onPress: () => router.push(`/brewHistory?recipeUuid=${recipe.uuid}`)},
+        {key: "star", icon: "favourite", label: recipe.favourite ? "Starred" : "Star", extra: true,
+            accessibilityLabel: recipe.favourite ? "Remove star from recipe" : "Star recipe",
+            onPress: toggleFavourite},
+        {key: "duplicate", icon: "duplicate", label: "Duplicate", extra: true,
+            onPress: () => void duplicateRecipe()},
+        ...(cards && machineKnown ? [{
+            key: "easy-mode", icon: "list" as const, label: "Easy Mode", extra: true,
+            accessibilityLabel: "Assign to Easy Mode", onPress: () => void openInEasyMode()
+        }] : []),
+        ...(recipe.xid.trim().length > 0 ? [{
+            key: "refresh", icon: "refresh" as const, label: "Refresh", extra: true,
+            accessibilityLabel: "Refresh name from xBloom", onPress: () => void refreshName()
+        }] : []),
+        {key: "revert", icon: "revert", label: "Revert", extra: true,
+            onPress: () => setRevertOpen(true)},
+        {key: "hints", icon: "info", label: "Hints", extra: true, expanded: showHint,
+            accessibilityLabel: showHint ? "Hide hints" : "Show hints",
+            onPress: () => setShowHint(!showHint)},
+        {key: "delete", icon: "delete", label: "Delete", extra: true, danger: true,
+            accessibilityLabel: "Delete recipe", onPress: () => setDeleteOpen(true)}
     ];
 
     const profileCard = (height?: number) => (
@@ -1596,6 +1624,13 @@ export default function EditRecipe(
                    onInputErrorChange={setInputError}/>
     );
 
+    async function refreshName() {
+        // Refresh fetches against the recipe ID, so a just-typed ID has to be
+        // committed first or it fetches the previous one.
+        await flushDrafts();
+        await handleReloadTitlePress();
+    }
+
     async function onBackPress() {
         await flushDrafts();
         navigation.goBack();
@@ -1644,7 +1679,7 @@ export default function EditRecipe(
                         beverage={recipe.isTea() ? "TEA" : "COFFEE"} pours={recipe.pours}
                         // Beside a rail these three stand on it.
                         onBack={wide === null ? () => void onBackPress() : undefined}
-                        onMore={wide === null ? () => setOverflowOpen(true) : undefined}
+                        onMore={!railed ? () => setOverflowOpen(true) : undefined}
                         onHelp={wide === null ? () => setHelpOpen(true) : undefined}
                         onRename={() => setRenameOpen(true)}/>
 
@@ -1822,15 +1857,13 @@ export default function EditRecipe(
             ) : (
                 <ActionRail testID="editor-rail" accent={accent} insetRight={sideInsets.right}
                             top={fold?.bottom} actions={railActions}
+                            more={{key: "more", icon: "overflow", label: "More",
+                                accessibilityLabel: "More", onPress: () => setOverflowOpen(true)}}
                             {...(wide === null ? {} : {
                                 header: <RailKey icon="back" label="Back"
                                                  onPress={() => void onBackPress()}/>,
-                                footer: <>
-                                    <RailKey icon="help" label="Help"
-                                             onPress={() => setHelpOpen(true)}/>
-                                    <RailKey icon="overflow" label="More"
-                                             onPress={() => setOverflowOpen(true)}/>
-                                </>
+                                footer: <RailKey icon="help" label="Help"
+                                                 onPress={() => setHelpOpen(true)}/>
                             })}/>
             )}
             {accentOverRail && (
@@ -1867,17 +1900,14 @@ export default function EditRecipe(
                                  onShare={onSharePress}
                                  onDuplicate={duplicateRecipe}
                                  onEasyMode={rememberedMachine !== "" ? () => void openInEasyMode() : undefined}
-                                 onRefreshName={async () => {
-                                     // Refresh fetches against the recipe ID, so
-                                     // a just-typed ID has to be committed first
-                                     // or it fetches the previous one.
-                                     await flushDrafts();
-                                     await handleReloadTitlePress();
-                                 }}
+                                 onRefreshName={refreshName}
                                  onRevert={() => setRevertOpen(true)}
                                  onToggleFavourite={toggleFavourite}
                                  favourite={recipe.favourite}
                                  onDelete={deleteRecipe}/>
+
+            <DeleteRecipeSheet open={deleteOpen} name={recipe.displayName()}
+                               onOpenChange={setDeleteOpen} onDelete={() => void deleteRecipe()}/>
 
             <RevertSheet open={revertOpen} sources={revertSources}
                          onOpenChange={setRevertOpen} onReverted={onRecipeReplaced}/>

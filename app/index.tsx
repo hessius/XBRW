@@ -20,6 +20,7 @@ import {RailKey} from "@/components/ActionRail";
 import Collapsible from "@/components/Collapsible";
 import BeanFilterSheet from "@/components/BeanFilterSheet";
 import CtaTile from "@/components/CtaTile";
+import DeleteRecipeSheet from "@/components/DeleteRecipeSheet";
 import DotMatrixText from "@/components/DotMatrixText";
 import EmptyLibrary from "@/components/EmptyLibrary";
 import HomeHeader, {HomeKeys} from "@/components/HomeHeader";
@@ -84,6 +85,7 @@ import ShelfPickerHeader from "@/components/ShelfPickerHeader";
 import ShelfPickerBar, {PICKER_BAR_HEIGHT} from "@/components/ShelfPickerBar";
 import ShelfRoom, {type RoomRecipeActions} from "@/components/ShelfRoom";
 import RecipeOverflowSheet from "@/components/RecipeOverflowSheet";
+import {takeArrival} from "@/library/arrivals";
 import {resolveOnOpen} from "@/library/duplicates";
 import {type BrewMindLink} from "@/library/brewmindLink";
 import {decorationFromLink, parseImportEntry} from "@/library/importDecoration";
@@ -433,6 +435,8 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     // than two lists that can drift. Held at the screen so a single sheet serves
     // every tile and every row, rather than one sheet per recipe.
     const [overflowRecipe, setOverflowRecipe] = useState<Recipe | null>(null);
+    // Asked about from the rail, whose button is always in reach.
+    const [deletingRecipe, setDeletingRecipe] = useState<Recipe | null>(null);
     const [quickEdit, setQuickEdit] = useState<HomeQuickEditState | null>(null);
     const bagManager = useBagManager(quickEdit?.recipe ?? null, bagExperimentEnabled,
         resolveBagTracker(bagTracker));
@@ -1030,6 +1034,8 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     useFocusEffect(
         React.useCallback(() => {
             library.refresh();
+            const saved = takeArrival();
+            if (saved !== null) setSelectedUuid(saved);
             // The bean picker offers what the user's own brews carry, and they
             // have been brewing, rating and deleting on screens this one stays
             // mounted behind.
@@ -1407,7 +1413,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     const screenCovered = scanning || importOpen || newOpen || sortOpen || showNfcOverlay
         || namingShelf || renamingShelf !== null || shelfActions !== null
         || deletingShelf !== null || beanFilterOpen
-        || removingShelf !== null || overflowRecipe !== null || quickEdit !== null
+        || removingShelf !== null || overflowRecipe !== null || deletingRecipe !== null || quickEdit !== null
         || ratingNoteOpen || machinePicker.open || roasterOffer.state.phase === "offer"
         || bagManager.covered;
 
@@ -1917,13 +1923,20 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                                         <HomeKeys {...keys} collapsed={false}/>
                                     </YStack>
                                 )}
-                                onBrew={overview !== undefined && remembered !== ""
-                                    ? () => openBrew(overview) : undefined}
+                                onBrew={() => overview && openBrew(overview)}
                                 onTune={() => overview && openQuickEdit(overview)}
                                 onEdit={() => overview && openRecipe(overview)}
                                 onWrite={overview !== undefined && canWriteToCard(overview)
                                     ? () => void writeCard(overview) : undefined}
                                 cards={cards}
+                                onShare={() => overview && void shareFromHome(overview)}
+                                onDuplicate={() => overview && library.duplicateRecipe(overview)}
+                                onToggleFavourite={() =>
+                                    overview && library.toggleFavourite(overview)}
+                                onHistory={() => overview && openHistory(overview)}
+                                onEasyMode={overview !== undefined && remembered !== ""
+                                    ? () => openEasyModeRecipe(overview, remembered) : undefined}
+                                onDelete={() => overview && setDeletingRecipe(overview)}
                                 onMore={() => overview && setOverflowRecipe(overview)}/>}
                 </>
             )}
@@ -2100,6 +2113,16 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                 onDelete={() => {
                     if (overflowRecipe !== null) library.deleteRecipe(overflowRecipe);
                 }}/>
+
+            <DeleteRecipeSheet open={deletingRecipe !== null}
+                               name={deletingRecipe?.displayName() ?? ""}
+                               onOpenChange={(next) => {
+                                   if (!next) setDeletingRecipe(null);
+                               }}
+                               onDelete={() => {
+                                   if (deletingRecipe !== null) library.deleteRecipe(deletingRecipe);
+                                   setDeletingRecipe(null);
+                               }}/>
 
             <HomeQuickEditSheet
                 bagManager={bagManager}

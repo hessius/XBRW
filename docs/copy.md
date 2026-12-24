@@ -204,6 +204,8 @@ tray, and the overflow sheet.
 | `home.overflow.revert` | `components/RecipeOverflowSheet.tsx:131` | Row label. | `Revert` |
 | `home.overflow.delete.label` | `components/RecipeOverflowSheet.tsx:136` | Row label. | `Delete` |
 | `home.overflow.delete.hint` | `components/RecipeOverflowSheet.tsx` (delete `hint`) | Sub-note under Delete. | `Removes this recipe from the app. This cannot be undone.` |
+| `home.rail.delete.title` | `components/DeleteRecipeSheet.tsx` | Asked before the side column's Delete, on Home and in the editor. | `Delete this recipe?` |
+| `home.rail.delete.body` | `components/DeleteRecipeSheet.tsx` | `${name}` is the recipe. | `${name} will be removed from the app. This cannot be undone.` |
 
 ### Wordmark (`components/Wordmark.tsx`, `components/LivingMark.tsx`)
 
@@ -584,6 +586,8 @@ copy, with prose reserved for errors, empty states and toasts.
 
 | ID | Source | Context — when the user sees this | Current text |
 |----|--------|-----------------------------------|--------------|
+| `hub.pane.empty` | `app/hub.tsx` | Beside the list on a wide or upright screen, before a recipe is chosen. | `CHOOSE A RECIPE` / `Tap one in the list to see it here.` |
+| `hub.pane.saved` | `components/HubRecipeDetail.tsx` | Save button once the recipe is in the library. | `SAVED` |
 | `hub.title` | `app/hub.tsx:478` | Screen header title. | `CATALOGUE` |
 | `hub.search.collapsed.a11y` | `components/RailSearch.tsx:36` (a11y) | (a11y) Search chip while the field is closed. `${state}` is `no search term` or `term ${term} active`. | `Search recipes, collapsed, ${state}` |
 | `hub.search.expanded.a11y` | `components/RailSearch.tsx:108` (a11y) | (a11y) Search field while it is open. `${state}` is `no search term` or `term ${term} active`. | `Search recipes, expanded, ${state}` |
