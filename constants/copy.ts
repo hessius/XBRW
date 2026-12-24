@@ -133,3 +133,11 @@ export const CARD_SIZE_UNKNOWN =
 export const CARD_READ_FAILED  = "Could not read the card. Please try again.";
 export const CARD_WRITE_FAILED =
     "Could not write the recipe to the card. Please try again.";
+
+/** What changing the temperature unit does, and what it leaves alone. */
+export const TEMPERATURE_ON_CARDS =
+    "What the editor shows and takes. The card always stores Celsius, so switching back and "
+    + "forth changes nothing that is written.";
+export const TEMPERATURE_ON_PAD =
+    "What the editor shows and takes. Recipes are always kept in Celsius, so switching back "
+    + "and forth changes none of them.";

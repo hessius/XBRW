@@ -1,5 +1,5 @@
 import React, {useState} from "react";
-import {Pressable, ScrollView} from "react-native";
+import {Pressable, ScrollView, useWindowDimensions} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {Text, XStack, YStack} from "tamagui";
 
@@ -23,6 +23,9 @@ const HERO_SHARE = 0.28;
 const STAR = 24;
 /** The least pane that holds the brews and the details beside each other. */
 const TWO_COLUMNS = 740;
+const COLUMN_GAP = 24;
+/** The least the table of brews needs to show a whole date and time. */
+const BREWS_MIN = 420;
 
 function Figure({label, value}: {label: string; value: string}) {
     const {palette} = useAppearance();
@@ -67,6 +70,7 @@ export default function RecipeOverview({
     const appearance = useAppearance();
     const {palette} = appearance;
     const insets = useSafeAreaInsets();
+    const {fontScale} = useWindowDimensions();
     const bottomInset = useBottomInset();
     const accent = resolveAccent(recipe);
     const {fill, ink, onAccent} = appearance.recipe(accent);
@@ -74,7 +78,12 @@ export default function RecipeOverview({
     const [heroWidth, setHeroWidth] = useState(0);
     const [pane, setPane] = useState({width: 0, height: 0});
     // The brews have the whole width when there is nothing to put beside them.
-    const beside = pane.width >= TWO_COLUMNS && details !== undefined && evidence !== undefined;
+    const beside = pane.width >= TWO_COLUMNS * Math.max(1, fontScale)
+        && details !== undefined && evidence !== undefined;
+    // In points, not shares: a share is a wish, and long text in one column
+    // pushed the other one narrower than its table can be read at.
+    const both = pane.width - PADDING * 2 - COLUMN_GAP;
+    const brewsWidth = Math.max(BREWS_MIN * Math.max(1, fontScale), Math.round(both * 4 / 7));
     const heroHeight = Math.min(HERO_MAX, Math.max(HERO_MIN, Math.round(pane.height * HERO_SHARE)));
 
     const isTea = recipe.isTea();
@@ -163,11 +172,11 @@ export default function RecipeOverview({
             )}
             {/* One tree either way, so turning the screen remounts neither. */}
             <YStack testID="overview-more" flexDirection={beside ? "row" : "column"}
-                    columnGap="$5">
-                <YStack {...(beside ? {flex: 4, minWidth: 0} : {})}>
+                    columnGap={COLUMN_GAP}>
+                <YStack {...(beside ? {width: brewsWidth} : {})}>
                     {brews}
                 </YStack>
-                <YStack {...(beside ? {flex: 3, minWidth: 0} : {})}>
+                <YStack {...(beside ? {width: both - brewsWidth} : {})}>
                     {details}
                 </YStack>
             </YStack>

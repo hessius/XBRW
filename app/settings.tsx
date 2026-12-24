@@ -34,6 +34,7 @@ import {useScrollEndPadding} from "@/hooks/useBottomInset";
 import {type BackupPayload} from "@/library/backup";
 import {appDatabase} from "@/library/appDatabase";
 import {takesCards} from "@/library/cardDevice";
+import {TEMPERATURE_ON_CARDS, TEMPERATURE_ON_PAD} from "@/constants/copy";
 import CoffeeBagDatabase, {bagTablesExist} from "@/library/CoffeeBagDatabase";
 import {BagAttributionError} from "@/library/BrewDatabase";
 import {legacyBagTableExists} from "@/library/bagMigration";
@@ -669,7 +670,7 @@ export default function SettingsScreen({settings}: Props) {
                 <SettingsSection title="Units">
                     <SettingsChoiceRow
                         label="Temperature"
-                        description="What the editor shows and takes. The card always stores Celsius, so switching back and forth changes nothing that is written."
+                        description={takesCards() ? TEMPERATURE_ON_CARDS : TEMPERATURE_ON_PAD}
                         value={temperatureUnit}
                         options={TEMPERATURE_OPTIONS}
                         onChange={(value) => setTemperatureUnit(asTemperatureUnit(value))}/>

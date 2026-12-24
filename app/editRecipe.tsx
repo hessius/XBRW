@@ -7,7 +7,10 @@ import router from "@/hooks/steadyRouter";
 import {openEasyModeRecipe} from "@/hooks/useEasyModeSlots";
 import {libraryRecipeForSlot, slotRecipeProblem} from "@/library/slots/slotSource";
 import React, {useEffect, useRef, useState} from "react";
-import {Platform, Pressable, ScrollView, Share, View, useWindowDimensions} from "react-native";
+import {
+    Dimensions, Keyboard, Platform, Pressable, ScrollView, Share, View, useWindowDimensions
+} from "react-native";
+import {useSafeAreaInsets} from "react-native-safe-area-context";
 import Animated, {FadeIn, FadeOut, SlideInDown, SlideOutDown} from "react-native-reanimated";
 import {Text, XStack, YStack} from "tamagui";
 
@@ -61,6 +64,7 @@ import {useWideLayout} from "@/hooks/useWideLayout";
 import {clockStyleOver} from "@/constants/colors";
 import {resolveAccent} from "@/library/accent";
 import {takesCards} from "@/library/cardDevice";
+import {hidesStatusBar} from "@/library/foldingPhone";
 import {editorColumns, PANEL_WIDTH, RAIL_WIDTH, type SideInsets} from "@/library/wideLayout";
 import {CARD_GRIND_MIN, grindBand} from "@/library/grindBands";
 import {BLE_GRIND_SIZE} from "@/library/cardLimits";
@@ -965,6 +969,12 @@ export default function EditRecipe(
     // lower, where a half folded phone has the decks as tabs again.
     const {wide, insets: sideInsets, fold} = useWideLayout();
     const railed = wide !== null || fold !== null;
+    // The clock is over the hero and the battery over the rail beside it, and
+    // iOS draws both in one ink. So the accent runs across the top of the rail
+    // too, or the battery would be dark on black.
+    const {top: topInset} = useSafeAreaInsets();
+    const accentOverRail = wide !== null && topInset > 0 && Platform.OS === "ios"
+        && !hidesStatusBar(Platform.OS, Dimensions.get("screen"));
     const actionBarHeight = railed ? 0 : barHeight;
     const deckWidth = windowWidth - sideInsets.left - sideInsets.right
         - (wide === null ? 0 : RAIL_WIDTH);
@@ -1192,6 +1202,21 @@ export default function EditRecipe(
         void flushDrafts().then(() => setMovedDrafts((count) => count + 1));
         // Only the move. Typing alone commits when the field loses focus.
         // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [everyDeck]);
+
+    // The settings take over the scroller ABOUT was in, and how far it had been
+    // moved: by hand, or by iOS to clear the keyboard, which it takes back only
+    // once the keyboard is down.
+    useEffect(() => {
+        if (!everyDeck) return;
+        const toTop = () => scrollRef.current?.scrollTo({y: 0, animated: false});
+        toTop();
+        const keyboard = Keyboard.addListener("keyboardDidHide", toTop);
+        const settled = setTimeout(() => keyboard.remove(), 1000);
+        return () => {
+            clearTimeout(settled);
+            keyboard.remove();
+        };
     }, [everyDeck]);
 
     if (!recipe) return null;
@@ -1807,6 +1832,13 @@ export default function EditRecipe(
                                              onPress={() => setOverflowOpen(true)}/>
                                 </>
                             })}/>
+            )}
+            {accentOverRail && (
+                <View testID="editor-status-strip" pointerEvents="none" style={{
+                    position: "absolute", top: 0, right: 0, height: topInset,
+                    width: sideInsets.right + RAIL_WIDTH,
+                    backgroundColor: appearance.recipe(accent).fill
+                }}/>
             )}
 
             </YStack>

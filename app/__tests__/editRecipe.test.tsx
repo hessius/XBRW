@@ -2422,6 +2422,15 @@ describe("on an iPad", () => {
         expect(screen.getByTestId("editor-stages-scroll")).toBeTruthy();
     });
 
+    it("runs the accent over the rail, under the battery, only on its side", async () => {
+        setWindow(PAD_LANDSCAPE);
+        await renderEditor();
+        expect(StyleSheet.flatten(screen.getByTestId("editor-status-strip").props.style))
+            .toEqual(expect.objectContaining({top: 0, right: 0}));
+        await fold(PAD_UPRIGHT);
+        expect(screen.queryByTestId("editor-status-strip")).toBeNull();
+    });
+
     it("says what a card would refuse without asking for a change", async () => {
         await renderEditor({grindSize: 12});
         expect(within(screen.getByTestId("grind-too-fine")).getByText(/brewed from this iPad/))

@@ -518,6 +518,25 @@ describe("the library on an iPad", () => {
         expect(mockPush).toHaveBeenCalledWith("/brewRecord?id=brew-7");
     });
 
+    it.each([750, 1000])("gives the table of brews room for a whole date in a pane of %i", async (width) => {
+        recipe.description = "Cooler last pour.";
+        mockBrews = [{...brewRecordFixture, id: "brew-7"}];
+        // Brewed, which the pane only learns from the library's evidence.
+        const brewed = {...store([recipe]), brewEvidence: () => ({
+            "recipe-0": {brews: 1, avgRating: 0, lastBrewedAt: 1}
+        })};
+        setWindow(PAD_UPRIGHT);
+        await renderWithProviders(<HomeScreen settings={new Settings(memoryStorage())}
+            db={brewed as never}/>);
+        await fireEvent.press(screen.getByLabelText(/^Guji Washed,/));
+        await fireEvent(screen.getByTestId("recipe-overview"), "layout",
+            {nativeEvent: {layout: {x: 0, y: 0, width, height: 590}}});
+        const [brews, details] = screen.getByTestId("overview-more").children
+            .map((column) => StyleSheet.flatten((column as unknown as {props: {style: object}}).props.style) as {width: number});
+        expect(brews.width).toBeGreaterThanOrEqual(420);
+        expect(brews.width + details.width + 24).toBe(width - 40);
+    });
+
     it("draws no empty headings for a recipe that says nothing", async () => {
         await open(PAD_LANDSCAPE);
         await fireEvent.press(screen.getByLabelText(/^Guji Washed,/));
