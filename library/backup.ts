@@ -2,6 +2,8 @@ import {
     isBeverageKind, isRating, isTeaCycleObservations, type BrewRecord
 } from "./brew/BrewRecord";
 import {isOverflowProtection} from "./brew/overflowConfig";
+import {isFinishedUnseen} from "./brew/finishedUnseen";
+import {isContactGaps} from "./brew/contactGaps";
 import {isPauseIntervals} from "./brew/pauseIntervals";
 import {
     BEAN_FIELDS,
@@ -628,6 +630,7 @@ const OPTIONAL_BREW_FIELDS: Record<string, (value: unknown) => boolean> = {
     cupAtDrawdown: isNumber,
     pausedSeconds: isNumber,
     pauseIntervals: isPauseIntervals,
+    contactGaps: isContactGaps,
     teaCycles: isTeaCycleObservations,
     failure:    (v) => v === null || typeof v === "string",
     // A stall is `{atMl, seconds}`, not a number: one list of them per stage.
@@ -659,6 +662,7 @@ const OPTIONAL_BREW_FIELDS: Record<string, (value: unknown) => boolean> = {
     // transit would turn a typed verdict into a brew the app claims to have
     // watched, with no water and no time to show for it.
     watched:    (v) => typeof v === "boolean",
+    finishedUnseen: isFinishedUnseen,
     // Historical baselines draw badges only. They are not written back to a
     // card, so imported but real recipe values outside the card-writing band
     // must survive restore while hostile storage-scale numbers are still
@@ -778,6 +782,8 @@ export function reviveBrew(entry: unknown): BrewRecord | null {
         pausedSeconds: record.pausedSeconds,
         ...(record.pauseIntervals !== undefined && record.pauseIntervals.length > 0
             ? {pauseIntervals: record.pauseIntervals} : {}),
+        ...(record.contactGaps !== undefined && record.contactGaps.length > 0
+            ? {contactGaps: record.contactGaps.map(({from, to}) => ({from, to}))} : {}),
         stalls: record.stalls,
         plan: record.plan,
         stageWater: record.stageWater,
@@ -791,6 +797,9 @@ export function reviveBrew(entry: unknown): BrewRecord | null {
         // writing `true` here would put a field on every record in the file to
         // say what its absence already says.
         watched: record.watched,
+        ...(record.finishedUnseen === undefined || record.outcome !== "lostContact" ? {}
+            : {finishedUnseen: record.finishedUnseen.cup === undefined
+                ? {} : {cup: record.finishedUnseen.cup}}),
         adjustedFromDose: record.adjustedFromDose,
         adjustedFromRatio: record.adjustedFromRatio,
         adjustedFromGrind: record.adjustedFromGrind,

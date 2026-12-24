@@ -727,6 +727,9 @@ The brew screen (`app/brew.tsx`) and the phase copy it draws from
 | `brew.endedOnMachine` | `constants/brewCopy.ts:112` (`ENDED_ON_MACHINE_NOTE`) | Doto note on a brew the machine reported complete but which came in more than 15 ml under its plan — typically the ratio or dose being changed on the machine, or the beans running out. Deliberately states only the observation: a mid-brew ratio change is not observable over BLE, so naming a cause would be a guess. | `ENDED ON THE MACHINE` |
 | `brew.phase.cancelled` | `constants/brewCopy.ts:38` (`cancelled`) | Phase line after cancelling. Says what happened, like every other ending on this screen. | `You stopped the brew.` |
 | `brew.phase.lostContact` | `constants/brewCopy.ts:31` (`lostContact`) | Phase line when the link drops mid-brew. | `Lost contact. The machine is still brewing.` |
+| `brew.phase.outOfContact` | `constants/brewCopy.ts` (`outOfContact`) | Phase line while the app reconnects mid-brew. | `Lost contact. The machine is still brewing. Reconnecting…` |
+| `brew.phase.rejoined` | `constants/brewCopy.ts` (`REJOINED_HEADLINE`) | Phase line once linked again, before the machine reports. | `Reconnected. Waiting for the machine to report…` |
+| `brew.stillBrewing` | `constants/brewCopy.ts` (`STILL_BREWING_HEADLINE`) | Asked before a brew that could stop one the app lost. | `The last brew may still be running.` |
 | `brew.headline.fallback` | `app/brew.tsx:121` | Generic headline if no phase-specific copy applies. | `The brew did not start.` |
 | `brew.action.start` | `app/brew.tsx:239` | Button to start brewing. | `Start brewing` |
 | `brew.action.cancel` | `app/brew.tsx:242` | Button to cancel a running brew. | `Cancel` |

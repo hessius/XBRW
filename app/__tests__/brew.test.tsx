@@ -92,6 +92,9 @@ const mockResumeBrew = jest.fn();
 const mockSwitchToProAndRetry = jest.fn();
 const mockFrameLogSince = jest.fn((since: number) => `FRAMES SINCE ${since}`);
 const mockStart = jest.fn();
+let mockMayStillBeBrewing = false;
+let mockListenOnly = false;
+const mockStopWaiting = jest.fn();
 const mockStartInPro = jest.fn();
 let mockView: string | undefined = undefined;
 let mockQuickEditAdjustments: string | undefined = undefined;
@@ -192,7 +195,10 @@ jest.mock("@/hooks/useMachine", () => ({
             isConnected:    () => true,
             onLink:         () => () => undefined,
             get linkHistory() { return mockLinkHistory; },
-            frameLogSince:  mockFrameLogSince
+            frameLogSince:  mockFrameLogSince,
+            mayStillBeBrewing: () => mockMayStillBeBrewing,
+            get isListenOnly() { return mockListenOnly; },
+            stopWaiting:    mockStopWaiting
         },
         status: "connected",
         error: null,
@@ -222,10 +228,12 @@ jest.mock("@/library/RecipeDatabase", () => jest.fn(() => ({
 })));
 
 const mockPush = jest.fn();
+const mockReplace = jest.fn();
 const mockBack = jest.fn();
 
 jest.mock("expo-router", () => ({
-    router: {back: (...a: unknown[]) => mockBack(...a), push: (...a: unknown[]) => mockPush(...a)},
+    router: {back: (...a: unknown[]) => mockBack(...a), push: (...a: unknown[]) => mockPush(...a),
+             replace: (...a: unknown[]) => mockReplace(...a)},
     useLocalSearchParams: () => ({
         view: mockView,
         recipeJSON: mockRecipeJSON,
@@ -926,7 +934,71 @@ describe("brew route", () => {
         expect(queryByLabelText("Copy diagnostic log")).toBeNull();
     });
 
+    it("offers everybody the connection report when the link is lost mid-brew", async () => {
+        mockLabsUnlocked = false;
+        mockLinkHistory = [{
+            at: Date.parse("2026-12-22T20:00:00.000Z"),
+            text: "link dropped by the radio — timed out (CBErrorDomain 6)"
+        }];
+        mockPhase = {name: "lostContact"} as BrewPhase;
+        const {getByLabelText, queryByLabelText} = await renderWithProviders(<Brew />);
+        expect(queryByLabelText("Copy diagnostic log")).toBeNull();
+
+        await fireEvent.press(getByLabelText("Copy connection report"));
+        await waitFor(() => expect(Clipboard.setStringAsync).toHaveBeenCalled());
+        const copied = (Clipboard.setStringAsync as jest.Mock).mock.lastCall?.[0] as string;
+        expect(copied).toContain("Error: Lost contact.");
+        expect(copied).toContain("CBErrorDomain 6");
+    });
+
+    it("asks before a brew that could stop one still running", async () => {
+        mockMayStillBeBrewing = true;
+        try {
+            const {getByLabelText, getByText} = await renderWithProviders(<Brew />);
+            expect(mockStart).not.toHaveBeenCalled();
+            expect(getByText("The last brew may still be running.")).toBeTruthy();
+            await fireEvent.press(getByLabelText("Brew anyway"));
+            expect(mockStart).toHaveBeenCalledTimes(1);
+        } finally {
+            mockMayStillBeBrewing = false;
+        }
+    });
+
+    it("offers only to stop waiting while it reconnects", async () => {
+        mockPhase = {
+            name: "outOfContact", was: {name: "pouring", pour: 1, pours: 2}, linked: false
+        };
+        const {getByLabelText, queryByLabelText} = await renderWithProviders(<Brew />);
+        expect(queryByLabelText("Pause")).toBeNull();
+        expect(queryByLabelText("Cancel")).toBeNull();
+        await fireEvent.press(getByLabelText("Stop waiting"));
+        expect(mockStopWaiting).toHaveBeenCalledTimes(1);
+    });
+
+    it("offers no pause on a link that only listens", async () => {
+        mockPhase = {name: "pouring", pour: 1, pours: 2};
+        mockListenOnly = true;
+        try {
+            const {getByLabelText, queryByLabelText} = await renderWithProviders(<Brew />);
+            expect(queryByLabelText("Pause")).toBeNull();
+            expect(getByLabelText("Cancel")).toBeTruthy();
+        } finally {
+            mockListenOnly = false;
+        }
+    });
+
+    it("asks how a lost brew ended, on its record", async () => {
+        const plan = [{pourNumber: 1, volume: 200, temperature: 92, flowRate: 35,
+            agitation: 0, pourPattern: 1, pauseTime: 0}] as unknown as StoredBrew["plan"];
+        mockPhase = {name: "lostContact"} as BrewPhase;
+        mockRecord = {...record, outcome: "lostContact", plan};
+        const {getByLabelText} = await renderWithProviders(<Brew />);
+        await fireEvent.press(getByLabelText("Did it finish?"));
+        expect(mockReplace).toHaveBeenCalledWith("/brewRecord?id=brew-1&finish=1");
+    });
+
     it("copies only this attempt's history, and confirms with a toast", async () => {
+        mockLabsUnlocked = true;
         mockStartedAt = Date.parse("2026-10-09T10:00:00.000Z");
         mockLinkHistory = [
             {at: Date.parse("2026-10-09T09:59:00.000Z"), text: "an earlier attempt's line"},
@@ -950,6 +1022,7 @@ describe("brew route", () => {
     });
 
     it("scopes the diagnostic log to the viewed run's own start, when reopened from the mini bar", async () => {
+        mockLabsUnlocked = true;
         // Regression test: the attempt's start time must come from the shared
         // run (stamped once, when the attempt actually began), not from
         // anything this particular mount does — because this mount, opened
@@ -2152,6 +2225,33 @@ describe("on an unfolded phone", () => {
         await fold(FOLDED);
         await fold(UNFOLDED);
         expect(mockStart).toHaveBeenCalledTimes(1);
+    });
+
+    it("puts Stop waiting under the ladder while it reconnects", async () => {
+        mockPhase = {
+            name: "outOfContact", was: {name: "pouring", pour: 1, pours: 2}, linked: false
+        };
+        await renderWithProviders(<Brew/>);
+        expect(screen.getByTestId("brew-ladder-pane")).toBeTruthy();
+        const actions = screen.getByTestId("brew-actions");
+        expect(StyleSheet.flatten(actions.props.style).position).toBe("absolute");
+        expect(within(actions).getByLabelText("Stop waiting")).toBeTruthy();
+        expect(within(actions).queryByLabelText("Cancel")).toBeNull();
+    });
+
+    it("still asks before a brew that could stop one running, folded or not", async () => {
+        mockMayStillBeBrewing = true;
+        try {
+            await renderWithProviders(<Brew/>);
+            await fold(FOLDED);
+            await fold(UNFOLDED);
+            expect(mockStart).not.toHaveBeenCalled();
+            await fireEvent.press(within(screen.getByTestId("brew-ending"))
+                .getByLabelText("Brew anyway"));
+            expect(mockStart).toHaveBeenCalledTimes(1);
+        } finally {
+            mockMayStillBeBrewing = false;
+        }
     });
 
     it("measures its own sheet rather than the window", async () => {

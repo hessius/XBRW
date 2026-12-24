@@ -18,6 +18,7 @@ function namedPhase(name: BrewPhase["name"]): BrewPhase {
     if (name === "pouring") return {name: "pouring", pour: 1, pours: 2};
     if (name === "failed") return {name: "failed", reason: "blocked"};
     if (name === "paused") return {name: "paused", pour: 1, pours: 2, was: {name: "pouring", pour: 1, pours: 2}};
+    if (name === "outOfContact") return {name, was: {name: "grinding"}, linked: false};
     return {name};
 }
 
@@ -894,10 +895,11 @@ describe("brewing", () => {
             transport.emit(event(40511));  // settling
             transport.drop();              // link lost mid-settle
 
-            expect(machine.phase.name).toBe("lostContact");
+            expect(machine.phase.name).toBe("outOfContact");
             jest.advanceTimersByTime(90_000);
-            // The watchdog did not fire: the phase is still lostContact, not done.
-            expect(machine.phase.name).toBe("lostContact");
+            // The watchdog did not fire: the app is still looking, not done.
+            expect(machine.phase.name).toBe("outOfContact");
+            await machine.disconnect();
         } finally {
             jest.useRealTimers();
         }
@@ -1140,6 +1142,8 @@ describe("brewing", () => {
 
         transport.drop();
 
+        expect(machine.phase.name).toBe("outOfContact");
+        machine.stopWaiting();
         expect(machine.phase.name).toBe("lostContact");
     });
 
@@ -1460,9 +1464,10 @@ describe("the record of what the link did", () => {
         const machine = new Machine(transport, {frameGapMs: 0});
         await machine.connect("AA:BB");
 
-        transport.drop();
+        transport.drop("timed out (CBErrorDomain 6)");
 
-        expect(machine.linkHistory.map((e) => e.text).join(" ")).toMatch(/dropped/i);
+        expect(machine.linkHistory.map((e) => e.text))
+            .toContain("link dropped by the radio — timed out (CBErrorDomain 6)");
     });
 
     it("takes a note from outside, so the reconnect can explain itself", async () => {

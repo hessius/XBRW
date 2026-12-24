@@ -10,6 +10,7 @@ import {resolveBagTracker} from "@/library/coffeeBag";
 import {newBrewId} from "@/library/brew/BrewRecord";
 import type {BrewRecord, BrewSample, TeaCycleObservation} from "@/library/brew/BrewRecord";
 import type {OverflowSnapshot} from "@/library/brew/OverflowController";
+import type {ContactGap} from "@/library/brew/contactGaps";
 import type {PauseInterval} from "@/library/brew/pauseIntervals";
 import type {Stall} from "@/library/brew/stalls";
 import type {BrewPhase} from "@/library/machine/Machine";
@@ -45,6 +46,7 @@ export type LiveBrewSnapshot = {
     /** Epoch ms the owner last published `overflow` at; drives its countdown. */
     overflowNow?: number;
     pauseIntervals?: PauseInterval[];
+    contactGaps?: ContactGap[];
     /**
      * When this attempt began, stamped by the provider the moment `start`
      * registers it. Read by a "Copy diagnostic log" press to scope the log
@@ -271,7 +273,7 @@ function RunOwner({
            heldSeconds, stalls, stageWater, pauseElapsed, brew, startBrew,
            pauseBrew, resumeBrew,
            cancelBrew, canOfferProMode, switchToProAndRetry, bypass, record,
-           overflow, overflowNow, pauseIntervals, teaCycles, teaNow} = result;
+           overflow, overflowNow, pauseIntervals, contactGaps, teaCycles, teaNow} = result;
 
     // Command the machine exactly once, on the first mount of this RunOwner.
     // How many screens are showing this run in full. A count rather than a
@@ -309,7 +311,7 @@ function RunOwner({
         recipe, samples, elapsed, stageElapsed, activeIndex, phase,
         holding, heldSeconds, stalls, stageWater, pauseElapsed, bypass, record, startedAt, machineId,
         quickEdit,
-        overflow, overflowNow, pauseIntervals, teaCycles, teaNow, bag,
+        overflow, overflowNow, pauseIntervals, contactGaps, teaCycles, teaNow, bag,
     };
     const quickEditFor = (
         next: Recipe,

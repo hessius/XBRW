@@ -33,11 +33,12 @@ import MachineTag from "@/components/MachineTag";
 import {useMachineTag} from "@/hooks/useMachineTag";
 import {notify} from "@/components/XbrwToast";
 import {parseBagRunRequest} from "@/library/bagRun";
-import {BLOCKED_HEADLINE, BLOCKED_WATER_HEADLINE, blockedWaterCopy,
+import {BLOCKED_HEADLINE, FINISHED_UNSEEN_ACTION, BLOCKED_WATER_HEADLINE, blockedWaterCopy,
         ENDED_ON_MACHINE_NOTE, FAILURE_COPY,
         FIRST_BREW_REMINDER, NO_RETRY, PAUSABLE,
         OVERFLOW_PAUSED_HEADLINE, PHASE_COPY,
-        PRO_MODE_PROMPT, RATING_CAN_WAIT} from "@/constants/brewCopy";
+        PRO_MODE_PROMPT, RATING_CAN_WAIT, REJOINED_HEADLINE, STILL_BREWING_COPY,
+        STILL_BREWING_HEADLINE} from "@/constants/brewCopy";
 import {mix} from "@/constants/colors";
 import {useBrewExport, type BrewExportSource} from "@/hooks/useBrewExport";
 import {sharedBrewDatabase, useBrewJudgement, type HistoryStore, type JudgementStore}
@@ -47,6 +48,7 @@ import {useSetting} from "@/hooks/useSetting";
 import useScrollFade from "@/hooks/useScrollFade";
 import {useBrewHandoff, type HandoffStore} from "@/hooks/useBrewHandoff";
 import BeanNameSheet from "@/components/BeanNameSheet";
+import {copyConnectionReport} from "@/components/copyConnectionReport";
 import {useTraceAnimation} from "@/hooks/useTraceAnimation";
 import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {resolveAccent} from "@/library/accent";
@@ -65,6 +67,7 @@ import {
     flowTail,
     retrospectiveFlowSeries
 } from "@/library/brew/flowRate";
+import {canFinishUnseen} from "@/library/brew/finishedUnseen";
 import {canHandOff, HANDOFF_TARGETS} from "@/library/brew/handoff/targets";
 import {handoffNeedsName} from "@/library/brew/handoff/backfill";
 import {beanNameFromRecipe} from "@/library/brew/handoff/beanName";
@@ -224,16 +227,16 @@ function Action({label, color, onPress}: {label: string; color: string; onPress:
     );
 }
 
-/** Diagnostic log button — styled like Action but only for Labs users. */
-function DiagnosticLogButton({onPress}: {onPress: () => void}) {
+/** A copy-a-log button, styled like Action but quieter. */
+function DiagnosticLogButton({label, onPress}: {label: string; onPress: () => void}) {
     const appearance = useAppearance();
     const {palette} = appearance;
     return (
-        <Pressable accessibilityRole="button" accessibilityLabel="Copy diagnostic log" onPress={onPress}>
+        <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}>
             <YStack alignItems="center" paddingVertical="$3.5" borderRadius="$4"
                     borderWidth={1} borderColor={palette.dim}>
                 <DotMatrixText fontSize={12} weight="bold" letterSpacing={2} color={palette.dim}>
-                    COPY DIAGNOSTIC LOG
+                    {label.toUpperCase()}
                 </DotMatrixText>
             </YStack>
         </Pressable>
@@ -274,20 +277,25 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     );
     const [selectedTeaStage, setSelectedTeaStage] = useState<number | null>(null);
 
-    const {run, start, startInPro, startBrew, pauseBrew, resumeBrew, cancelBrew,
+    const {run: liveRun, start, startInPro, startBrew, pauseBrew, resumeBrew, cancelBrew,
            canOfferProMode, error, watch, ratingNoteOpen} = useLiveBrew();
 
-    const onMachine = useMachineTag(run === null ? undefined : run.machineId ?? "");
+    const {status, connect, machine} = useMachine();
+    // A brew the app lost may still be running, and starting another can stop
+    // it. Read once: the question is about the press that opened this screen.
+    const [askFirst, setAskFirst] = useState(() => !viewing && machine.mayStillBeBrewing());
+
+    function begin() {
+        if (bagRequest === undefined) start(localRecipe, quickEditRecord);
+        else start(localRecipe, quickEditRecord, bagRequest);
+    }
 
     // Tell the provider to start a run for this recipe. `start` is idempotent:
     // if RunOwner is already mounted it replaces `start` with a no-op, so
     // re-mounting this screen while a brew is in flight never commands a second
     // brew (Finding 2).
     useEffect(() => {
-        if (!viewing) {
-            if (bagRequest === undefined) start(localRecipe, quickEditRecord);
-            else start(localRecipe, quickEditRecord, bagRequest);
-        }
+        if (!viewing && !askFirst) begin();
         // localRecipe and viewing are stable for the life of this screen.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
@@ -305,7 +313,10 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     // taking effect, when the machine has genuinely not said anything yet. It
     // must not be allowed to cover a run that has gone away: that drew a
     // grinding animation for a brew which had already failed.
-    const phase = run?.phase ?? {name: "grinding"} as const;
+    // While asking, the lost run is not the brew this screen is about.
+    const run = askFirst ? null : liveRun;
+    const onMachine = useMachineTag(run === null ? undefined : run.machineId ?? "");
+    const phase = run?.phase ?? {name: askFirst ? "idle" : "grinding"} as const;
     // A finished brew on an upright iPad is one tall page with its rating under
     // it: half the screen would cut its stages short above an empty lower half.
     const fold = phase.name === "done" && halves?.bent === false ? null : halves;
@@ -489,12 +500,14 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
         ? (BLOCKED_HEADLINE[blockKind ?? "notEnoughWater"] ?? BLOCKED_WATER_HEADLINE)
         : failed
             ? (FAILURE_COPY[phase.reason] ?? phase.detail ?? "The brew did not start.")
+            : askFirst ? STILL_BREWING_HEADLINE
+            : phase.name === "outOfContact" && phase.linked ? REJOINED_HEADLINE
             : overflowPause ? OVERFLOW_PAUSED_HEADLINE : phaseCopy;
-    const headlineColor = blocked ? palette.warn : failed ? palette.danger : palette.text;
+    const headlineColor = blocked || askFirst || phase.name === "outOfContact" ? palette.warn : failed ? palette.danger : palette.text;
     // The same beat that pulses the plan line. A second progress metaphor
     // would compete with the ladder, and a spinner says "busy" without saying
     // "busy with what".
-    const headlineOpacity = WORKING.has(phase.name) ? motion.opacity : 1;
+    const headlineOpacity = WORKING.has(phase.name) && !askFirst ? motion.opacity : 1;
     const offerPro = failed && phase.reason === "rejected" && canOfferProMode();
     const offerRetry = blocked || (failed && !NO_RETRY.has(phase.reason));
     // Blended, not thresholded. `warmth` is how far the line has travelled
@@ -502,7 +515,6 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     // which are "greater than zero", so a threshold drew the two halves of the
     // beat identically and the flicker never appeared at all.
     const planColor = mix(appearance.palette.muted, appearance.recipe(accent).ink, motion.warmth);
-    const {status, connect, machine} = useMachine();
 
     /**
      * Everything the machine logged from this attempt's start onward, in the
@@ -603,7 +615,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
 
     // From the press on BREW to the end of the drawdown the screen keeps one
     // layout, connecting included: that moment is `idle`, before the run is.
-    const steady = running || (phase.name === "idle" && !viewing);
+    const steady = running || (phase.name === "idle" && !viewing && !askFirst);
     const manualPause = phase.name === "paused" && !overflowPause;
     const cardSpeaks = manualPause || (livePour !== undefined && !headline);
 
@@ -810,6 +822,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                         stagesUnavailable={false}
                         bypass={bypass}
                         pauseIntervals={run?.pauseIntervals}
+                        contactGaps={run?.contactGaps}
                         availableHeight={doneHeight}
                         // Half the screen: lower charts keep the totals in sight.
                         {...(fold === null ? {} : {traceHeight: 110, rateHeight: 60})}
@@ -851,6 +864,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                             planHeadAt={motion.headAt}
                             bypass={bypass}
                             pauseIntervals={run?.pauseIntervals}
+                            contactGaps={run?.contactGaps}
                         />}
 
                         {ladderWidth === null && ladder}
@@ -948,6 +962,8 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                 </ScrollView>
             )}
 
+            {askFirst && <Text color={palette.warn} fontSize={13}>{STILL_BREWING_COPY}</Text>}
+
             {remindFirstBrew && steady && (
                 <Text color={palette.warn} fontSize={13}>{FIRST_BREW_REMINDER}</Text>
             )}
@@ -959,7 +975,21 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                 an Action: this is an aid, not a recovery option, and must not
                 visually compete with TRY AGAIN. */}
             {labsUnlocked && (blocked || failed) && (
-                <DiagnosticLogButton onPress={copyDiagnosticLog} />
+                <DiagnosticLogButton label="Copy diagnostic log" onPress={copyDiagnosticLog} />
+            )}
+            {/* For everybody. A link lost mid-brew leaves no error in Settings
+                to hang the report on, so this is the only place to offer it. */}
+            {phase.name === "lostContact" && run?.record != null && canFinishUnseen(run.record) && (
+                // On the record, where the rating and the handoff already are.
+                <XStack>
+                    <ExportButton label={FINISHED_UNSEEN_ACTION} busy={false}
+                                  onPress={() => router.replace(
+                                      `/brewRecord?id=${run.record!.id}&finish=1`)} />
+                </XStack>
+            )}
+            {phase.name === "lostContact" && (
+                <DiagnosticLogButton label="Copy connection report"
+                                     onPress={() => copyConnectionReport(machine, PHASE_COPY.lostContact)} />
             )}
             {/* `error` is the transport channel. When the phase is already a
                 failure it is restating it, which is how one refusal came to be
@@ -986,7 +1016,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                         <Action label="Start brewing" color={palette.success}
                                 onPress={() => void startBrew()} />
                     )}
-                    {PAUSABLE.has(phase.name) && (
+                    {PAUSABLE.has(phase.name) && !machine.isListenOnly && (
                         <Action label="Pause" color={palette.warn}
                                 onPress={() => void pauseBrew()} />
                     )}
@@ -998,7 +1028,13 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                         <Action label="Resume" color={palette.success}
                                 onPress={() => void resumeBrew()} />
                     )}
-                    {running ? (
+                    {phase.name === "outOfContact" ? (
+                        // Nothing can be sent, so nothing here can stop the
+                        // machine. This ends the waiting, and leads to the
+                        // question of how the brew went.
+                        <Action label="Stop waiting" color={palette.text}
+                                onPress={() => machine.stopWaiting()} />
+                    ) : running ? (
                         <Action label="Cancel" color={palette.danger}
                                 onPress={() => void cancelBrew()} />
                     ) : (
@@ -1022,6 +1058,13 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                     {doneBeside && (
                         <PhaseHeadline text={headline} color={headlineColor}
                                        opacity={headlineOpacity} />
+                    )}
+                    {askFirst && (
+                        <Action label="Brew anyway" color={palette.warn}
+                                onPress={() => {
+                                    setAskFirst(false);
+                                    begin();
+                                }} />
                     )}
                     {offerRetry && (
                         // The machine will not answer a question outside a

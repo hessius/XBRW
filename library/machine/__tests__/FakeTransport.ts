@@ -1,4 +1,4 @@
-import type {FoundMachine, MachineTransport, ScanDecider} from "@/library/machine/Transport";
+import type {ConnectionScope, FoundMachine, MachineTransport, ScanDecider} from "@/library/machine/Transport";
 
 import {notification, status} from "./protocolFixtures";
 
@@ -139,7 +139,7 @@ export class FakeTransport implements MachineTransport {
     public homeReply: number[] | null = null;
 
     private frameListeners = new Set<(frame: Uint8Array, source?: string) => void>();
-    private disconnectListeners = new Set<() => void>();
+    private disconnectListeners = new Set<(scope?: ConnectionScope, reason?: string) => void>();
 
     /** The command code of each frame written, in order. */
     get sent(): number[] {
@@ -215,7 +215,7 @@ export class FakeTransport implements MachineTransport {
         return () => this.frameListeners.delete(listener);
     }
 
-    onDisconnect(listener: () => void): () => void {
+    onDisconnect(listener: (scope?: ConnectionScope, reason?: string) => void): () => void {
         this.disconnectListeners.add(listener);
         return () => this.disconnectListeners.delete(listener);
     }
@@ -230,8 +230,8 @@ export class FakeTransport implements MachineTransport {
     }
 
     /** Drop the link, as the radio would. */
-    drop(): void {
+    drop(reason?: string): void {
         this.connectedTo = null;
-        this.disconnectListeners.forEach((listener) => listener());
+        this.disconnectListeners.forEach((listener) => listener(undefined, reason));
     }
 }

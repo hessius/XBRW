@@ -12,7 +12,8 @@ import type {
 } from "./BrewRecord";
 import {drawdownFrom, finalOutcome, newBrewId, planFromPours,
         stageWaterFromSamples, stallsFromSamples, summarise} from "./BrewRecord";
-import {plannedSeconds} from "./brewShape";
+import {plannedSeconds, plannedSecondsAt} from "./brewShape";
+import type {ContactGap} from "./contactGaps";
 import {cupAtDrawdownFrom} from "./flowRate";
 import {NOISE_FLOOR_ML, stageWaterFrom} from "./stalls";
 import type {PauseInterval, PauseKind} from "./pauseIntervals";
@@ -59,10 +60,22 @@ export type RecorderOptions = {
     recipe: Recipe;
     quickEdit?: QuickEditRecordAdjustments;
     onRecord: (record: BrewRecord, samples: BrewSample[], frames: string) => void;
+    /**
+     * The brew so far, every few seconds while it runs, as the `lostContact`
+     * record it would be if the app were closed now.
+     */
+    onKeep?: (record: BrewRecord, samples: BrewSample[]) => void;
     /** Injected so a test can advance time by hand rather than by waiting. */
     now?: () => number;
     newId?: () => string;
 };
+
+/** How often the running brew is handed to `onKeep`. */
+export const KEEP_EVERY_MS = 10_000;
+
+/** Phases from which the machine has the brew, so there is something to keep. */
+const KEPT: ReadonlySet<BrewPhase["name"]> =
+    new Set(["grinding", "pouring", "bypass", "settling", "paused", "outOfContact"]);
 
 const TERMINAL: ReadonlySet<BrewPhase["name"]> =
     new Set(["done", "cancelled", "lostContact", "failed"]);
@@ -90,6 +103,14 @@ export default class BrewRecorder {
     /** Milliseconds held across every pause so far. */
     private pausedMs = 0;
     private readonly closedPauses: PauseInterval[] = [];
+    /** Wall clock when the link went, or null while there is contact. */
+    private gapAt: number | null = null;
+    private readonly closedGaps: ContactGap[] = [];
+    /** When the last water reading came in, or 0. */
+    private lastWaterAt = 0;
+    private id: string | null = null;
+    private keeping = false;
+    private keptAt = 0;
     private pausePour = 0;
     private pauseReason: PauseKind = "manual";
     /** True once the pour phase has opened, so the backstop knows a brew began. */
@@ -175,6 +196,14 @@ export default class BrewRecorder {
         }));
     }
 
+    /** Closed gaps on the sample clock. One that ended before the first water is no gap. */
+    get contactGaps(): ContactGap[] {
+        const origin = this.pouringAt || this.pourOpenedAt || this.startedAt;
+        return this.closedGaps
+            .map(({from, to}) => ({from: Math.max(0, from - origin), to: Math.max(0, to - origin)}))
+            .filter(({from, to}) => to > from);
+    }
+
     start(): void {
         // An instance started twice must not end up wired twice. Re-arming is
         // cheaper to make safe than to forbid, so tear down first.
@@ -182,8 +211,15 @@ export default class BrewRecorder {
         const {machine} = this.options;
         this.startedAt = this.clock();
         this.unsubscribers = [
-            machine.onNotification((parsed) => this.receive(parsed)),
-            machine.onPhase((phase) => this.observe(phase))
+            machine.onNotification((parsed) => {
+                this.receive(parsed);
+                if (this.keeping && this.clock() - this.keptAt >= KEEP_EVERY_MS) this.keep();
+            }),
+            machine.onPhase((phase) => {
+                this.observe(phase);
+                this.keeping = KEPT.has(phase.name);
+                if (this.keeping) this.keep();
+            })
         ];
     }
 
@@ -207,6 +243,8 @@ export default class BrewRecorder {
 
     private receive(parsed: Notification): void {
         if (this.emitted) return;
+        // Readings again, so contact again, whether or not they place the brew.
+        if (parsed.kind === "waterWeight" || parsed.kind === "cupWeight") this.closeGap();
         if (this.beverageKind === "tea") this.observeTeaNotification(parsed);
         if (parsed.kind === "event" && parsed.code === EVENT.ENJOY) this.machineReady = true;
         if (parsed.kind === "status"
@@ -242,6 +280,7 @@ export default class BrewRecorder {
         // through anyway.
         if (parsed.kind !== "waterWeight") return;
         this.lastWater = parsed.grams;
+        this.lastWaterAt = this.clock();
         // Nothing is kept from a pause. The water is flat throughout one by
         // design and the scale goes on reporting it at about 10 Hz, so those
         // readings are an observed plateau -- which is exactly what `stalls.ts`
@@ -263,6 +302,12 @@ export default class BrewRecorder {
             // three orders of magnitude too small.
             if (parsed.grams - this.pourBaselineWater <= NOISE_FLOOR_ML) return;
             this.pouringAt = this.clock();
+            // The link was away when the water started. The best estimate of
+            // when is where the plan has this much in, never before the brew.
+            if (this.closedGaps.length > 0) {
+                this.pouringAt = Math.max(this.startedAt, this.pouringAt - Math.round(
+                    1000 * plannedSecondsAt(this.options.recipe.pours, parsed.grams)));
+            }
         }
         this.push(parsed.grams);
     }
@@ -411,6 +456,12 @@ export default class BrewRecorder {
         // and the terminal phase arrives through this same line, so closing it
         // here closes it for the record too.
         this.closePause();
+        if (phase.name === "outOfContact") {
+            this.gapAt ??= this.clock();
+            return;
+        }
+        // An ending without a reading leaves the gap open: see `compose`.
+        if (!TERMINAL.has(phase.name)) this.closeGap();
         if (phase.name === "pouring") {
             this.pour = phase.pour;
             this.pours = phase.pours;
@@ -420,7 +471,8 @@ export default class BrewRecorder {
                 // begins on the first water that actually moves (see `receive`).
                 this.pourOpened = true;
                 this.pourOpenedAt = this.clock();
-                this.pourBaselineWater = this.lastWater;
+                // After a gap the water already in is this brew's own.
+                this.pourBaselineWater = this.closedGaps.length > 0 ? 0 : this.lastWater;
             }
             return;
         }
@@ -476,6 +528,26 @@ export default class BrewRecorder {
         this.closedPauses.push({from: this.pausedAt, to,
             pour: this.pausePour, reason: this.pauseReason});
         this.pausedAt = null;
+    }
+
+    private closeGap(): void {
+        if (this.gapAt === null) return;
+        this.closedGaps.push({from: this.gapAt, to: Math.max(this.gapAt, this.clock())});
+        this.gapAt = null;
+    }
+
+    private keep(): void {
+        if (this.emitted || this.options.onKeep === undefined) return;
+        this.keptAt = this.clock();
+        // `compose` may settle the clock's zero, which is only right at an end.
+        const {pouringAt} = this;
+        try {
+            this.options.onKeep(this.compose({name: "lostContact"}), [...this.collected]);
+        } catch (error) {
+            console.warn("Could not save the running brew.", error);
+        } finally {
+            this.pouringAt = pouringAt;
+        }
     }
 
     private beginSettle(): void {
@@ -553,17 +625,37 @@ export default class BrewRecorder {
         if (this.emitted) return;
         this.closePause();
         this.emitted = true;
+        this.stop();
+        const record = this.compose(phase);
+        // The machine hands a phase to every listener in turn, and this is one
+        // of them. If the write throws — a full disk is the realistic way —
+        // the throw would walk back out through that loop and the listeners
+        // behind us would never hear that the brew ended, which strands the
+        // screen mid-pour with its sampling timer still running. Losing the
+        // record is bad; losing the end of the brew is worse.
+        try {
+            this.options.onRecord(
+                record, [...this.collected],
+                this.options.machine.frameLogSince?.(record.startedAt) ?? ""
+            );
+        } catch (error) {
+            console.warn("Could not keep this brew.", error);
+        }
+    }
+
+    /** The record of this brew, were it to end now in this phase. */
+    private compose(phase: BrewPhase): BrewRecord {
         // If a brew opened but water never moved the clock, fall back to where
         // the pour opened so the record has a coherent, non-zero zero rather
         // than being silently discarded — the defect-5 failure shape again.
         this.ensurePouringAt();
-        this.stop();
 
         const {recipe} = this.options;
         const plannedWater = recipe.pours.reduce(
             (sum, pour) => sum + Math.max(pour.volume, 0), 0
         );
         const pauseIntervals = this.pauseIntervals;
+        const contactGaps = this.contactGaps;
         const figures = summarise(
             this.collected, plannedSeconds(recipe.pours), this.pausedMs / 1000, pauseIntervals
         );
@@ -583,9 +675,20 @@ export default class BrewRecorder {
                 startedAt: this.bypassAt
               }
             : undefined;
-        const outcome = finalOutcome(
+        const seen = finalOutcome(
             phase.name, figures.waterTotal - (bypass?.delivered ?? 0), plannedWater
         );
+        // The machine said it finished, but no reading came back after the
+        // link did, so the total is from before the drop. That is not a brew
+        // that ended short: it is one finished out of sight.
+        const lastGapFrom = this.gapAt ?? this.closedGaps.at(-1)?.from ?? null;
+        const unseen = seen === "endedOnMachine"
+            && lastGapFrom !== null && this.lastWaterAt <= lastGapFrom;
+        const outcome = unseen ? "lostContact" : seen;
+        // Nothing was seen after the link went, so the record ends there and
+        // not when the app stopped looking.
+        const endedAt = outcome === "lostContact"
+            ? (unseen ? lastGapFrom : this.gapAt) ?? this.clock() : this.clock();
         // Where the last stage stopped pouring, on the sample clock. Read
         // from the stream rather than stamped when `settling` opened: the
         // machine announces that on BREWER_STOP, a minute after the bed
@@ -615,7 +718,7 @@ export default class BrewRecorder {
         const cupAtDrawdown = drawdownAt === undefined ? null
             : cupAtDrawdownFrom(this.collected, stages, drawdownAt);
         const record: BrewRecord = {
-            id: (this.options.newId ?? newBrewId)(),
+            id: this.id ??= (this.options.newId ?? newBrewId)(),
             recipeUuid: recipe.uuid,
             recipeName: recipe.displayName(),
             accent: resolveAccent(recipe),
@@ -623,7 +726,7 @@ export default class BrewRecorder {
             startedAt: this.startedAt,
             pouringAt: this.pouringAt,
             ...(drawdownAt === undefined ? {} : {drawdownAt}),
-            endedAt: this.clock(),
+            endedAt,
             outcome,
             failure,
             pours: this.pours > 0 ? this.pours : recipe.pours.length,
@@ -631,7 +734,8 @@ export default class BrewRecorder {
                 ? recipe.pours.map(() => [])
                 : stallsFromSamples(
                     this.collected,
-                    recipe.pours.map((pour) => Math.max(pour.volume, 0)), pauseIntervals
+                    recipe.pours.map((pour) => Math.max(pour.volume, 0)),
+                    [...pauseIntervals, ...contactGaps]
                 ),
             // Snapshotted here for the same reason `stalls` is computed here:
             // a record is a thing that happened, and it must go on saying what
@@ -674,21 +778,10 @@ export default class BrewRecorder {
             // it was before the pause existed. The storage column has the same
             // rule, and the backup round trip depends on the two agreeing.
             ...(figures.pausedSeconds > 0 ? {pausedSeconds: figures.pausedSeconds} : {}),
-            ...(pauseIntervals.length > 0 ? {pauseIntervals} : {})
+            ...(pauseIntervals.length > 0 ? {pauseIntervals} : {}),
+            ...(contactGaps.length > 0 && !unseen ? {contactGaps} : {}),
+            ...(unseen ? {finishedUnseen: {}} : {})
         };
-        // The machine hands a phase to every listener in turn, and this is one
-        // of them. If the write throws — a full disk is the realistic way —
-        // the throw would walk back out through that loop and the listeners
-        // behind us would never hear that the brew ended, which strands the
-        // screen mid-pour with its sampling timer still running. Losing the
-        // record is bad; losing the end of the brew is worse.
-        try {
-            this.options.onRecord(
-                record, [...this.collected],
-                this.options.machine.frameLogSince?.(record.startedAt) ?? ""
-            );
-        } catch (error) {
-            console.warn("Could not keep this brew.", error);
-        }
+        return record;
     }
 }

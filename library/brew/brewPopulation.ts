@@ -23,15 +23,19 @@ const quotedCountedOutcomes = COUNTED_OUTCOMES
  * counted population: a hand-logged brew is a real cup and rating, so it counts
  * and may be rated, but it carries no measured water or time. Averaging its
  * zeroes into measured figures would drag every recipe's mean toward nought.
+ * A brew the app lost and got back to has its water, but its clock is partly an
+ * estimate, so it is measured and not timed.
  * A row with no first-drop timestamp may still have measured cup figures,
  * while timing it from `startedAt` would average a display fallback rather than
  * an observation. Ratings stay on the counted population too: the evidence
  * line prints the average beside the count, and two figures drawn from
  * different sets would quietly lie about each other.
  */
-export const COUNTED_SQL = `(outcome IN (${quotedCountedOutcomes}))`;
-export const MEASURED_SQL = `(${COUNTED_SQL} AND watched = 1)`;
-export const TIMED_SQL = `(${MEASURED_SQL} AND pouringAt > 0)`;
+/** A brew the app lost, which the user says finished. A cup, but not a measured one. */
+const FINISHED_UNSEEN_SQL = "(outcome = 'lostContact' AND finishedUnseen <> '')";
+export const COUNTED_SQL = `(outcome IN (${quotedCountedOutcomes}) OR ${FINISHED_UNSEEN_SQL})`;
+export const MEASURED_SQL = `(${COUNTED_SQL} AND watched = 1 AND NOT ${FINISHED_UNSEEN_SQL})`;
+export const TIMED_SQL = `(${MEASURED_SQL} AND pouringAt > 0 AND contactGaps = '[]')`;
 export const RATED_SQL = `(${COUNTED_SQL} AND rating > 0)`;
 
 type BrewEvidenceAliases = {
@@ -65,6 +69,7 @@ export function brewEvidenceAggregates({
 type CountedFields = {
     /** Raw SQLite rows hydrate `outcome` from TEXT before it is narrowed. */
     outcome: string;
+    finishedUnseen?: object;
 };
 
 type MeasuredFields = CountedFields & {
@@ -73,6 +78,7 @@ type MeasuredFields = CountedFields & {
 
 type TimedFields = MeasuredFields & {
     pouringAt?: number | null;
+    contactGaps?: readonly unknown[];
 };
 
 type RatedFields = CountedFields & {
@@ -83,11 +89,16 @@ type RatedFields = CountedFields & {
  * Whether the row is evidence that the recipe produced a cup.
  *
  * History keeps every outcome, but recipe evidence starts here: only a normal
- * completion and a machine-ended completion answer "how many times was this
- * recipe brewed?" with a cup the user could drink.
+ * completion, a machine-ended completion and a lost brew the user says
+ * finished answer "how many times was this recipe brewed?" with a cup the user
+ * could drink.
  */
-export function countsAsBrewed({outcome}: CountedFields): boolean {
-    return COUNTED_OUTCOMES.includes(outcome as BrewOutcome);
+export function countsAsBrewed(fields: CountedFields): boolean {
+    return COUNTED_OUTCOMES.includes(fields.outcome as BrewOutcome) || endedUnseen(fields);
+}
+
+function endedUnseen({outcome, finishedUnseen}: CountedFields): boolean {
+    return outcome === "lostContact" && finishedUnseen !== undefined;
 }
 
 /**
@@ -100,6 +111,7 @@ export function countsAsBrewed({outcome}: CountedFields): boolean {
  */
 export function isMeasured(fields: MeasuredFields): boolean {
     return countsAsBrewed(fields)
+        && !endedUnseen(fields)
         && (fields.watched === undefined
             || fields.watched === true
             || fields.watched === 1);
@@ -115,7 +127,8 @@ export function isMeasured(fields: MeasuredFields): boolean {
 export function isTimed(fields: TimedFields): boolean {
     return isMeasured(fields)
         && typeof fields.pouringAt === "number"
-        && fields.pouringAt > 0;
+        && fields.pouringAt > 0
+        && (fields.contactGaps === undefined || fields.contactGaps.length === 0);
 }
 
 /**

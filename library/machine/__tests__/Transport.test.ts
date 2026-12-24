@@ -52,6 +52,23 @@ jest.mock("react-native-ble-manager", () => ({
 
 const write = BleManager.writeWithoutResponse as jest.Mock;
 
+it.each([
+    [{domain: "CBErrorDomain", code: 6, description: "The connection has timed out unexpectedly."},
+        "The connection has timed out unexpectedly. (CBErrorDomain 6)"],
+    [{domain: "CBErrorDomain", code: 7}, "CBErrorDomain 7"],
+    [{status: 8}, "status 8"],
+    [{}, undefined]
+])("passes on why the phone says the link ended: %j", async (event, expected) => {
+    jest.clearAllMocks();
+    const transport = new BleTransport();
+    await transport.connect("one");
+    const drops = jest.fn();
+    transport.onDisconnect(drops);
+    (BleManager.onDisconnectPeripheral as jest.Mock).mock.calls[0][0]({peripheral: "one", ...event});
+    expect(drops).toHaveBeenCalledTimes(1);
+    expect(drops.mock.calls[0][1]).toBe(expected);
+});
+
 it("filters peripheral events and rejects callbacks captured by an old connection", async () => {
     jest.clearAllMocks();
     const transport = new BleTransport();
@@ -78,7 +95,7 @@ it("filters peripheral events and rejects callbacks captured by an old connectio
         deviceId: "two", generation: transport.connectionGeneration
     });
     currentDrop({peripheral: "two"});
-    expect(drops).toHaveBeenCalledWith({deviceId: "two", generation: transport.connectionGeneration});
+    expect(drops).toHaveBeenCalledWith({deviceId: "two", generation: transport.connectionGeneration}, undefined);
     expect(transport.connectedDeviceId).toBeNull();
 });
 
@@ -339,7 +356,7 @@ describe("native connection setup lifecycle", () => {
         drop("one");
         expect(drops).toHaveBeenCalledWith({
             deviceId: "one", generation: transport.connectionGeneration
-        });
+        }, undefined);
         expect(transport.connectedDeviceId).toBeNull();
     });
 });

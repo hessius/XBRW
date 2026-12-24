@@ -86,7 +86,9 @@ export class OverflowController {
             return;
         }
         if (this.stopped()) return;
-        if (phase.name === "lostContact") {
+        // Protection needs readings and the right to send. A link that comes back
+        // mid-brew only listens, so this is off for the rest of the brew.
+        if (phase.name === "lostContact" || phase.name === "outOfContact") {
             this.disable("lostContact");
             return;
         }

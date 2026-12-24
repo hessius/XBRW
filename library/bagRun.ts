@@ -174,7 +174,7 @@ export function captureBagRun(
 }
 
 export function bagEventForPhase(phase: BrewPhase): BagRunEvent | null {
-    if (phase.name === "paused") return bagEventForPhase(phase.was);
+    if (phase.name === "paused" || phase.name === "outOfContact") return bagEventForPhase(phase.was);
     switch (phase.name) {
         case "sending": return "sending";
         case "grinding": return "grinding";
