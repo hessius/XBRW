@@ -3890,6 +3890,14 @@ describe("switching machines from the home screen", () => {
         }, {timeout: SHEET_PRESS_TIMEOUT});
     });
 
+    it("switches in one tap from the button beside the machine's name", async () => {
+        await renderWithProviders(<HomeScreen db={store([])} settings={twoMachines()}/>);
+
+        await fireEvent.press(screen.getByLabelText("Switch to Work"));
+
+        expect(mockChooseMachine).toHaveBeenCalledWith(expect.anything(), expect.anything(), "WORK");
+    });
+
     it("opens the picker straight from a hold on the machine glyph", async () => {
         await renderWithProviders(<HomeScreen db={store([])} settings={twoMachines()}/>);
 

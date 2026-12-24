@@ -1,8 +1,8 @@
 # Several machines at once: switching, themes and parallel brews
 
-Status: agreed except the switcher on Home, which has a second sketch on the
-review page (`2026-12-24-parallel-machines-visual/`). Built: a theme per
-machine. Based on `develop` at `1f668b6`. The rest was read from code, not run
+Status: agreed, after two rounds on the review page
+(`2026-12-24-parallel-machines-visual/`). Built: a theme per machine, and the
+switcher on Home. Based on `develop` at `1f668b6`. The rest was read from code, not run
 on a machine.
 
 Builds on `2026-10-17-multiple-machines-design.md`, which saved several
@@ -23,9 +23,23 @@ machines but kept one link and one brew.
   without one keeps the app's theme and is marked by its coloured dot.
 - Stay connected to every machine by default, with a setting to change it.
 - Separate windows are tried, and ship only if they hold up.
-- The switcher must not push Home's content down. Proposed: the wordmark's row
-  shows the name of the machine in use, then a round button for each other one.
+- The switcher must not push Home's content down. The wordmark's row shows
+  the name of the machine in use, then a round button for each other one.
 - Jesper has one machine. A beta tester may have more.
+
+## The switcher on Home, as built
+
+`components/MachineTabs.tsx`, only with two or more machines saved.
+
+- A round button switches in one tap. The name opens the full list.
+- Buttons that do not fit become one `+n`, which also opens the list. On a
+  393 pt phone two buttons fit.
+- Scrolled, only the name is left, because Home's own keys need the width.
+- In the side rail the buttons stand under the name, and in a window under
+  740 pt tall (an open Duo in landscape) only the name does.
+- The recipe count beside the wordmark is not shown with the tabs.
+- During a brew a tap says why it cannot switch. A ring for a machine that is
+  brewing waits for one session per machine.
 
 ## The unit: a machine pane
 

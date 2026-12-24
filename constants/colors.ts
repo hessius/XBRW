@@ -317,6 +317,16 @@ const primaryColours: Readonly<Record<ThemeId, readonly [string, string]>> = {
     blue: ["#E0ECFF", "#091536"],
     magenta: ["#FF76BA", "#250B1B"]
 };
+
+/**
+ * A theme in one small disc. Its background, which is what fills the screen,
+ * except Magenta's, which at this size cannot be told from black.
+ */
+export function themeSwatch(theme: ThemeId): {fill: string; ink: string} {
+    const {base, line, text} = chrome[theme];
+    return {fill: theme === "magenta" ? line : base, ink: text};
+}
+
 const BLACK = "#000000";
 const WHITE = "#FFFFFF";
 type RGB = readonly [number, number, number];

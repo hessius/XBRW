@@ -1238,6 +1238,11 @@ machine commands; the console retains its own acknowledgement gate.
 | `machine.dot.several.away.a11y` | `components/MachineDot.tsx` (`labelFor`) | (a11y) Header dot when the machine in use did not answer, with two or more saved. | `Not connected. ${name} is not in range` |
 | `machine.dot.several.hint` | `components/HomeHeader.tsx` (a11y hint) | (a11y) Hint on the header dot with two or more saved. | `Shows the machine panel. Hold to switch machines.` |
 | `machine.dot.several.action` | `components/HomeHeader.tsx` (a11y action) | (a11y) Named action on the header dot with two or more saved; opens the machine picker, as a hold does. | `Switch machine` |
+| `machine.tabs.active` | `components/MachineTabs.tsx` (a11y) | (a11y) The name of the machine in use, in the wordmark's place on Home with two or more saved. `{name}` alone is drawn, in capitals. | `{name}, machine in use` |
+| `machine.tabs.none` | `components/MachineTabs.tsx` | Drawn there when none of the saved machines is in use. | `No machine` |
+| `machine.tabs.hint` | `components/MachineTabs.tsx` (a11y hint) | (a11y) Tapping the name opens the machine picker. | `Shows all your machines` |
+| `machine.tabs.switch` | `components/MachineTabs.tsx` (a11y) | (a11y) A round button that switches to another machine. Drawn as one or two characters of its name. | `Switch to {name}` |
+| `machine.tabs.more` | `components/MachineTabs.tsx` (a11y) | (a11y) Last button, for machines there is no room for. Drawn as `+{n}`; opens the machine picker. | `{n} more machine(s)` |
 
 ### Saved machines (`components/MachinePanel.tsx`, `MachinePickerSheet.tsx`, `MachineSection.tsx`, `MachineDetailSheet.tsx`)
 

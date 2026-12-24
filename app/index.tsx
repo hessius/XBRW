@@ -24,6 +24,7 @@ import DotMatrixText from "@/components/DotMatrixText";
 import EmptyLibrary from "@/components/EmptyLibrary";
 import HomeHeader, {HomeKeys} from "@/components/HomeHeader";
 import HomeTitle from "@/components/HomeTitle";
+import MachineTabs from "@/components/MachineTabs";
 import ImportSheet from "@/components/ImportSheet";
 import RoasterOfferSheet from "@/components/RoasterOfferSheet";
 import ImportTile from "@/components/ImportTile";
@@ -269,6 +270,8 @@ function EmptySelection() {
 
 /** The mark, small enough for the rail. */
 const RAIL_TITLE = 17;
+/** A window this tall has room on the rail for buttons to the other machines. */
+const RAIL_TABS_MIN_HEIGHT = 740;
 
 function HomeQuickEditSheet({
     state,
@@ -1502,6 +1505,11 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         onSettings: () => router.push("/settings")
     };
 
+    const machineTabs = machinePicker.available ? {
+        machines: machinePicker.machines, activeId: machinePicker.activeId,
+        onChoose: machinePicker.choose, onOpenList: machinePicker.show
+    } : undefined;
+
     /** A tap on a recipe: show it alongside, or open it where there is no alongside. */
     function chooseRecipe(recipe: Recipe): void {
         if (!hasOverview) openRecipe(recipe);
@@ -1573,6 +1581,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                 ) : (
                 <HomeHeader
                     {...keys}
+                    tabs={machineTabs}
                     inRail={panes !== null}
                     count={library.librarySize}
                     collapsed={collapsed}
@@ -1900,7 +1909,10 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                                 header={panes === null ? undefined : (
                                     <YStack>
                                         <YStack alignItems="center" paddingTop="$1">
-                                            <HomeTitle count={0} collapsed fontSize={RAIL_TITLE}/>
+                                            {machineTabs === undefined
+                                                ? <HomeTitle count={0} collapsed fontSize={RAIL_TITLE}/>
+                                                : <MachineTabs {...machineTabs} vertical fontSize={RAIL_TITLE}
+                                                               most={windowHeight < RAIL_TABS_MIN_HEIGHT ? 0 : 3}/>}
                                         </YStack>
                                         {cards && (
                                             <RailKey icon="scan" label="Read a card"

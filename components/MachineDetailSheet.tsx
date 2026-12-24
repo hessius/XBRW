@@ -8,7 +8,7 @@ import MachineSettingsSheet from "@/components/MachineSettingsSheet";
 import {MODEL_NAMES} from "@/components/MachinePickerSheet";
 import XbrwSheet from "@/components/XbrwSheet";
 import {notify} from "@/components/XbrwToast";
-import {machineColours, resolveAppearance} from "@/constants/colors";
+import {machineColours, themeSwatch} from "@/constants/colors";
 import {useAppearance} from "@/hooks/useAppearance";
 import {useMachine} from "@/hooks/useMachine";
 import {useSavedMachines} from "@/hooks/useSavedMachines";
@@ -63,7 +63,7 @@ function ColourChoice({value, onChange}: {value: number; onChange: (index: numbe
     );
 }
 
-/** The machine's own theme, or the app's. The dot shows the theme's background. */
+/** The machine's own theme, or the app's. The dot shows the theme's colour. */
 function ThemeChoice({value, onChange}: {
     value: ThemeId | undefined; onChange: (theme: ThemeId | undefined) => void;
 }) {
@@ -88,8 +88,7 @@ function ThemeChoice({value, onChange}: {
                             <View style={{
                                 width: 16, height: 16, borderRadius: 8, borderWidth: 1,
                                 borderColor: chosen ? selection.ink : palette.muted,
-                                backgroundColor: resolveAppearance(
-                                    {theme, recipeColours: "original"}).palette.base
+                                backgroundColor: themeSwatch(theme).fill
                             }}/>
                         )}
                         <Text fontSize={15} color={chosen ? selection.ink : palette.text}>

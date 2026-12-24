@@ -254,6 +254,19 @@ export function machineLabel(machine: SavedMachine, index: number): string {
 }
 
 /**
+ * One or two characters for each machine, for a button too small for its name.
+ *
+ * The first letter, and with it the last where several share one: "Bar 1" and
+ * "Bar 2" are B1 and B2. Names that agree in both stay alike here, as they do
+ * in full; the button's colour and spoken label are the other ways to tell.
+ */
+export function machineMarks(machines: readonly SavedMachine[]): string[] {
+    const names = machines.map((machine, index) => Array.from(machineLabel(machine, index).toUpperCase()));
+    return names.map((name) => names.filter((other) => other[0] === name[0]).length > 1 && name.length > 1
+        ? `${name[0]}${name[name.length - 1]}` : name[0]);
+}
+
+/**
  * Where a machine sits in the connect order, in words: `Tried 1st`.
  *
  * The order is what the list means. When the app connects by itself it scans

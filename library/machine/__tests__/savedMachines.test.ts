@@ -1,4 +1,5 @@
 import {
+    machineMarks,
     MACHINE_LABEL_MAX,
     addSavedMachine,
     bestSavedMachine,
@@ -332,5 +333,21 @@ describe("a machine's own theme", () => {
         expect(themedMachine(machines, "b")).toBeNull();
         expect(themedMachine(machines, "")).toBeNull();
         expect(themedMachine(machines.slice(0, 1), "a")).toBeNull();
+    });
+});
+
+describe("the marks on small buttons", () => {
+    const named = (...labels: string[]) => labels.map((label, index) => ({
+        id: String(index), label, model: "studio" as const, modelString: "", advertisedName: "", serial: ""
+    }));
+
+    it("uses the first letter, and the last too where several share one", () => {
+        expect(machineMarks(named("Kitchen", "bar"))).toEqual(["K", "B"]);
+        expect(machineMarks(named("Bar 1", "Kitchen", "Bar 2"))).toEqual(["B1", "K", "B2"]);
+    });
+
+    it("keeps a one letter name and a whole emoji", () => {
+        expect(machineMarks(named("B", "Bar"))).toEqual(["B", "BR"]);
+        expect(machineMarks(named("☕ Home", "Work"))).toEqual(["☕", "W"]);
     });
 });
