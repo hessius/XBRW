@@ -332,7 +332,12 @@ export function holdLinkAcrossAppState(
         machine.setAppState?.(next);
         if (next === "background") {
             backgrounded = true;
-            if (!machine.isConnected()) return;
+            if (!machine.isConnected()) {
+                // Lost mid-brew and being looked for: once found, the brew's
+                // end is what gives the link back.
+                retainedForBrew = isActiveBrewPhase(machine.phase);
+                return;
+            }
 
             if (ownedControl()) {
                 released = false;
@@ -520,7 +525,8 @@ export async function openLink(
     // 2. A machine picked by hand this session.
     // 3. One scan, which prefers the machine in use when it is heard and
     //    otherwise follows the priority order.
-    let target = recoveryTarget ?? options.target;
+    // A brew the link just lost names its own machine, however many are saved.
+    let target = recoveryTarget ?? options.target ?? machine.lostBrewDeviceId ?? undefined;
     const saved = target === undefined ? store.savedMachines?.() ?? [] : [];
     if (saved.length >= 2) {
         const active = store.rememberedId();

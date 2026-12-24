@@ -1,0 +1,22 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.hessius.recipetext'
+version = '1.0.0'
+
+android {
+  namespace "com.hessius.recipetext"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  implementation "androidx.core:core-ktx:1.17.0"
+  // The bundled model rather than the Play services one, which downloads
+  // itself later and so would fail the first time on a phone with no network.
+  implementation "com.google.mlkit:text-recognition:16.0.1"
+}

@@ -6,6 +6,9 @@ node_modules
 android/
 .expo/
 ios/
+# The generated projects are ignored; the app's own native modules are source.
+!/modules/*/android/
+!/modules/*/ios/
 dist/
 npm-debug.*
 *.jks

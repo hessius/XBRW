@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from "react";
 
-import {OVER} from "@/constants/brewCopy";
+import {OVER, RECOVERED_RUN_COPY} from "@/constants/brewCopy";
+import {BREW_OVERRUN_MS} from "@/constants/machine";
 import {notify} from "@/components/XbrwToast";
 import {useBrew} from "@/hooks/useBrew";
 import {sharedSettings} from "@/hooks/useSetting";
@@ -8,6 +9,8 @@ import {useOverflowProtection} from "@/hooks/useOverflowProtection";
 import {bypassRungState, type BypassView} from "@/library/brew/bypassState";
 import BrewDatabase from "@/library/BrewDatabase";
 import type {BrewRecord, BrewSample, TeaCycleObservation} from "@/library/brew/BrewRecord";
+import {poursFromPlan} from "@/library/brew/BrewRecord";
+import type {ContactGap} from "@/library/brew/contactGaps";
 import BrewRecorder from "@/library/brew/BrewRecorder";
 import {BagRunTracker} from "@/library/brew/BagRunTracker";
 import {sharedBagDatabase} from "@/library/CoffeeBagDatabase";
@@ -17,7 +20,7 @@ import {
 import type {PauseInterval} from "@/library/brew/pauseIntervals";
 import {overflowFor} from "@/library/brew/overflowConfig";
 import {readDialAfterBrew} from "@/library/brew/dialAfterBrew";
-import {pauseSeconds, pourSeconds} from "@/library/brew/brewShape";
+import {pauseSeconds, plannedSeconds, pourSeconds} from "@/library/brew/brewShape";
 import {stageOriginMl, stageWaterFrom, stalledNow, stallsInStage, type Stall}
     from "@/library/brew/stalls";
 import type {BrewPhase} from "@/library/machine/Machine";
@@ -35,6 +38,10 @@ export type BrewStore = {
      * a machine that never answered.
      */
     recordDialAfter?: (id: string, dial: number) => void;
+    /** The running brew, kept in case the app is closed during it. */
+    keepRun?: (record: BrewRecord, samples: BrewSample[]) => void;
+    clearRun?: () => void;
+    recoverRun?: () => BrewRecord | null;
 };
 
 export type BagRunStore = Pick<BagAccountingStore, "beginRun" | "updateRun"> & {
@@ -47,6 +54,7 @@ const PUBLISH_MS = 250;
 /** One empty array, so "no samples yet" is a stable identity across renders. */
 const NO_SAMPLES: BrewSample[] = [];
 const NO_PAUSES: PauseInterval[] = [];
+const NO_GAPS: ContactGap[] = [];
 const NO_TEA_CYCLES: TeaCycleObservation[] = [];
 
 function publishedSeconds(samples: readonly BrewSample[], intervals: PauseInterval[]): number {
@@ -99,10 +107,10 @@ export function useBrewRun(
     const refused = refusal?.from === machine && refusal.runId === runId ? refusal : null;
     const [published, setPublished] = useState<
         {runId: number; samples: BrewSample[]; elapsed: number; pauseIntervals: PauseInterval[];
-         teaNow: number; teaCycles: TeaCycleObservation[]}
+         contactGaps: ContactGap[]; teaNow: number; teaCycles: TeaCycleObservation[]}
     >({
         runId, samples: NO_SAMPLES, elapsed: 0, pauseIntervals: NO_PAUSES,
-        teaNow: 0, teaCycles: NO_TEA_CYCLES
+        contactGaps: NO_GAPS, teaNow: 0, teaCycles: NO_TEA_CYCLES
     });
     const [recorded, setRecorded] = useState<{runId: number; record: BrewRecord} | null>(null);
     const current = published.runId === runId;
@@ -110,6 +118,8 @@ export function useBrewRun(
     const elapsed = current ? published.elapsed : 0;
     const record = recorded?.runId === runId ? recorded.record : undefined;
     const pauseIntervals = record?.pauseIntervals ?? (current ? published.pauseIntervals : NO_PAUSES);
+    const contactGaps = record?.contactGaps ?? (current ? published.contactGaps : NO_GAPS);
+    const excused = [...pauseIntervals, ...contactGaps];
     const protection = useOverflowProtection({
         machine, config: recipe === null ? undefined : overflowFor(recipe), runId,
         enabled: refused === null
@@ -200,10 +210,13 @@ export function useBrewRun(
             machine: from,
             recipe: started,
             quickEdit: edits,
+            onKeep: (record, taken) => database.current?.keepRun?.(
+                attribution === undefined ? record : {...record, bag: attribution}, taken),
             onRecord: (record, taken, frames) => {
                 const attributed = attribution === undefined ? record : {...record, bag: attribution};
                 setRecorded({runId: id, record: attributed});
                 database.current?.insert(attributed, taken, frames);
+                database.current?.clearRun?.();
                 try {
                     void database.current?.sweepWhenReady(sharedSettings().get("brewTraceBudgetMB"))
                         .catch((error) => {
@@ -252,6 +265,23 @@ export function useBrewRun(
         openRecorder(from, id, held.recipe, held.quickEdit, held.bag, held.bagTracker);
     }
 
+    // A brew the app was closed on goes into the history at launch, where the
+    // user can say how it ended. Before the first run, so it is never this one.
+    useEffect(() => {
+        let found: BrewRecord | null = null;
+        try {
+            found = database.current?.recoverRun?.() ?? null;
+        } catch (error) {
+            console.warn("Could not look for an unfinished brew", error);
+        }
+        if (found === null) return;
+        machine.noteUnfinishedBrew(found.startedAt + BREW_OVERRUN_MS
+            + 1000 * plannedSeconds(poursFromPlan(found.plan)));
+        notify({tone: "info", message: RECOVERED_RUN_COPY});
+        // Once, at launch.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
     useEffect(() => {
         const started = recipeRef.current;
         if (started === null) return;
@@ -293,10 +323,12 @@ export function useBrewRun(
     // this is the part of the brew that BREWER_STOP used to throw away.
     const settling = phase.name === "settling";
     const paused = phase.name === "paused";
+    // Readings can come back before the machine says where the brew is.
+    const lost = phase.name === "outOfContact";
     const over = OVER.has(phase.name);
 
     useEffect(() => {
-        if (!pouring && !bypassing && !settling && !paused) return;
+        if (!pouring && !bypassing && !settling && !paused && !lost) return;
         const tick = setInterval(() => {
             const taken = recorder.current?.samples ?? [];
             const intervals = recorder.current?.pauseIntervals ?? [];
@@ -304,13 +336,14 @@ export function useBrewRun(
                 runId,
                 samples: [...taken],
                 pauseIntervals: intervals,
+                contactGaps: recorder.current?.contactGaps ?? NO_GAPS,
                 elapsed: publishedSeconds(taken, intervals),
                 teaNow: recorder.current?.sampleClockNow ?? 0,
                 teaCycles: recorder.current?.teaCycleObservations ?? NO_TEA_CYCLES
             });
         }, PUBLISH_MS);
         return () => clearInterval(tick);
-    }, [pouring, bypassing, settling, paused, runId]);
+    }, [pouring, bypassing, settling, paused, lost, runId]);
 
     // One last copy on the way out, so the finished chart is the whole brew and
     // not whatever the last tick happened to catch.
@@ -322,6 +355,7 @@ export function useBrewRun(
             runId,
             samples: [...taken],
             pauseIntervals: intervals,
+                contactGaps: recorder.current?.contactGaps ?? NO_GAPS,
             elapsed: publishedSeconds(taken, intervals),
             teaNow: recorder.current?.sampleClockNow ?? 0,
             teaCycles: recorder.current?.teaCycleObservations ?? NO_TEA_CYCLES
@@ -335,7 +369,8 @@ export function useBrewRun(
     // un-started look the moment the user pressed PAUSE, and the bypass rung
     // with it. The pause remembers what it interrupted; that is what the
     // picture is of.
-    const standing = phase.name === "paused" ? phase.was : phase;
+    const before = phase.name === "outOfContact" ? phase.was : phase;
+    const standing = before.name === "paused" ? before.was : before;
     const standingPouring = standing.name === "pouring";
     const standingSettling = standing.name === "settling";
     // The bypass is poured after every stage, so it counts as past them all.
@@ -360,7 +395,7 @@ export function useBrewRun(
     // and not just the live one, because a stall stays visible after the stage
     // that suffered it is finished.
     const stalls: Stall[][] = pours.map((pour, i) =>
-        stallsInStage(samples, i + 1, Math.max(pour.volume, 0), undefined, pauseIntervals)
+        stallsInStage(samples, i + 1, Math.max(pour.volume, 0), undefined, excused)
     );
     const stageWater: number[] = pours.map((_, i) => stageWaterFrom(samples, i + 1));
 
@@ -386,7 +421,7 @@ export function useBrewRun(
     // stage that has reached its target, so the planned rest is covered there
     // rather than by a second condition that could disagree with it.
     const holding = activeIndex !== null && pouring
-        && stalledNow(samples, activeIndex + 1, liveTarget, undefined, pauseIntervals);
+        && stalledNow(samples, activeIndex + 1, liveTarget, undefined, excused);
 
     // The bypass, as one object for the three views that draw it.
     //
@@ -465,7 +500,7 @@ export function useBrewRun(
     return {
         // `phase` after the spread on purpose: the sanitised local reading, not
         // the brewer's raw one, is what callers should see.
-        ...brewer, phase, samples, pauseIntervals, elapsed, stageElapsed, activeIndex, holding,
+        ...brewer, phase, samples, pauseIntervals, contactGaps, elapsed, stageElapsed, activeIndex, holding,
         heldSeconds, stalls, stageWater, pauseElapsed, bypass, record,
         teaNow: current ? published.teaNow : 0,
         teaCycles: record?.teaCycles ?? (current ? published.teaCycles : NO_TEA_CYCLES),

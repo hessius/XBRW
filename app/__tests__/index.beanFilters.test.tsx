@@ -3,6 +3,7 @@ import {AccessibilityInfo, StyleSheet} from "react-native";
 import {act, fireEvent, screen, waitFor, within} from "@testing-library/react-native";
 
 import HomeScreen from "@/app/index";
+import {noteArrival} from "@/library/arrivals";
 import Recipe from "@/library/Recipe";
 import {beanFilterId, parseBeanFilterId} from "@/library/beanFilters";
 import type {ProfileField} from "@/library/beanProfile";
@@ -419,11 +420,36 @@ describe("the library on an unfolded phone", () => {
         expect(mockPush).toHaveBeenCalledTimes(1);
     });
 
-    it("has no BREW without a machine", async () => {
+    it("brews the chosen recipe as it is, even before a machine is saved", async () => {
         await open();
         await fireEvent.press(screen.getByLabelText(new RegExp(`^${names[1]},`)));
-        expect(screen.queryByTestId("action-brew")).toBeNull();
-        expect(screen.getByTestId("action-write")).toBeTruthy();
+        await fireEvent.press(screen.getByTestId("action-brew"));
+        expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({pathname: "/brew"}));
+        expect(JSON.parse(mockPush.mock.calls[0][0].params.recipeJSON).uuid).toBe("recipe-1");
+        expect(mockPush.mock.calls[0][0].params.quickEditAdjustments).toBeUndefined();
+    });
+
+    it("shows every action where the rail is tall enough, and asks before deleting", async () => {
+        const db = {...store(recipes), deleteRecipe: jest.fn()};
+        await renderWithProviders(
+            <HomeScreen db={db as never} settings={new Settings(memoryStorage())}/>);
+        await fireEvent.press(screen.getByLabelText(new RegExp(`^${names[1]},`)));
+        expect(screen.getByTestId("action-more")).toBeTruthy();
+        expect(screen.queryByTestId("action-delete")).toBeNull();
+        await fireEvent(screen.getByTestId("home-rail"), "layout",
+            {nativeEvent: {layout: {x: 0, y: 0, width: 84, height: 1000}}});
+        expect(screen.queryByTestId("action-more")).toBeNull();
+        expect(screen.getByTestId("action-share")).toBeTruthy();
+        await fireEvent.press(screen.getByTestId("action-delete"));
+        expect(db.deleteRecipe).not.toHaveBeenCalled();
+        await fireEvent.press(screen.getByTestId("delete-recipe-confirm"));
+        expect(db.deleteRecipe).toHaveBeenCalledWith("recipe-1");
+    });
+
+    it("shows the recipe another screen has just saved", async () => {
+        noteArrival("recipe-0");
+        await open();
+        expect(screen.getByTestId("overview-name")).toHaveTextContent(names[0]);
     });
 
     it("remembers the recipe through a fold, and draws the plain list folded", async () => {

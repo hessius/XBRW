@@ -1011,24 +1011,30 @@ describe("import", () => {
         expect(screen.queryByLabelText("Share link or pod code")).toBeNull();
     });
 
-    it("ignores a shared URL that is not an xBloom link", async () => {
-        await renderHome({shareIntent: {type: "weburl", webUrl: "https://example.com/"}});
+    it("converts a shared page that is not an xBloom link, and never asks xBloom", async () => {
+        const original = global.fetch;
+        const request = jest.fn(async () => { throw new TypeError("Network request failed"); });
+        global.fetch = request as unknown as typeof fetch;
+        try {
+            await renderHome({shareIntent: {type: "weburl", webUrl: "https://example.com/"}});
 
-        // The stricter parse is the whole point: a non-xBloom URL must be
-        // dropped without a lookup. Asserting only that the resolving row and
-        // the field are absent cannot see that -- with the default mock an
-        // *accepted* URL resolves to the error state, which shows neither
-        // element either, so the test would pass just as well for a URL that
-        // was looked up and failed. Pin it to the two things that only an
-        // ignored URL produces: nothing was ever constructed to look it up...
-        expect(XBloomRecipe).not.toHaveBeenCalled();
-        // ...and the sheet never opened, so the screen behind stays reachable
-        // (a covered screen hides its own subtree, including this button).
-        expect(screen.getByLabelText("Settings")).toBeTruthy();
-        // The original assertions, now backed by the two above rather than
-        // standing in for them.
-        expect(screen.queryByTestId("import-resolving")).toBeNull();
-        expect(screen.queryByLabelText("Share link or pod code")).toBeNull();
+            expect(await screen.findByText(/That page could not be opened/)).toBeTruthy();
+            expect(request).toHaveBeenCalledWith("https://example.com/", expect.anything());
+            expect(XBloomRecipe).not.toHaveBeenCalled();
+            expect(screen.queryByLabelText("Share link or pod code")).toBeNull();
+        } finally {
+            global.fetch = original;
+        }
+    });
+
+    it("hands an xBloom link given to the converter over to import", async () => {
+        await renderHome({recipes: []});
+        await fireEvent.press(screen.getByLabelText("Create a recipe"));
+        await fireEvent.press(await screen.findByLabelText("Convert a recipe from a website, text, a photo or a PDF"));
+        await fireEvent.changeText(await screen.findByLabelText("Link or recipe text"),
+            "https://share-h5.xbloom.com/r?id=abc123");
+        await fireEvent.press(screen.getByLabelText("Convert the link or text"));
+        await waitFor(() => expect(XBloomRecipe).toHaveBeenCalled());
     });
 
     it("closes the sheet when an atomic import opens the recipe", async () => {
@@ -3888,6 +3894,14 @@ describe("switching machines from the home screen", () => {
             }
             expect(mockChooseMachine).toHaveBeenCalledWith(expect.anything(), expect.anything(), "WORK");
         }, {timeout: SHEET_PRESS_TIMEOUT});
+    });
+
+    it("switches in one tap from the button beside the machine's name", async () => {
+        await renderWithProviders(<HomeScreen db={store([])} settings={twoMachines()}/>);
+
+        await fireEvent.press(screen.getByLabelText("Switch to Work"));
+
+        expect(mockChooseMachine).toHaveBeenCalledWith(expect.anything(), expect.anything(), "WORK");
     });
 
     it("opens the picker straight from a hold on the machine glyph", async () => {

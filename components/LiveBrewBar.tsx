@@ -11,6 +11,7 @@ import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {
     performLiveBrewBarAction, requestLiveBrewBarNavigation, useLiveBrewBarCovered
 } from "@/hooks/useLiveBrewBarGuard";
+import {useMachineTag} from "@/hooks/useMachineTag";
 import {useRatingPrompt} from "@/hooks/useRatingPrompt";
 import {resolveAccent} from "@/library/accent";
 import {poursFromPlan} from "@/library/brew/BrewRecord";
@@ -40,6 +41,7 @@ const SILENT = new Set(["/brew", "/brewRecord", "/brewHistory"]);
 
 export default function LiveBrewBar() {
     const {run, dismiss, setRatingNoteOpen} = useLiveBrew();
+    const machine = useMachineTag(run?.machineId ?? "");
     const prompt = useRatingPrompt();
     const router = useSteadyRouter();
     const pathname = usePathname();
@@ -126,6 +128,7 @@ export default function LiveBrewBar() {
                 importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
                 pointerEvents={covered ? "none" : "auto"}>
                 <BrewMiniBar
+                    machine={machine}
                     beverageKind={run.recipe.isTea() ? "tea" : "coffee"}
                     recipeName={run.recipe.displayName()}
                     dose={run.recipe.dosage}

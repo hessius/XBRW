@@ -2,13 +2,15 @@
 
 **XBRW++**
 
-Last updated: 2026-09-29
+Last updated: 2026-12-22
 
 ## The short version
 
-XBRW++ has no account of its own, no analytics, no advertising, no tracking,
-and no crash reporting. If you never import or share a recipe, nothing you do
-in the app is sent anywhere. Sharing is optional; when you use it, the recipe
+XBRW++ has no account of its own, no analytics of its own, no advertising, no
+tracking, and no crash reporting. If you never import or share a recipe, or
+convert one from a link, nothing you do in the app is sent anywhere by XBRW++. On Android, the part that reads
+recipe photos and PDFs is made by Google and reports usage figures to Google; see "Converting
+a recipe" below. Sharing is optional; when you use it, the recipe
 fields listed below leave your device to create an xBloom link. Signing in to
 your own xBloom account is optional too; your password goes to xBloom and to
 nobody else, and is never stored.
@@ -23,7 +25,7 @@ the developer to see any of it unless you choose to share a recipe.
 
 ## When XBRW++ uses the network
 
-Five cases, all of which only happen because of something you did. The app
+Six cases, all of which only happen because of something you did. The app
 also lists them on a screen of its own, under Settings and "What leaves this
 device", with what each request carries and a link to the code that makes it.
 That screen is checked by a test that walks the source for calls to the
@@ -90,14 +92,39 @@ xBloom's, not ours, so it is not a fixed one; the app drops any address that is
 not HTTPS, and sends it nothing else. This is the only case that can happen while you are
 looking only at your own library.
 
-**Those five are the only things that use the network.** Leave them alone and
-XBRW++ sends nothing anywhere: reading cards, writing cards, editing, backup
+**Opening a page to convert its recipe.** If you give Convert a recipe a link, or
+share a web page to XBRW++, the app fetches that page's text over HTTPS from the
+site you named. The site sees your IP address and which page was asked for, as it
+does when you visit it. No cookies are sent, pictures and scripts on the page are
+not loaded, and the recipe is found on your device.
+
+**Those six are the only things XBRW++ itself uses the network for.** Leave them
+alone and XBRW++ sends nothing anywhere: reading cards, writing cards, editing, backup
 and restore all work with the network off.
 
 These xBloom endpoints are unofficial and undocumented. They can change or stop
 working without notice.
 
+## Converting a recipe
+
+You can have a recipe read from a photo, a picture, a PDF, or text you paste. All
+of that happens on your device. XBRW++ does not upload the file or the text in it,
+and deletes the copy it was given once it has been read. A web page is fetched
+first, as described above.
+
+On iPhone, photos and PDFs are read by Apple's built-in text recognition. On Android they
+are read by Google's ML Kit, which is included in the app and sends Google
+diagnostic and usage information of its own. Google lists it as: device
+manufacturer, model and OS version; the app's package name and version; an
+identifier for the installation; performance figures; the picture's format and
+resolution; the size of the input and output; and error codes. Google's
+description is at <https://developers.google.com/ml-kit/android-data-disclosure>.
+
 ## Device capabilities the app uses
+
+**Camera and photo library.** Used only when you ask to convert a recipe from a
+photo, or when BrewMind's page asks for a picture of a bag. On Android the camera
+app takes the photo, so XBRW++ asks for no camera permission.
 
 **NFC.** Used only to read and write xBloom recipe cards you hold against your
 device, at the moment you ask for a read or a write. Card contents are handled
@@ -127,7 +154,7 @@ that link is handled on your device to extract the recipe identifier.
 ## Children
 
 The app is a tool for operating a coffee brewer. It has no account of its own,
-and no analytics, ads, tracking or crash reporting. If anyone shares a recipe
+and no analytics of its own, ads, tracking or crash reporting. If anyone shares a recipe
 or signs in to an xBloom account, the same network section above applies.
 
 ## Changes

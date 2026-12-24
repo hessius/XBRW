@@ -6,6 +6,7 @@ import {AppearanceProvider, AppearanceScope, useAppearance} from "@/hooks/useApp
 import {DEFAULT_APPEARANCE, type AppearanceChoice} from "@/library/appearance";
 import {Settings, type SettingsStorage} from "@/library/Settings";
 import {Providers, renderWithProviders} from "@/test-utils/render";
+import {activateSavedMachine} from "@/library/machine/savedMachineSettings";
 import {appDatabase} from "@/library/appDatabase";
 
 jest.mock("@/library/appDatabase", () => ({
@@ -50,6 +51,25 @@ describe("AppearanceProvider", () => {
         );
         expect(first.mock.calls[0][0]).toEqual({theme: "light", recipeColours: "themed"});
         expect(invalid).not.toHaveBeenCalled();
+    });
+
+    it("wears the theme of the machine in use, and the app's for a machine without one", async () => {
+        const {settings} = store();
+        const machine = (id: string, theme?: string) =>
+            ({id, label: id, model: "studio", modelString: "", advertisedName: "", serial: "", theme});
+        settings.set("savedMachines", JSON.stringify([machine("Kitchen", "blue"), machine("Bar")]));
+        settings.set("machineDeviceId", "Kitchen");
+        await renderWithProviders(
+            <AppearanceProvider settings={settings} onInvalidPreferences={jest.fn()}>
+                <Reader/>
+            </AppearanceProvider>
+        );
+        expect(screen.getByTestId("choice")).toHaveTextContent("blue/themed");
+        await act(async () => { activateSavedMachine(settings, "Bar"); });
+        expect(screen.getByTestId("choice")).toHaveTextContent("light/themed");
+        await act(async () => { activateSavedMachine(settings, "Kitchen"); });
+        expect(screen.getByTestId("choice")).toHaveTextContent("blue/themed");
+        expect(settings.get("appearanceTheme")).toBe("light");
     });
 
     it("propagates independent preferences to every reader and retains persisted choices on failure", async () => {

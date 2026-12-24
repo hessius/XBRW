@@ -2325,11 +2325,11 @@ describe("on an unfolded phone", () => {
         }
     });
 
-    it("offers no BREW or TUNE without a machine", async () => {
+    it("offers BREW and TUNE before a machine is saved", async () => {
         mockSettings = {};
         await renderEditor();
-        expect(screen.queryByTestId("action-brew")).toBeNull();
-        expect(screen.queryByTestId("action-tune")).toBeNull();
+        expect(screen.getByTestId("action-brew")).toBeTruthy();
+        expect(screen.getByTestId("action-tune")).toBeTruthy();
         expect(screen.getByTestId("action-write")).toBeTruthy();
     });
 
@@ -2446,5 +2446,54 @@ describe("on an iPad", () => {
         mockSettings = {};
         await renderEditor();
         expect(screen.queryByTestId("action-write")).toBeNull();
+    });
+});
+
+describe("a converted recipe", () => {
+    const disabled = (label: string) =>
+        screen.getByLabelText(label).props.accessibilityState.disabled;
+
+    async function renderConvertedDraft(conversionChecks: string) {
+        mockSettings = {machineDeviceId: "AA:BB:CC:DD:EE:FF"};
+        mockParams = {recipeJSON: JSON.stringify(fixture()), conversionChecks};
+        await renderWithProviders(<EditRecipe/>);
+    }
+
+    it("cannot be saved, brewed or written until it has been checked", async () => {
+        await renderConvertedDraft(JSON.stringify(["The temperature was read as 93 °C."]));
+
+        expect(screen.getByText(/read as 93 °C/)).toBeTruthy();
+        expect(["Save", "Brew", "Write to Easy Mode or card"].map(disabled)).toEqual([true, true, true]);
+
+        await fireEvent.press(screen.getByLabelText("I have checked the recipe"));
+
+        expect(screen.queryByTestId("conversion-review")).toBeNull();
+        expect(["Save", "Brew", "Write to Easy Mode or card"].map(disabled)).toEqual([false, false, false]);
+    });
+
+    it("holds the rail's actions back too", async () => {
+        setWindow(UNFOLDED);
+        try {
+            await renderConvertedDraft(JSON.stringify(["The temperature was read as 93 °C."]));
+            const held = () => ["save", "brew", "write"].map((key) =>
+                screen.getByTestId(`action-${key}`).props.accessibilityState.disabled);
+            expect(held()).toEqual([true, true, true]);
+            await fireEvent.press(screen.getByLabelText("I have checked the recipe"));
+            expect(held()).toEqual([false, false, false]);
+        } finally {
+            restoreWindow();
+        }
+    });
+
+    it.each(["[]", "not json"])("asks even when the list is %s", async (conversionChecks) => {
+        await renderConvertedDraft(conversionChecks);
+        expect(screen.getByTestId("conversion-review")).toBeTruthy();
+        expect(disabled("Save")).toBe(true);
+    });
+
+    it("leaves every other recipe alone", async () => {
+        await renderEditor();
+        expect(screen.queryByTestId("conversion-review")).toBeNull();
+        expect(disabled("Save")).toBe(false);
     });
 });

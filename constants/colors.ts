@@ -244,6 +244,8 @@ export type DisplayRecipeColour = Readonly<{
     canonical: string;
     fill: string;
     ink: string;
+    /** The outline of something that acts on the recipe: its ink, held back. */
+    edge: string;
     cupInk: string;
     onAccent: AccentForeground;
     keyInk: Readonly<{normal: string; success: string; danger: string}>;
@@ -317,6 +319,16 @@ const primaryColours: Readonly<Record<ThemeId, readonly [string, string]>> = {
     blue: ["#E0ECFF", "#091536"],
     magenta: ["#FF76BA", "#250B1B"]
 };
+
+/**
+ * A theme in one small disc. Its background, which is what fills the screen,
+ * except Magenta's, which at this size cannot be told from black.
+ */
+export function themeSwatch(theme: ThemeId): {fill: string; ink: string} {
+    const {base, line, text} = chrome[theme];
+    return {fill: theme === "magenta" ? line : base, ink: text};
+}
+
 const BLACK = "#000000";
 const WHITE = "#FFFFFF";
 type RGB = readonly [number, number, number];
@@ -383,6 +395,9 @@ function fit(candidate: string, grounds: readonly string[], floor: number, opaci
     }
     throw new Error("No readable colour for these backgrounds");
 }
+
+/** How much of a recipe's ink its outlines carry. */
+const EDGE_ALPHA = 0.4;
 
 function composite(ink: string, fill: string, alpha: number): RGB {
     const foreground = rgb(ink);
@@ -463,9 +478,12 @@ export function resolveAppearance(supplied: AppearanceChoice): Appearance {
         // The glyph is on the rounded, composited well, not on chrome or fill.
         const keyGround = `#${key.map(c => Math.round(c).toString(16).padStart(2, "0")).join("")}`;
         const tones = stock ? palette : p;
+        const recipeInk = fit(computedFill, grounds, 4.5);
+        const edge = composite(recipeInk, p.base, EDGE_ALPHA);
         return {
             canonical, fill,
-            ink: fit(computedFill, grounds, 4.5),
+            ink: recipeInk,
+            edge: `#${edge.map(c => Math.round(c).toString(16).padStart(2, "0")).join("")}`,
             cupInk: fit(cupLineFor(computedFill), [p.base], 3),
             onAccent: foreground,
             keyInk: {

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Several machines at once</title>
+<meta name="claude:search" content="Proposal and review board for using several coffee machines in the XBRW++ app. Shows sketches for iPhone, iPad and iPhone Duo made from real app screens, with one choice and one comment per question; answers are saved. Also known as a feature sketch or design options page.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#23201d);--ink:light-dark(#141210,#f2eee8);--dim:light-dark(#5d5750,#b0a89e);--line:light-dark(#b9b2a8,#4b443d);--pick:light-dark(#0b6b3a,#6fd39b);--bad:light-dark(#b32c12,#ff8f73);--stage:#57504a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+header,main{max-width:1320px;margin:auto;padding:24px max(16px,3vw)}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 0 10px}h2{font-size:28px;line-height:1.1;margin:0 0 8px}h3{font-size:18px;margin:28px 0 10px}
+p{margin:0 0 10px;max-width:68ch;color:var(--dim)}
+ul,ol{margin:0 0 12px;padding-left:22px;max-width:68ch}li{margin:6px 0}section{padding:32px 0;border-top:1px solid var(--line)}
+button,textarea{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+button{cursor:pointer}
+button:focus-visible,textarea:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin:14px 0 10px}
+.options button{padding:12px 14px;text-align:left;border-width:2px}
+.options b{display:block;font-weight:700}.options span{color:var(--dim);font-size:15px}
+.options [aria-pressed=true]{border-color:var(--pick)}.options [aria-pressed=true] b::after{content:" (chosen)";color:var(--pick)}
+blockquote{margin:0;padding:12px 16px;background:var(--panel);border:1px solid var(--line);border-radius:8px;max-width:68ch}
+textarea{width:100%;min-height:52px;padding:10px;resize:vertical;display:block}
+.state{font-size:14px;color:var(--dim);min-height:21px;margin-top:4px}
+#warn{color:var(--bad);font-weight:500}
+.row+.row{margin-top:18px}.row{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:14px;align-items:start}
+figure{margin:0}figcaption{font-size:15px;margin-top:8px}figcaption small{display:block;font-size:14px;color:var(--dim)}
+.zoom{display:block;width:100%;padding:0;background:var(--stage);border:0}
+.zoom img{display:block;margin:auto;max-width:100%;max-height:620px;height:auto}
+@media(max-width:700px){.row{display:flex;overflow-x:auto;scroll-snap-type:x mandatory}.row figure{flex:0 0 78%;scroll-snap-align:start}}
+dialog{border:0;padding:0;background:var(--stage);color:var(--ink);width:98vw;max-width:98vw;max-height:98vh}dialog::backdrop{background:#000c}
+#stage{display:grid;place-items:center;height:calc(96vh - 48px);padding:14px}#stage img{max-width:100%;max-height:calc(96vh - 76px);border-radius:10px}dialog>button{width:100%;min-height:48px;border-radius:0}
+</style></head><body>
+<header><h1>Several machines at once</h1>
+<p>A proposal for 2.4.0. The screens are the real app with demo data. The name bars and the way the screens are put together are sketches, and so far only the theme setting is built. Your answers save as you go, and Claude reads them from here.</p>
+<ul>
+<li><b>Each machine gets a theme.</b> You set it next to the machine's name. A machine without one follows the app's theme.</li>
+<li><b>The name is always on screen</b>, on Home, in the editor and during a brew. BREW says which machine it starts.</li>
+<li><b>Each machine has its own connection and its own brew.</b> Pause and Cancel only affect the machine they belong to. On iPhone you can switch away while a brew runs.</li>
+</ul>
+<p id="warn" role="status"></p></header>
+<main id="list"></main>
+<main><section><h2>The order I would build it in</h2>
+<ol>
+<li><b>Names, themes and faster switching on iPhone.</b> The app already saves several machines, so this is the smallest part and is useful alone.</li>
+<li><b>Several connections and brews at the same time.</b> The largest part, and everything after it needs it. It changes the same code as the reconnect work (PR 318), so that should be tested and merged first.</li>
+<li><b>Side by side on iPad, and on the open iPhone Duo.</b></li>
+<li><b>Separate app windows.</b> Last, because it is the least certain.</li>
+</ol>
+<h3>What is not known yet</h3>
+<ul>
+<li>The project's notes have no test with two real machines, not even of the switching that is already in the app.</li>
+<li>Apple does not say how many Bluetooth connections an iPad can hold, only that there is a limit and that it varies. Three or four must be tried.</li>
+<li>iPad windows share one running copy of the app, so they can share the connections. But the navigation library keeps one position for the whole app, so a second window needs its own navigation.</li>
+</ul></section></main>
+<dialog id="big"><div id="stage"></div><button id="close">Close</button></dialog>
+<script>
+{
+const $=i=>document.getElementById(i),el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+const Q=[
+{id:'m-switch2',title:'New: switching without losing height',text:'Both use the row the wordmark has today, so nothing moves down. The wordmark stays when you have one machine. Swiping sideways on the row could also switch.',options:[['tabs','Tabs in the wordmark row','Recommended. The machine you are on shows its name, the others are round buttons in their own colours. A ring shows that a machine is brewing.'],['name','The name in place of the wordmark','Your idea. Tap the name to open the list.']],
+ rows:[['',[['row-tabs','Tabs in the wordmark row. In the middle, Kitchen is brewing while you are on Office.'],['row-name','The name in place of the wordmark']]]]},
+{id:'m-theme',title:'Telling machines apart on iPad',text:'With several machines on one screen, the theme can belong to the column instead of the whole app.',options:[['own','Each column in its own theme','Recommended. The same colours as on iPhone, visible from across the room.'],['dot','One theme, coloured dots','Quieter, but you have to read the names.']],
+ rows:[['',[['ipad-3','Each column in its own theme'],['ipad-plain','One theme, coloured dots']]]]},
+{id:'m-ipad',title:'What a column is',text:'',options:[['app','A whole phone view','Recommended, and your idea. Each column has its own recipes, editor and brew.'],['shared','One recipe list, then machines','You pick a recipe and send it to a machine. Leaves room for one machine less.']],
+ rows:[['',[['ipad-4','A whole phone view each, four machines'],['ipad-shared','One recipe list and three machines']]]]},
+{id:'m-fit',title:'How many fit',text:'Four on a 13-inch iPad in landscape, three on an 11-inch or a mini. Upright: three on a 13-inch, two on the others. Two on an open iPhone Duo in landscape. You choose how many to show, and one machine gets the full iPad layout.',options:[['good','Good as it is',''],['change','Change something','Say what in the comment.']],
+ rows:[['',[['ipad-one','One machine, full layout'],['ipad-up','Two on an upright 11-inch'],['duo','Two on an open iPhone Duo']]]]},
+{id:'m-windows',title:'Separate app windows',text:'The same columns, but as iPad windows that you can move, resize and mix with other apps.',options:[['try','Try it, ship it if it holds','Recommended. If the trial goes badly, 2.4.0 ships with columns only.'],['later','Leave it for later','Keeps 2.4.0 smaller.'],['must','2.4.0 needs it','The release waits until it works.']],
+ rows:[['',[['ipad-windows','Three windows']]]]},
+{id:'m-keep',title:'Staying connected',text:'An xBloom takes one connection at a time. While this app is connected, the xBloom app and other phones cannot reach that machine.',options:[['all','Stay connected to all of them','Recommended. Switching is instant. They are released when you leave the app, unless one is brewing.'],['one','Only the one I am on','Plus any that is brewing. Leaves the others free, but each switch has to connect first.']],rows:[]},
+{id:'m-test',title:'Machines to test with',text:'How many xBlooms can you have switched on in the same room? With one, I can only test two at a time against a simulated machine.',options:[['1','One',''],['2','Two',''],['3','Three or more','']],rows:[]},
+{id:'m-other',title:'Anything else?',text:'',options:[],rows:[]}
+];
+const saved={},ui={},timer={},busy={},dirty={};let db=null;
+const paint=id=>{const u=ui[id],v=saved[id]||{};u.buttons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===v.choice));if(document.activeElement!==u.note&&!dirty[id])u.note.value=v.note||''};
+const save=async id=>{clearTimeout(timer[id]);const u=ui[id];
+ if(!db){u.state.textContent='Not saved yet. Open the page signed in to Claude.';return}
+ if(busy[id]){timer[id]=setTimeout(()=>save(id),300);return}
+ busy[id]=true;u.state.textContent='Saving';const sent={choice:saved[id]?.choice||'',note:u.note.value,at:Date.now()};
+ try{await db.doc('answers/'+id).set(sent);const again=u.note.value!==sent.note||(saved[id]?.choice||'')!==sent.choice;dirty[id]=again;if(again)timer[id]=setTimeout(()=>save(id),300);else{saved[id]=sent;u.state.textContent='Saved'}}
+ catch(e){u.state.textContent='Not saved, try again: '+(e.message||e)}
+ busy[id]=false};
+const picture=([name,label])=>{const src=`img/${name}.webp`,alt=label;
+ const img=()=>el('img',{src,alt}),z=el('button',{className:'zoom',ariaLabel:'Enlarge: '+alt},Object.assign(img(),{loading:'lazy'}));
+ z.onclick=()=>{$('big').showModal();$('stage').replaceChildren(img())};
+ return el('figure',{},z,el('figcaption',{},label))};
+for(const q of Q){
+ const note=el('textarea',{id:'note-'+q.id,placeholder:'Comment'}),state=el('div',{className:'state'});note.setAttribute('aria-label','Comment: '+q.title);
+ const buttons=q.options.map(([c,t,d])=>{const b=el('button',{type:'button'},el('b',{textContent:t}),el('span',{textContent:d}));b.dataset.c=c;b.setAttribute('aria-pressed',false);b.onclick=()=>{saved[q.id]={...saved[q.id],choice:saved[q.id]?.choice===c?'':c};dirty[q.id]=true;paint(q.id);save(q.id)};return b});
+ note.oninput=()=>{dirty[q.id]=true;state.textContent='';clearTimeout(timer[q.id]);timer[q.id]=setTimeout(()=>save(q.id),900)};note.onblur=()=>{if(dirty[q.id])save(q.id)};
+ ui[q.id]={buttons,note,state};
+ $('list').append(el('section',{id:q.id},el('h2',{textContent:q.title}),el('p',{textContent:q.text}),...(buttons.length?[el('div',{className:'options'},...buttons)]:[]),note,state,
+  ...q.rows.flatMap(([t,pics])=>{const r=el('div',{className:'row'},...pics.map(picture));r.style.setProperty('--n',pics.length);return t?[el('h3',{textContent:t}),r]:[r]}),...(q.quotes||[]).flatMap(([t,x])=>[el('h3',{textContent:t}),el('blockquote',{textContent:x})])));
+}
+$('close').onclick=()=>$('big').close();$('big').onclick=e=>{if(e.target===$('big')||e.target===$('stage'))$('big').close()};
+(async()=>{db=window.claude?await claude.use('db'):null;if(!db){$('warn').textContent='Answers cannot be saved in this view. Open the page signed in to Claude.';return}
+ for(const id in ui)if(dirty[id])save(id);
+ db.collection('answers').onSnapshot(s=>{for(const d of s.docs)if(ui[d.id]&&!dirty[d.id]){saved[d.id]=d.data();paint(d.id)}},e=>{$('warn').textContent='Saved answers did not load: '+(e.message||e)})})();
+}
+</script></body></html>

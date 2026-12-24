@@ -11,6 +11,8 @@ import {
 } from "@/library/brew/brewPopulation";
 import type {BrewFailure} from "./machine/Machine";
 import {isBeverageKind, isRating, isTeaCycleObservations} from "./brew/BrewRecord";
+import {isFinishedUnseen, type FinishedUnseen} from "./brew/finishedUnseen";
+import {isContactGaps, type ContactGap} from "./brew/contactGaps";
 import {isPauseIntervals} from "./brew/pauseIntervals";
 import {
     BEAN_FIELDS,
@@ -124,6 +126,7 @@ type BrewRow = {
     pausedSeconds: number | null;
     /** JSON, pause timing retained independently of the sample stream. */
     pauseIntervals: string;
+    contactGaps: string;
     /** JSON, one list of stalls per stage. `[]` on rows written before it. */
     stalls: string | null;
     /** JSON, the plan as it stood. `[]` on rows written before it. */
@@ -138,6 +141,8 @@ type BrewRow = {
     pinned: number | null;
     /** 1 on a brew the app saw; 0 only on one a person logged by hand. */
     watched: number | null;
+    /** JSON, the user's word that a lost brew finished. `''` when nobody said. */
+    finishedUnseen: string;
     /** 0 on rows written before it and on unadjusted brews. */
     adjustedFromDose: number;
     /** 0 on rows written before it and on unadjusted brews. */
@@ -215,6 +220,7 @@ export function ensureBrewTables(db: SQLite.SQLiteDatabase): void {
                 heldSeconds INTEGER NOT NULL,
                 pausedSeconds INTEGER NOT NULL DEFAULT 0,
                 pauseIntervals TEXT NOT NULL DEFAULT '[]',
+                contactGaps TEXT NOT NULL DEFAULT '[]',
                 stalls TEXT NOT NULL DEFAULT '[]',
                 plan TEXT NOT NULL DEFAULT '[]',
                 stageWater TEXT NOT NULL DEFAULT '[]',
@@ -223,6 +229,7 @@ export function ensureBrewTables(db: SQLite.SQLiteDatabase): void {
                 note TEXT NOT NULL DEFAULT '',
                 pinned INTEGER NOT NULL DEFAULT 0,
                 watched INTEGER NOT NULL DEFAULT 1,
+                finishedUnseen TEXT NOT NULL DEFAULT '',
                 adjustedFromDose INTEGER NOT NULL DEFAULT 0,
                 adjustedFromRatio INTEGER NOT NULL DEFAULT 0,
                 adjustedFromGrind INTEGER NOT NULL DEFAULT 0,
@@ -251,6 +258,11 @@ export function ensureBrewTables(db: SQLite.SQLiteDatabase): void {
             CREATE TABLE IF NOT EXISTS brew_frames (
                 brewId TEXT PRIMARY KEY NOT NULL,
                 frames TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS brew_running (
+                id INTEGER PRIMARY KEY NOT NULL,
+                record TEXT NOT NULL,
+                stream TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS brew_tags (
                 brewId TEXT NOT NULL,
@@ -281,11 +293,17 @@ export function ensureBrewTables(db: SQLite.SQLiteDatabase): void {
     if (!columns.some((column) => column.name === "beverageKind")) {
         db.execSync("ALTER TABLE brews ADD COLUMN beverageKind TEXT NOT NULL DEFAULT '';");
     }
+    if (!columns.some((column) => column.name === "finishedUnseen")) {
+        db.execSync("ALTER TABLE brews ADD COLUMN finishedUnseen TEXT NOT NULL DEFAULT '';");
+    }
     if (!columns.some((column) => column.name === "pausedSeconds")) {
         db.execSync("ALTER TABLE brews ADD COLUMN pausedSeconds INTEGER NOT NULL DEFAULT 0;");
     }
     if (!columns.some((column) => column.name === "pauseIntervals")) {
         db.execSync("ALTER TABLE brews ADD COLUMN pauseIntervals TEXT NOT NULL DEFAULT '[]';");
+    }
+    if (!columns.some((column) => column.name === "contactGaps")) {
+        db.execSync("ALTER TABLE brews ADD COLUMN contactGaps TEXT NOT NULL DEFAULT '[]';");
     }
     // Rows written before the drawdown was measured keep the 0 default, which
     // `drawdownSeconds` reads as "not measured" rather than "no drawdown".
@@ -570,9 +588,10 @@ class BrewDatabase {
                                 dose, ratio,
                                 grindSize, grinderRpm, grinderUsed,
                                 dialBefore, dialAfter, coffee, recipeUrl,
-                                origin, roast, process, fermentation, sentAt, hasStream, beverageKind, bag)
+                                origin, roast, process, fermentation, sentAt, hasStream, beverageKind, bag,
+                                finishedUnseen, contactGaps)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                     ?, ?,                      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+                     ?, ?,                      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
             [
                 record.id, record.recipeUuid, record.recipeName, record.accent,
                 record.startedAt, record.pouringAt ?? 0, record.drawdownAt ?? 0,
@@ -617,7 +636,9 @@ class BrewDatabase {
                 record.sentAt ?? 0,
                 hasStream ? 1 : 0,
                 record.beverageKind ?? "",
-                record.bag === undefined ? "" : JSON.stringify(record.bag)
+                record.bag === undefined ? "" : JSON.stringify(record.bag),
+                record.finishedUnseen === undefined ? "" : JSON.stringify(record.finishedUnseen),
+                JSON.stringify(record.contactGaps ?? [])
             ]
         );
     }
@@ -644,6 +665,47 @@ class BrewDatabase {
             }
             this.writeTags(record.id, record.tags ?? []);
         });
+    }
+
+    /**
+     * Keep the brew that is running, in case the app is closed during it.
+     *
+     * One row, apart from the history: a brew is not history until it ends.
+     */
+    public keepRun(record: BrewRecord, samples: BrewSample[]): void {
+        this.db.runSync(
+            "INSERT OR REPLACE INTO brew_running (id, record, stream) VALUES (1, ?, ?);",
+            [JSON.stringify(record), encodeSamples(samples)]
+        );
+    }
+
+    /** The running brew has ended and is in the history. */
+    public clearRun(): void {
+        this.db.runSync("DELETE FROM brew_running;");
+    }
+
+    /**
+     * Put a brew the app was closed on into the history, and return it.
+     *
+     * Only at launch, before anything brews. Null when there was none, or when
+     * its row had been written already.
+     */
+    public recoverRun(): BrewRecord | null {
+        const row = this.db.getFirstSync<{record: string; stream: string}>(
+            "SELECT record, stream FROM brew_running WHERE id = 1;");
+        if (row === null || row === undefined) return null;
+        let found: BrewRecord | null = null;
+        try {
+            const record = JSON.parse(row.record) as BrewRecord;
+            if (this.get(record.id) === null) {
+                this.insert(record, decodeSamples(row.stream));
+                found = record;
+            }
+        } catch (error) {
+            console.warn("BrewDatabase: could not recover the brew the app was closed on", error);
+        }
+        this.clearRun();
+        return found;
     }
 
     public all(): StoredBrew[] {
@@ -966,6 +1028,19 @@ class BrewDatabase {
     }
 
     /**
+     * Keep the user's word on how a lost brew ended, or take it back with null.
+     *
+     * Only for a brew the app lost: every other outcome was seen.
+     */
+    public finishUnseen(id: string, answer: FinishedUnseen | null): void {
+        if (answer !== null && !isFinishedUnseen(answer)) return;
+        this.db.runSync(
+            "UPDATE brews SET finishedUnseen = ? WHERE id = ? AND outcome = 'lostContact';",
+            [answer === null ? "" : JSON.stringify(answer), id]
+        );
+    }
+
+    /**
      * Record that this brew was handed to another app, and when.
      *
      * A timestamp rather than a count: what the copy needs to say is that this
@@ -1111,6 +1186,7 @@ class BrewDatabase {
             this.db.runSync("DELETE FROM brew_samples");
             this.db.runSync("DELETE FROM brew_tags");
             this.db.runSync("DELETE FROM brews");
+            this.db.runSync("DELETE FROM brew_running");
         });
     }
 
@@ -1328,6 +1404,8 @@ function hydrate(row: BrewRow): StoredBrew {
     const stageWater = jsonOf<number>(row.stageWater);
     const teaCycles = teaCyclesFromStoredColumn(row.teaCycles, row.id);
     const bypass = bypassFromStoredColumn(row.bypass);
+    const finishedUnseen = finishedUnseenFromStoredColumn(row.finishedUnseen);
+    const contactGaps = contactGapsFromStoredColumn(row.contactGaps);
     const coffee = coffeeFromStoredColumn(row.coffee);
     return {
         id: row.id,
@@ -1353,6 +1431,7 @@ function hydrate(row: BrewRow): StoredBrew {
         // byte for byte the way it did before this column existed.
         ...((row.pausedSeconds ?? 0) > 0 ? {pausedSeconds: row.pausedSeconds ?? 0} : {}),
         ...(pauseIntervals.length > 0 ? {pauseIntervals} : {}),
+        ...(contactGaps.length > 0 ? {contactGaps} : {}),
         ...(stalls.length > 0 ? {stalls} : {}),
         ...(plan.length > 0 ? {plan} : {}),
         ...(stageWater.length > 0 ? {stageWater} : {}),
@@ -1364,6 +1443,7 @@ function hydrate(row: BrewRow): StoredBrew {
         // what it was before this column existed and the round trip stays
         // honest about "absent means the app saw it".
         ...(row.watched === 0 ? {watched: false} : {}),
+        ...(finishedUnseen === null ? {} : {finishedUnseen}),
         // Same optional-number convention as the recipe snapshot below. These
         // are emitted only when non-zero so an unadjusted brew serialises
         // exactly like one written before quick edits existed.
@@ -1435,6 +1515,21 @@ function teaCyclesFromStoredColumn(value: string, brewId: string): TeaCycleObser
         return parsed;
     } catch (error) {
         console.warn(`BrewDatabase: could not read teaCycles for brew ${brewId}`, error);
+        return null;
+    }
+}
+
+function contactGapsFromStoredColumn(value: string): ContactGap[] {
+    const parsed = jsonOf<ContactGap>(value);
+    return isContactGaps(parsed) ? parsed : [];
+}
+
+function finishedUnseenFromStoredColumn(value: string): FinishedUnseen | null {
+    if (!value) return null;
+    try {
+        const parsed: unknown = JSON.parse(value);
+        return isFinishedUnseen(parsed) ? parsed : null;
+    } catch {
         return null;
     }
 }

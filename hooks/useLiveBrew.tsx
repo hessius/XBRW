@@ -10,6 +10,7 @@ import {resolveBagTracker} from "@/library/coffeeBag";
 import {newBrewId} from "@/library/brew/BrewRecord";
 import type {BrewRecord, BrewSample, TeaCycleObservation} from "@/library/brew/BrewRecord";
 import type {OverflowSnapshot} from "@/library/brew/OverflowController";
+import type {ContactGap} from "@/library/brew/contactGaps";
 import type {PauseInterval} from "@/library/brew/pauseIntervals";
 import type {Stall} from "@/library/brew/stalls";
 import type {BrewPhase} from "@/library/machine/Machine";
@@ -45,6 +46,7 @@ export type LiveBrewSnapshot = {
     /** Epoch ms the owner last published `overflow` at; drives its countdown. */
     overflowNow?: number;
     pauseIntervals?: PauseInterval[];
+    contactGaps?: ContactGap[];
     /**
      * When this attempt began, stamped by the provider the moment `start`
      * registers it. Read by a "Copy diagnostic log" press to scope the log
@@ -54,6 +56,12 @@ export type LiveBrewSnapshot = {
      * rather than as a ref local to the brew screen.
      */
     startedAt: number;
+    /**
+     * The saved machine this run was started on. Stamped with the run rather
+     * than read when drawn: once it is over another machine can be chosen, and
+     * the finished brew was still made on this one.
+     */
+    machineId?: string;
     quickEdit?: QuickEditRecordAdjustments;
     bag?: BagRunSnapshot;
 };
@@ -162,7 +170,7 @@ export function LiveBrewProvider({children, store, bagStore}: {
     // rather than inheriting the last one's samples and spent recorder.
     const [current, setCurrent] = useState<
         {recipe: Recipe | null; runId: number; pro: boolean;
-         quickEdit?: QuickEditRecordAdjustments; startedAt: number;
+         quickEdit?: QuickEditRecordAdjustments; startedAt: number; machineId?: string;
          bag?: BagRunSnapshot; bagRequest?: BagRunRequest}
     >({recipe: null, runId: 0, pro: false, startedAt: 0});
     const [ratingNoteOpen, setRatingNoteOpen] = useState(false);
@@ -174,10 +182,12 @@ export function LiveBrewProvider({children, store, bagStore}: {
         requestedBag: BagRunRequest = {kind: "saved"}
     ): void {
         const startedAt = Date.now();
+        let machineId: string | undefined;
         let bag: BagRunSnapshot | undefined;
         let bagRequest: BagRunRequest = {kind: "explicit", bagId: null};
         try {
             const settings = sharedSettings();
+            machineId = settings.get("machineDeviceId") || undefined;
             const enabled = settings.get("bagExperimentEnabled") === true;
             const captured = captureBagRun(recipe, requestedBag, {
                 enabled, acceptedAt: startedAt, runId: enabled ? newBrewId() : "",
@@ -198,7 +208,7 @@ export function LiveBrewProvider({children, store, bagStore}: {
             notify({tone: "error", message});
         }
         setCurrent((was) => ({
-            recipe, runId: was.runId + 1, pro, quickEdit, startedAt, bag, bagRequest
+            recipe, runId: was.runId + 1, pro, quickEdit, startedAt, machineId, bag, bagRequest
         }));
     }
 
@@ -218,6 +228,7 @@ export function LiveBrewProvider({children, store, bagStore}: {
             bagRequest={current.bagRequest}
             bagStore={bagStore}
             startedAt={current.startedAt}
+            machineId={current.machineId}
             store={store}
             onStart={begin}
             onDismiss={() => setCurrent((was) => ({...was, recipe: null, runId: was.runId + 1}))}
@@ -236,7 +247,7 @@ export function LiveBrewProvider({children, store, bagStore}: {
  * shape of the tree never depends on whether a brew is running.
  */
 function RunOwner({
-    recipe, runId, pro, quickEdit, bag, bagRequest, bagStore, startedAt, store, onStart, onDismiss, ratingNoteOpen,
+    recipe, runId, pro, quickEdit, bag, bagRequest, bagStore, startedAt, machineId, store, onStart, onDismiss, ratingNoteOpen,
     setRatingNoteOpen, children
 }: {
     recipe: Recipe | null;
@@ -247,6 +258,7 @@ function RunOwner({
     bagRequest?: BagRunRequest;
     bagStore?: LiveBagStore;
     startedAt: number;
+    machineId?: string;
     store?: BrewStore;
     onStart: (
         recipe: Recipe, pro?: boolean, quickEdit?: QuickEditRecordAdjustments, bag?: BagRunRequest
@@ -261,7 +273,7 @@ function RunOwner({
            heldSeconds, stalls, stageWater, pauseElapsed, brew, startBrew,
            pauseBrew, resumeBrew,
            cancelBrew, canOfferProMode, switchToProAndRetry, bypass, record,
-           overflow, overflowNow, pauseIntervals, teaCycles, teaNow} = result;
+           overflow, overflowNow, pauseIntervals, contactGaps, teaCycles, teaNow} = result;
 
     // Command the machine exactly once, on the first mount of this RunOwner.
     // How many screens are showing this run in full. A count rather than a
@@ -297,8 +309,9 @@ function RunOwner({
 
     const snapshot: LiveBrewSnapshot | null = recipe === null ? null : {
         recipe, samples, elapsed, stageElapsed, activeIndex, phase,
-        holding, heldSeconds, stalls, stageWater, pauseElapsed, bypass, record, startedAt, quickEdit,
-        overflow, overflowNow, pauseIntervals, teaCycles, teaNow, bag,
+        holding, heldSeconds, stalls, stageWater, pauseElapsed, bypass, record, startedAt, machineId,
+        quickEdit,
+        overflow, overflowNow, pauseIntervals, contactGaps, teaCycles, teaNow, bag,
     };
     const quickEditFor = (
         next: Recipe,

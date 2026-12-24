@@ -6,12 +6,14 @@ import {fireEvent, screen, waitFor, within} from "@testing-library/react-native"
 import BrewHistory from "@/app/brewHistory";
 import {renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
 import {FOLDED, fold, halfFold, restoreWindow, setWindow, UNFOLDED, UPRIGHT} from "@/test-utils/foldable";
+import {FINISHED_UNSEEN_YES} from "@/constants/brewCopy";
 import type {StoredBrew} from "@/library/BrewDatabase";
 import {sharedSettings} from "@/hooks/useSetting";
 
 const mockPush = jest.fn();
 const mockSetOptions = jest.fn();
 const mockJudge = jest.fn();
+const mockFinishUnseen = jest.fn();
 let mockFilter: string | undefined = undefined;
 let mockBrews: StoredBrew[] = [];
 let mockRefresh: jest.Mock = jest.fn();
@@ -47,7 +49,10 @@ jest.mock("@/hooks/useBrewHistory", () => ({
         refresh: (...args: unknown[]) => mockRefresh(...args)
     }),
     useBrewJudgement: jest.requireActual("@/hooks/useBrewHistory").useBrewJudgement,
-    sharedBrewDatabase: () => ({judge: (...args: unknown[]) => mockJudge(...args)})
+    sharedBrewDatabase: () => ({
+        judge: (...args: unknown[]) => mockJudge(...args),
+        finishUnseen: (...args: unknown[]) => mockFinishUnseen(...args)
+    })
 }));
 jest.mock("@/library/RecipeDatabase", () => jest.fn(() => ({getRecipe: () => null})));
 
@@ -383,6 +388,34 @@ describe("brew history on an unfolded phone", () => {
         mockRefresh.mockClear();
         await fireEvent.press(record().getByLabelText("Rate 4 stars"));
         expect(mockJudge).toHaveBeenCalledWith("a", {rating: 4});
+        expect(mockRefresh).toHaveBeenCalled();
+    });
+
+    const lostPlan = [{pourNumber: 1, volume: 200, temperature: 92, flowRate: 35,
+        agitation: 0, pourPattern: 1, pauseTime: 0}] as unknown as StoredBrew["plan"];
+
+    it("says a lost brew finished, and gives no time for it", async () => {
+        mockBrews = makeBrews();
+        mockBrews[0] = {...mockBrews[0], outcome: "lostContact", plan: lostPlan,
+            endedAt: mockBrews[0].startedAt + 65_000, finishedUnseen: {cup: 205}};
+        await open();
+        const row = screen.getAllByTestId("brew-table-row")[0];
+        expect(within(row).getByText("LOST CONTACT, FINISHED")).toBeTruthy();
+        expect(within(row).queryByText("STOPPED")).toBeNull();
+        expect(within(row).queryByText("1:05")).toBeNull();
+        expect(row.props.accessibilityLabel).toContain("lost contact, finished");
+        expect(row.props.accessibilityLabel).not.toContain("1:05");
+    });
+
+    it("reads the table again once a lost brew is said to have finished", async () => {
+        mockBrews = makeBrews();
+        mockBrews[0] = {...mockBrews[0], outcome: "lostContact", plan: lostPlan};
+        await open();
+        expect(within(screen.getAllByTestId("brew-table-row")[0]).getByText("STOPPED")).toBeTruthy();
+        await fireEvent.press(record().getByLabelText("Did it finish?"));
+        mockRefresh.mockClear();
+        await pressOnSheet(FINISHED_UNSEEN_YES, () => mockFinishUnseen.mock.calls.length > 0);
+        expect(mockFinishUnseen).toHaveBeenCalledWith("a", expect.anything());
         expect(mockRefresh).toHaveBeenCalled();
     });
 

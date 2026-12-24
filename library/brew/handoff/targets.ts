@@ -45,7 +45,14 @@ const CAN_HAND_OFF: Record<BrewOutcome, boolean> = {
  * out rather than the water that was planned, so the diary row it writes is
  * true. The three that fail are the ones where nothing was drunk or where the
  * app stopped watching and cannot say what happened.
+ *
+ * A `lostContact` brew passes once the user says it finished, because then
+ * somebody can say what happened. Its note names the figures that were planned.
  */
-export function canHandOff(brew: Pick<BrewRecord, "outcome" | "beverageKind">): boolean {
-    return brew.beverageKind !== "tea" && CAN_HAND_OFF[brew.outcome];
+export function canHandOff(
+    brew: Pick<BrewRecord, "outcome" | "beverageKind" | "finishedUnseen">
+): boolean {
+    return brew.beverageKind !== "tea"
+        && (CAN_HAND_OFF[brew.outcome]
+            || (brew.outcome === "lostContact" && brew.finishedUnseen !== undefined));
 }

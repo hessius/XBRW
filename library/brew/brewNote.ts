@@ -8,6 +8,7 @@
  * no-wrap <pre>, where aligned columns overflowed and left continuation
  * indents stranded.
  */
+import {contactGapSeconds} from "./contactGaps";
 import {AGITATION, POUR_PATTERN} from "@/library/Pour";
 import {grinderRan, numeric, type BrewRecord, type PlanStage} from "@/library/brew/BrewRecord";
 import {DEVICE_NAME} from "@/library/brew/handoff/device";
@@ -178,11 +179,28 @@ function recipeHeading(record: BrewRecord): string | undefined {
     return name === "" ? undefined : name;
 }
 
+/** Says which figures nobody measured, for a brew whose end the app did not see. */
+function unseenLine(record: BrewRecord): string | undefined {
+    if (record.finishedUnseen === undefined) return undefined;
+    return "Connection lost during this brew. Water and time are the recipe's plan, not measured. "
+        + (record.finishedUnseen.cup === undefined
+            ? "The cup was not weighed."
+            : "The cup weight was entered by hand.");
+}
+
+/** Says what a brew the app lost and got back to is missing. */
+function contactLine(record: BrewRecord): string | undefined {
+    const seconds = contactGapSeconds(record.contactGaps);
+    return seconds === 0 ? undefined
+        : `Connection lost for ${seconds} s during this brew. Water is the machine's total. `
+            + "Time may be partly estimated.";
+}
+
 export function brewNote(record: BrewRecord, backfilled: BackfilledField[] = []): string {
     const foot = footer(record);
     const source = backfillLine(backfilled);
     const page = recipePageLine(record);
-    const footerWithSource = [foot, source, page]
+    const footerWithSource = [foot, unseenLine(record), contactLine(record), source, page]
         .filter((part) => part !== undefined)
         .join("\n");
     const heading = recipeHeading(record);

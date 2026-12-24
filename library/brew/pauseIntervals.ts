@@ -19,7 +19,7 @@ export function isPauseIntervals(value: unknown): value is PauseInterval[] {
 }
 
 export function pausedWithin(
-    intervals: readonly PauseInterval[], from: number, to: number
+    intervals: readonly {from: number; to: number}[], from: number, to: number
 ): number {
     if (!Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to <= from) return 0;
     return intervals.reduce((total, interval) =>

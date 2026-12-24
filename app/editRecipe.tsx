@@ -21,11 +21,14 @@ import BypassRung from "@/components/BypassRung";
 import BypassWriteSheet from "@/components/BypassWriteSheet";
 import WriteChooserSheet from "@/components/WriteChooserSheet";
 import DeckSwitch, {type Deck} from "@/components/DeckSwitch";
+import DeleteRecipeSheet from "@/components/DeleteRecipeSheet";
 import DotMatrixText from "@/components/DotMatrixText";
 import FillLabel from "@/components/FillLabel";
 import FieldRow from "@/components/FieldRow";
 import HelpSheet from "@/components/HelpSheet";
+import LowerPanel from "@/components/LowerPanel";
 import LeaveEditorSheet, {type LeaveIntent} from "@/components/LeaveEditorSheet";
+import ConversionReviewCard from "@/components/ConversionReviewCard";
 import NfcOverlay from "@/components/NfcOverlay";
 import RecipeHero, {heroFoldAway} from "@/components/RecipeHero";
 import RecipeOverflowSheet from "@/components/RecipeOverflowSheet";
@@ -69,6 +72,7 @@ import {editorColumns, PANEL_WIDTH, RAIL_WIDTH, type SideInsets} from "@/library
 import {CARD_GRIND_MIN, grindBand} from "@/library/grindBands";
 import {BLE_GRIND_SIZE} from "@/library/cardLimits";
 import {parseCapture} from "@/library/cardDiagnostics";
+import {parseConversionChecks} from "@/library/recipeConversion/conversionChecks";
 import {MAX_CARD_POUR_VOLUME, maxStagesForBytes, SIGNATURE_BYTES} from "@/library/cardWriteErrors";
 import type Pour from "@/library/Pour";
 import {
@@ -665,6 +669,8 @@ type ActionBarProps = {
     /** Only true once a machine has been remembered. */
     canBrewAtAll: boolean;
     canBrew: boolean;
+    /** The machine BREW reaches, with two or more saved. */
+    machine?: string;
     quickEditOpen: boolean;
     onBrew: () => void;
     onQuickEdit: () => void;
@@ -755,7 +761,7 @@ function readKnownTags(database: RecipeDatabase): string[] {
 }
 
 function ActionBar({
-    accent, canBrewAtAll, canBrew, quickEditOpen, onBrew, onQuickEdit, canWrite, canSave,
+    accent, canBrewAtAll, canBrew, machine, quickEditOpen, onBrew, onQuickEdit, canWrite, canSave,
     onWrite, writeLabel, onSave, onHeight, bagChoice
 }: ActionBarProps) {
     const appearance = useAppearance();
@@ -785,7 +791,7 @@ function ActionBar({
                 machine there is nothing to run it on, so WRITE inherits it:
                 putting a recipe on a card is then the primary act. */}
             {canBrewAtAll && (
-                <SplitBrewButton enabled={canBrew} accent={accent} flex={2}
+                <SplitBrewButton enabled={canBrew} accent={accent} flex={2} machine={machine}
                                  quickEditOpen={quickEditOpen}
                                  onBrew={onBrew}
                                  onToggleQuickEdit={onQuickEdit}/>
@@ -935,7 +941,8 @@ export default function EditRecipe(
     // reason. Note that the compiler is off under jest, so no test can catch a
     // regression here; see `babel-preset-expo` and `app.json`'s experiments.
 
-    const {recipeJSON} = useLocalSearchParams<{recipeJSON: string}>();
+    const {recipeJSON, conversionChecks} =
+        useLocalSearchParams<{recipeJSON: string; conversionChecks?: string}>();
     const navigation = useNavigation();
 
     const [showHint, setShowHint] = useSetting("showHints");
@@ -955,6 +962,16 @@ export default function EditRecipe(
     const [knownTags] = useState(() => readKnownTags(recipeDatabase));
 
     const [deck, setDeck] = useState<Deck>("brew");
+    /**
+     * What a recipe read from a picture still needs looked at, or null.
+     *
+     * While it is not null every way out of this screen that keeps or uses the
+     * recipe is shut: SAVE, BREW, WRITE, share, duplicate and Easy Mode. SAVE is
+     * among them because a saved recipe can be brewed from the library, where
+     * nothing would say its numbers were never checked.
+     */
+    const [conversionReview, setConversionReview] = useState(() => parseConversionChecks(conversionChecks));
+    const unchecked = conversionReview !== null;
     const [openStage, setOpenStage] = useState<OpenRung>(null);
     const [barHeight, setActionBarHeight] = useState(0);
 
@@ -1041,6 +1058,7 @@ export default function EditRecipe(
     }
     const [overflowOpen, setOverflowOpen] = useState(false);
     const [revertOpen, setRevertOpen] = useState(false);
+    const [deleteOpen, setDeleteOpen] = useState(false);
     const [helpOpen, setHelpOpen] = useState(false);
     const [renameOpen, setRenameOpen] = useState(false);
     const machinePicker = useMachinePicker();
@@ -1237,10 +1255,19 @@ export default function EditRecipe(
      * BREW of its own. `inputError` still counts, because a half-typed field
      * on the deck behind the panel is not something to brew over.
      */
-    const canBrewNow = quickEditOpen ? !quickEditBlocked && !inputError : canBrew;
+    const canBrewNow = !unchecked
+        && (quickEditOpen ? !quickEditBlocked && !inputError : canBrew);
     const easyModeProblem = recipe ? slotRecipeProblem(recipe) : null;
     const canAssignSlot = recipe !== null && !inputError && easyModeProblem === null;
-    const canChooseWrite = (cards && canWrite) || (rememberedMachine !== "" && canAssignSlot);
+    const canChooseWrite = !unchecked
+        && ((cards && canWrite) || (rememberedMachine !== "" && canAssignSlot));
+
+    /** Says why, for the actions behind the caret that have no disabled state. */
+    function refuseUnchecked(): boolean {
+        if (!unchecked) return false;
+        notify({tone: "info", message: "Check the recipe against the picture first."});
+        return true;
+    }
 
     function closeQuickEdit() {
         setQuickEditOpen(false);
@@ -1316,6 +1343,7 @@ export default function EditRecipe(
     }
 
     async function duplicateRecipe() {
+        if (refuseUnchecked()) return;
         await flushDrafts();
         // The recipe in hand, not its stored row. A recipe read from a card or
         // imported from a link has no row yet, so duplicating one used to
@@ -1393,6 +1421,7 @@ export default function EditRecipe(
     }
 
     async function onSharePress() {
+        if (refuseUnchecked()) return;
         const currentRecipe = recipe;
         if (!currentRecipe) return;
         // The same reason Refresh flushes first: a just-typed value has to be
@@ -1476,6 +1505,7 @@ export default function EditRecipe(
      * LIBRARY.
      */
     async function openInEasyMode(place = false) {
+        if (refuseUnchecked()) return;
         await flushDrafts();
         if (!recipe || rememberedMachine === "") return;
         const problem = slotRecipeProblem(recipe);
@@ -1515,7 +1545,7 @@ export default function EditRecipe(
     // -- must also hide the screen from TalkBack, which an absolutely
     // positioned overlay only covers visually. This is the Android half of what
     // `accessibilityViewIsModal` does on iOS.
-    const screenCovered = showNfcOverlay || overflowOpen || revertOpen || helpOpen
+    const screenCovered = showNfcOverlay || overflowOpen || deleteOpen || revertOpen || helpOpen
         || bypassWriteOpen || writeChooserOpen || renameOpen || beanProfileOpen || leavePrompt !== null
         || ratingNoteOpen || machinePicker.open || bagManager.covered;
     // The quick edit panel covers the deck but not the action bar, which holds
@@ -1529,19 +1559,46 @@ export default function EditRecipe(
     // The bottom bar's actions, with its rules about which are offered and
     // which are refused.
     const railActions: RailAction[] = [
-        {key: "save", icon: "success", label: "Save", primary: true, disabled: !canSave,
+        {key: "save", icon: "success", label: "Save", primary: true, disabled: !canSave || unchecked,
             onPress: () => void onSavePress()},
-        ...(machineKnown ? [
-            {key: "brew", icon: "brew" as const, label: "Brew", disabled: !canBrewNow,
-                onPress: () => void (quickEditOpen ? onQuickEditBrewPress() : onBrewPress())},
-            {key: "tune", icon: "settings" as const, label: "Tune", expanded: quickEditOpen,
-                accessibilityLabel: quickEditOpen ? "Close quick edit" : "Quick edit brew",
-                onPress: () => void (quickEditOpen ? closeQuickEdit() : onQuickEditOpen())}
-        ] : []),
+        // Offered with no machine saved too, unlike on the bar, which has no
+        // room for it: the brew screen finds and saves one.
+        {key: "brew", icon: "brew", label: "Brew", disabled: !canBrewNow,
+            accessibilityLabel: machinePicker.available ? `Brew on ${machinePicker.label}` : "Brew",
+            onPress: () => void (quickEditOpen ? onQuickEditBrewPress() : onBrewPress())},
+        {key: "tune", icon: "settings", label: "Tune", expanded: quickEditOpen,
+            accessibilityLabel: quickEditOpen ? "Close quick edit" : "Quick edit brew",
+            onPress: () => void (quickEditOpen ? closeQuickEdit() : onQuickEditOpen())},
         ...(canOfferWrite ? [{
             key: "write", icon: "write" as const, label: "Write", disabled: !canChooseWrite,
             accessibilityLabel: writeLabel, onPress: () => void onWritePress()
-        }] : [])
+        }] : []),
+        // What More holds, where the rail is tall enough for it.
+        {key: "share", icon: "share", label: "Share", extra: true,
+            onPress: () => void onSharePress()},
+        {key: "history", icon: "history", label: "History", extra: true,
+            accessibilityLabel: "Brew history",
+            onPress: () => router.push(`/brewHistory?recipeUuid=${recipe.uuid}`)},
+        {key: "star", icon: "favourite", label: recipe.favourite ? "Starred" : "Star", extra: true,
+            accessibilityLabel: recipe.favourite ? "Remove star from recipe" : "Star recipe",
+            onPress: toggleFavourite},
+        {key: "duplicate", icon: "duplicate", label: "Duplicate", extra: true,
+            onPress: () => void duplicateRecipe()},
+        ...(cards && machineKnown ? [{
+            key: "easy-mode", icon: "list" as const, label: "Easy Mode", extra: true,
+            accessibilityLabel: "Assign to Easy Mode", onPress: () => void openInEasyMode()
+        }] : []),
+        ...(recipe.xid.trim().length > 0 ? [{
+            key: "refresh", icon: "refresh" as const, label: "Refresh", extra: true,
+            accessibilityLabel: "Refresh name from xBloom", onPress: () => void refreshName()
+        }] : []),
+        {key: "revert", icon: "revert", label: "Revert", extra: true,
+            onPress: () => setRevertOpen(true)},
+        {key: "hints", icon: "info", label: "Hints", extra: true, expanded: showHint,
+            accessibilityLabel: showHint ? "Hide hints" : "Show hints",
+            onPress: () => setShowHint(!showHint)},
+        {key: "delete", icon: "delete", label: "Delete", extra: true, danger: true,
+            accessibilityLabel: "Delete recipe", onPress: () => setDeleteOpen(true)}
     ];
 
     const profileCard = (height?: number) => (
@@ -1596,6 +1653,13 @@ export default function EditRecipe(
                    onInputErrorChange={setInputError}/>
     );
 
+    async function refreshName() {
+        // Refresh fetches against the recipe ID, so a just-typed ID has to be
+        // committed first or it fetches the previous one.
+        await flushDrafts();
+        await handleReloadTitlePress();
+    }
+
     async function onBackPress() {
         await flushDrafts();
         navigation.goBack();
@@ -1644,15 +1708,17 @@ export default function EditRecipe(
                         beverage={recipe.isTea() ? "TEA" : "COFFEE"} pours={recipe.pours}
                         // Beside a rail these three stand on it.
                         onBack={wide === null ? () => void onBackPress() : undefined}
-                        onMore={wide === null ? () => setOverflowOpen(true) : undefined}
+                        onMore={!railed ? () => setOverflowOpen(true) : undefined}
                         onHelp={wide === null ? () => setHelpOpen(true) : undefined}
                         onRename={() => setRenameOpen(true)}/>
 
             {machinePicker.available && (
-                <MachineChip label={machinePicker.label} onPress={machinePicker.show}/>
+                <MachineChip label={machinePicker.label} colour={machinePicker.colour.ink}
+                             onPress={machinePicker.show}/>
             )}
             </YStack>
 
+            <LowerPanel fold={fold}/>
             {fold !== null && heroHeight > 0 && (
                 <YStack testID="editor-upper-half" height={fold.bottom - heroHeight}
                         paddingHorizontal={16}>
@@ -1712,7 +1778,14 @@ export default function EditRecipe(
                         // eaten by the keyboard-dismiss.
                         keyboardShouldPersistTaps="handled"
                         onScroll={onScroll} scrollEventThrottle={16}>
-                {recipe.isTea() ? <TeaBanner accent={accent}/> : <YStack/>}
+                {/* One child, always: `stickyHeaderIndices` counts them. */}
+                <YStack>
+                    {conversionReview !== null && (
+                        <ConversionReviewCard checks={conversionReview}
+                                         onChecked={() => setConversionReview(null)}/>
+                    )}
+                    {recipe.isTea() && <TeaBanner accent={accent}/>}
+                </YStack>
 
                 <YStack>
                     {!everyDeck && (
@@ -1808,10 +1881,11 @@ export default function EditRecipe(
             </YStack>
 
             {!railed ? (
-            <ActionBar accent={accent} canWrite={canChooseWrite} canSave={canSave}
+            <ActionBar accent={accent} canWrite={canChooseWrite} canSave={canSave && !unchecked}
                        bagChoice={<BagChoice manager={bagManager}/>}
                        canBrewAtAll={rememberedMachine !== ""}
                        canBrew={canBrewNow}
+                       machine={machinePicker.available ? machinePicker.label : undefined}
                        quickEditOpen={quickEditOpen}
                        onBrew={quickEditOpen ? onQuickEditBrewPress : onBrewPress}
                        onQuickEdit={quickEditOpen ? closeQuickEdit : onQuickEditOpen}
@@ -1821,16 +1895,15 @@ export default function EditRecipe(
                        onHeight={setActionBarHeight}/>
             ) : (
                 <ActionRail testID="editor-rail" accent={accent} insetRight={sideInsets.right}
-                            top={fold?.bottom} actions={railActions}
+                            top={fold?.bottom} raised={fold?.bent === false}
+                            actions={railActions}
+                            more={{key: "more", icon: "overflow", label: "More",
+                                accessibilityLabel: "More", onPress: () => setOverflowOpen(true)}}
                             {...(wide === null ? {} : {
                                 header: <RailKey icon="back" label="Back"
                                                  onPress={() => void onBackPress()}/>,
-                                footer: <>
-                                    <RailKey icon="help" label="Help"
-                                             onPress={() => setHelpOpen(true)}/>
-                                    <RailKey icon="overflow" label="More"
-                                             onPress={() => setOverflowOpen(true)}/>
-                                </>
+                                footer: <RailKey icon="help" label="Help"
+                                                 onPress={() => setHelpOpen(true)}/>
                             })}/>
             )}
             {accentOverRail && (
@@ -1867,17 +1940,14 @@ export default function EditRecipe(
                                  onShare={onSharePress}
                                  onDuplicate={duplicateRecipe}
                                  onEasyMode={rememberedMachine !== "" ? () => void openInEasyMode() : undefined}
-                                 onRefreshName={async () => {
-                                     // Refresh fetches against the recipe ID, so
-                                     // a just-typed ID has to be committed first
-                                     // or it fetches the previous one.
-                                     await flushDrafts();
-                                     await handleReloadTitlePress();
-                                 }}
+                                 onRefreshName={refreshName}
                                  onRevert={() => setRevertOpen(true)}
                                  onToggleFavourite={toggleFavourite}
                                  favourite={recipe.favourite}
                                  onDelete={deleteRecipe}/>
+
+            <DeleteRecipeSheet open={deleteOpen} name={recipe.displayName()}
+                               onOpenChange={setDeleteOpen} onDelete={() => void deleteRecipe()}/>
 
             <RevertSheet open={revertOpen} sources={revertSources}
                          onOpenChange={setRevertOpen} onReverted={onRecipeReplaced}/>
@@ -1929,6 +1999,11 @@ export default function EditRecipe(
                               intent={leavePrompt?.intent ?? "leave"}
                               inLibrary={leavePrompt?.inLibrary ?? true}
                               onSave={() => {
+                                  if (refuseUnchecked()) {
+                                      setLeavePrompt(null);
+                                      heldExit.current = null;
+                                      return;
+                                  }
                                   try {
                                       persistRecipe();
                                   } catch {

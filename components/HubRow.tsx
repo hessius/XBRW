@@ -18,12 +18,14 @@ type Props = {
     recipe: HubRecipe;
     selecting: boolean;
     selected: boolean;
+    /** Whether it is the recipe open beside the list. */
+    shown?: boolean;
     onPress: () => void;
     onLongPress: () => void;
 };
 
 export default function HubRow({
-    recipe, selecting, selected, onPress, onLongPress
+    recipe, selecting, selected, shown = false, onPress, onLongPress
 }: Props) {
     const appearance = useAppearance();
     const {palette, selection} = appearance;
@@ -39,10 +41,11 @@ export default function HubRow({
             testID={`hub-row-${recipe.id}`}
             accessibilityLabel={recipe.name}
             accessibilityRole={selecting ? "checkbox" : "button"}
-            accessibilityState={selecting ? {checked: selected} : undefined}
+            accessibilityState={selecting ? {checked: selected} : {selected: shown}}
             onPress={onPress}
             onLongPress={onLongPress}>
             <XStack alignItems="center"
+                    backgroundColor={shown ? palette.raised : palette.none}
                     paddingHorizontal={SIDE_PADDING}
                     paddingVertical={ROW_PADDING}
                     gap="$3">

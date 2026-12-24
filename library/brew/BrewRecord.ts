@@ -1,4 +1,6 @@
 import type {BrewFailure} from "@/library/machine/Machine";
+import type {ContactGap} from "./contactGaps";
+import type {FinishedUnseen} from "./finishedUnseen";
 import type {PodCoffee} from "@/library/podCoffee";
 import type {QuickEditRecordAdjustments} from "@/library/quickEdit";
 import type {BagRunSnapshot} from "@/library/bagRun";
@@ -235,6 +237,13 @@ export type BrewRecord = {
     /** Confirmed pauses on the first-water sample clock, in milliseconds. */
     pauseIntervals?: PauseInterval[];
     /**
+     * When the app was out of contact with a brew it then got back to.
+     *
+     * Absent for a brew followed throughout. Where a gap covers the first
+     * water, the clock's zero is worked out from the plan.
+     */
+    contactGaps?: ContactGap[];
+    /**
      * Where each stage stopped pouring, one list per stage, index-aligned with
      * the recipe's pours.
      *
@@ -303,6 +312,11 @@ export type BrewRecord = {
      * watched it closely enough to know why it stopped.
      */
     watched?: boolean;
+    /**
+     * The user's word that a `lostContact` brew finished. Absent otherwise.
+     * See `finishedUnseen.ts`.
+     */
+    finishedUnseen?: FinishedUnseen;
     /**
      * The saved recipe's dose, when this brew changed dose for one run.
      *
@@ -553,7 +567,7 @@ export function summarise(
  * @param targets each stage's planned volume, index-aligned with the pours
  */
 export function stallsFromSamples(
-    samples: BrewSample[], targets: number[], intervals?: readonly PauseInterval[]
+    samples: BrewSample[], targets: number[], intervals?: readonly {from: number; to: number}[]
 ): Stall[][] {
     return targets.map((target, i) => stallsInStage(samples, i + 1, target, undefined, intervals));
 }

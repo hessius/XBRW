@@ -6,13 +6,16 @@ import {XStack, YStack} from "tamagui";
 import DotIcon from "@/components/DotIcon";
 import HomeTitle from "@/components/HomeTitle";
 import MachineDot from "@/components/MachineDot";
+import MachineTabs from "@/components/MachineTabs";
 import {TITLE_FONT_SIZE, TITLE_FONT_SIZE_COMPACT} from "@/components/ScreenTitle";
 import type {MachineColour} from "@/constants/colors";
 import {useAppearance} from "@/hooks/useAppearance";
+import {useTitleBar} from "@/hooks/useTitleBar";
 import {useCameraCorner} from "@/hooks/useCameraCorner";
 import type {DotIconName} from "@/constants/dotIcons";
 import {DURATION, EASING, useReducedMotion} from "@/constants/motion";
 import type {LinkStatus} from "@/hooks/useMachine";
+import type {SavedMachine} from "@/library/machine/savedMachines";
 
 const ACTION_ICON_SIZE = 20;
 
@@ -136,6 +139,11 @@ type Props = KeysProps & {
     inRail?: boolean;
     /** False until sub-project 5 gives import a way to be handed a recipe. */
     canImport?: boolean;
+    /** With two or more saved, their names take the wordmark's place. */
+    tabs?: {
+        machines: SavedMachine[]; activeId: string;
+        onChoose: (id: string) => void; onOpenList: () => void;
+    };
     /** Called when the user taps TRY NOW in the popover. */
     onMachineConnect?: () => void;
     /**
@@ -173,6 +181,7 @@ export default function HomeHeader({
     onMachinePress,
     machine,
     onMachineLongPress,
+    tabs,
     onMachineConnect = () => undefined,
     onBrewHistory,
     machinePanel,
@@ -183,6 +192,7 @@ export default function HomeHeader({
 }: Props) {
     const insets = useSafeAreaInsets();
     const corner = useCameraCorner();
+    const named = useTitleBar();
 
     const reduced = useReducedMotion();
     const arrivingWidth = slideWidth(onScan === undefined ? 2 : 3);
@@ -235,8 +245,14 @@ export default function HomeHeader({
                     alignItems="center" justifyContent="space-between" gap="$2"
                     paddingLeft="$3" paddingRight={12 + corner.width} paddingBottom="$2"
                     minHeight={Math.max(0, corner.height - insets.top - 8)}>
-                <HomeTitle count={count} collapsed={collapsed}
-                           fontSize={collapsed ? TITLE_FONT_SIZE_COMPACT : TITLE_FONT_SIZE}/>
+                {/* In a window the bar at its top has the name, but not the machines. */}
+                {tabs !== undefined
+                    ? <MachineTabs {...tabs}
+                                   fontSize={collapsed ? TITLE_FONT_SIZE_COMPACT : TITLE_FONT_SIZE}/>
+                    : named ? <YStack/> : (
+                        <HomeTitle count={count} collapsed={collapsed}
+                                   fontSize={collapsed ? TITLE_FONT_SIZE_COMPACT : TITLE_FONT_SIZE}/>
+                    )}
 
                 <XStack alignItems="center">
                     {/* The arriving glyphs go at the left edge of the group. The

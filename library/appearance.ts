@@ -1,6 +1,11 @@
 export const THEME_IDS = ["original", "light", "blue", "magenta"] as const;
 
 export type ThemeId = typeof THEME_IDS[number];
+/** What each theme is called on screen. */
+export const THEME_NAMES: Record<ThemeId, string> = {
+    original: "Original Dark", light: "Light", blue: "Offline Blue", magenta: "Magenta"
+};
+
 export type RecipeColourMode = "original" | "themed";
 export type AppearanceChoice = Readonly<{
     theme: ThemeId;

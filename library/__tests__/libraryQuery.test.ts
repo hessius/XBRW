@@ -62,10 +62,13 @@ describe("the built statement", () => {
         const aggregate = buildLibraryQuery(query()).sql
             .match(/SELECT recipeUuid,\n(?<body>[\s\S]+?)\n    FROM brews/)?.groups?.body;
 
+        // A lost brew counts once the user says it finished.
+        const counted = "(outcome IN ('done', 'endedOnMachine')"
+            + " OR (outcome = 'lostContact' AND finishedUnseen <> ''))";
         expect(aggregate?.replace("AS brewCount", "AS brews")).toContain(
-            `MAX(CASE WHEN (outcome IN ('done', 'endedOnMachine')) THEN startedAt END) AS lastBrewedAt,
-           COALESCE(SUM(CASE WHEN (outcome IN ('done', 'endedOnMachine')) THEN 1 ELSE 0 END), 0) AS brews,
-           AVG(CASE WHEN ((outcome IN ('done', 'endedOnMachine')) AND rating > 0) THEN rating END) AS avgRating`
+            `MAX(CASE WHEN ${counted} THEN startedAt END) AS lastBrewedAt,
+           COALESCE(SUM(CASE WHEN ${counted} THEN 1 ELSE 0 END), 0) AS brews,
+           AVG(CASE WHEN (${counted} AND rating > 0) THEN rating END) AS avgRating`
         );
     });
 
