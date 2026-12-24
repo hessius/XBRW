@@ -7,6 +7,10 @@ import BrewBypassRung from "@/components/BrewBypassRung";
 import type {BypassView} from "@/library/brew/bypassState";
 import {minimalRevealOffset} from "@/library/brew/ladderScroll";
 import BrewStageRung, {type RungState} from "@/components/BrewStageRung";
+import {glyphForPattern} from "@/components/PourGlyph";
+import DotMatrixText from "@/components/DotMatrixText";
+import {PATTERN_WORD} from "@/constants/brewCopy";
+import {useAppearance} from "@/hooks/useAppearance";
 import {pauseSeconds, pourSeconds} from "@/library/brew/brewShape";
 import {rungSegments} from "@/library/brew/rungGeometry";
 import {stageLadderRungMinHeight} from "@/library/brew/stageLadderGeometry";
@@ -70,7 +74,24 @@ type Props = {
     pauseKind?: PauseKind;
     /** A static catalogue plan, rather than pending stages of a live brew. */
     plan?: boolean;
+    /** A line under each rung saying how it pours and rests, where there is room. */
+    detailed?: boolean;
 };
+
+/** The size of the line under a rung, and the space that keeps it off the bar. */
+export const RUNG_DETAIL_TEXT = 11;
+export const RUNG_DETAIL_GAP = 6;
+
+/** `SPIRAL · 3.2 ML/S · THEN 20 S`. The rung above already has the rest. */
+function rungDetail(pour: Pour): string {
+    const rest = Math.round(pauseSeconds(pour));
+    return [
+        PATTERN_WORD[glyphForPattern(pour.pourPattern)],
+        // Stored in tenths, and negative when nobody has set it.
+        pour.flowRate > 0 ? `${(pour.flowRate / 10).toFixed(1)} ML/S` : undefined,
+        rest > 0 ? `THEN ${rest} S` : undefined
+    ].filter((part) => part !== undefined).join(" · ");
+}
 
 /**
  * The stages, as a ladder.
@@ -82,8 +103,9 @@ type Props = {
 export default function BrewStageLadder({
     pours, accent, activeIndex, barHeight, rungGap, scrolls, fill, stageWater, stalls,
     pauseElapsed, selectedIndex = null, onSelectStage, bypass, accentDone = false, pauseKind,
-    plan = false
+    plan = false, detailed = false
 }: Props) {
+    const {palette} = useAppearance();
     const scroller = useRef<ScrollView>(null);
     // Maps rung index → measured layout relative to the ScrollView content.
     const rungLayouts = useRef<Record<number, RungLayout>>({});
@@ -184,6 +206,19 @@ export default function BrewStageLadder({
                     pauseKind={index === activeIndex ? pauseKind : undefined}
                     plan={plan}
                 />
+                {detailed && (
+                    // The rung's own label already says all of this.
+                    <View accessibilityElementsHidden
+                          importantForAccessibility="no-hide-descendants"
+                          style={{marginTop: RUNG_DETAIL_GAP}}>
+                        <DotMatrixText testID={`rung-detail-${index}`}
+                                       fontSize={RUNG_DETAIL_TEXT} letterSpacing={1}
+                                       color={state === "active" ? palette.text : palette.dim}
+                                       numberOfLines={1}>
+                            {rungDetail(pour)}
+                        </DotMatrixText>
+                    </View>
+                )}
             </View>
         );
     });

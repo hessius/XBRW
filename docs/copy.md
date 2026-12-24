@@ -939,6 +939,22 @@ empty library with nothing to explain it.
 | `help.brewedWith.question` | `constants/recipeHelp.ts` | How the help sheet heads the long form. | `Where do the brewed with figures come from?` |
 | `help.brewedWith.detail` | `constants/recipeHelp.ts` | The long form. The only place the floor of three rated brews is stated, and the place that explains why a good looking row can be missing from the filter. | See `constants/recipeHelp.ts` |
 
+## Wide screens
+
+`components/ActionRail.tsx`, `components/RecipeRail.tsx`, `components/RecipeOverview.tsx`,
+`components/BrewTableRow.tsx` and `components/BrewStageLadder.tsx`. Drawn only
+where two panes fit, such as an unfolded phone on its side.
+
+| ID | Source | Context | Current text |
+| --- | --- | --- | --- |
+| `wide.rail.actions` | `components/RecipeRail.tsx` | Doto words on the rail beside a recipe. | `BREW`, `TUNE`, `EDIT`, `WRITE`, `HISTORY`, `MORE` |
+| `wide.rail.tune.a11y` | `components/RecipeRail.tsx` | (a11y) `${name}` is the recipe. | `Tune ${name} for one brew` |
+| `wide.editor.deck` | `components/DeckSwitch.tsx` | Doto tab when settings and stages share the screen. `${count}` is the number of stages. | `BREW + STAGES · ${count}` |
+| `wide.history.columns` | `components/BrewTableRow.tsx` | Doto column names of the brew table. | `BREW`, `DOSE`, `GRIND`, `TIME`, `RATING`, `TRACE` |
+| `wide.history.unrated` | `components/BrewTableRow.tsx` | Doto, where a brew has no rating. | `UNRATED` |
+| `wide.history.trace` | `components/BrewTableRow.tsx` | Doto state of a brew's trace. | `AVAILABLE`, `NO TRACE KEPT`, `NOT WATCHED` |
+| `wide.brew.rung` | `components/BrewStageLadder.tsx` | Doto line under a stage of a live brew. | `SPIRAL · ${flow} ML/S · THEN ${rest} S` |
+
 ## Brew history
 
 `app/brewHistory.tsx`, `components/BrewHistoryControls.tsx` and `components/BrewHistoryRow.tsx`.

@@ -1,14 +1,19 @@
 // app/__tests__/brewHistory.test.tsx
 import React from "react";
-import {fireEvent, screen, waitFor} from "@testing-library/react-native";
+import {StyleSheet} from "react-native";
+import {fireEvent, screen, waitFor, within} from "@testing-library/react-native";
 
 import BrewHistory from "@/app/brewHistory";
 import {renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
+import {FOLDED, fold, halfFold, restoreWindow, setWindow, UNFOLDED, UPRIGHT} from "@/test-utils/foldable";
+import {FINISHED_UNSEEN_YES} from "@/constants/brewCopy";
 import type {StoredBrew} from "@/library/BrewDatabase";
 import {sharedSettings} from "@/hooks/useSetting";
 
 const mockPush = jest.fn();
 const mockSetOptions = jest.fn();
+const mockJudge = jest.fn();
+const mockFinishUnseen = jest.fn();
 let mockFilter: string | undefined = undefined;
 let mockBrews: StoredBrew[] = [];
 let mockRefresh: jest.Mock = jest.fn();
@@ -37,11 +42,19 @@ jest.mock("@/hooks/useBrewHistory", () => ({
     useBrewHistory: () => ({
         brews: mockBrews,
         remove: (...args: unknown[]) => mockRemove(...args),
-        open: jest.fn(),
+        open: (id: string) => {
+            const record = mockBrews.find((brew) => brew.id === id);
+            return record === undefined ? null : {record, samples: []};
+        },
         refresh: (...args: unknown[]) => mockRefresh(...args)
     }),
-    sharedBrewDatabase: () => ({})
+    useBrewJudgement: jest.requireActual("@/hooks/useBrewHistory").useBrewJudgement,
+    sharedBrewDatabase: () => ({
+        judge: (...args: unknown[]) => mockJudge(...args),
+        finishUnseen: (...args: unknown[]) => mockFinishUnseen(...args)
+    })
 }));
+jest.mock("@/library/RecipeDatabase", () => jest.fn(() => ({getRecipe: () => null})));
 
 // react-native-gesture-handler's Swipeable is a native-touch-heavy component.
 // Under Jest, swipe gestures cannot be fired, so the delete tile is exposed
@@ -308,4 +321,134 @@ describe("brew history", () => {
 
         expect(mockRemove).not.toHaveBeenCalled();
     });
+});
+
+describe("brew history on an unfolded phone", () => {
+    beforeEach(() => {
+        setWindow(UNFOLDED);
+        sharedSettings().set("brewHistorySort", "date");
+        sharedSettings().set("brewHistorySortDirection", "desc");
+        mockFilter = undefined;
+        mockBrews = makeBrews();
+        mockPush.mockReset();
+        mockRefresh = jest.fn();
+        mockJudge.mockReset();
+    });
+    afterEach(restoreWindow);
+
+    async function open() {
+        await renderWithProviders(<BrewHistory/>);
+    }
+    const record = () => within(screen.getByTestId("brew-history-record"));
+
+    it("shows a table with the newest brew's record beside it", async () => {
+        await open();
+        expect(screen.getAllByTestId("brew-table-row")).toHaveLength(2);
+        expect(record().getAllByText("Ethiopia Guji").length).toBeGreaterThan(0);
+        const list = StyleSheet.flatten(screen.getByTestId("brew-history-content").props.style);
+        const shown = StyleSheet.flatten(screen.getByTestId("brew-record-content").props.style);
+        expect(shown.marginLeft).toBe(UNFOLDED.width - (list.paddingRight as number));
+    });
+
+    it("says unrated and no trace, and gives no nought for a missing dose", async () => {
+        await open();
+        const row = screen.getAllByTestId("brew-table-row")[1];
+        expect(within(row).getByText("UNRATED")).toBeTruthy();
+        expect(within(row).getByText("NO TRACE KEPT")).toBeTruthy();
+        expect(within(row).queryByText("0 G")).toBeNull();
+        expect(row.props.accessibilityLabel).toContain("no trace kept");
+    });
+
+    it("changes the record without leaving the table", async () => {
+        await open();
+        await fireEvent.press(screen.getAllByTestId("brew-table-row")[1]);
+        expect(mockPush).not.toHaveBeenCalled();
+        expect(record().getAllByText("Kenya Nyeri").length).toBeGreaterThan(0);
+    });
+
+    it("keeps the chosen record open when folded, and Back returns to the list", async () => {
+        await open();
+        await fireEvent.press(screen.getAllByTestId("brew-table-row")[1]);
+        const note = record().getByTestId("judgement-note");
+        await fold(FOLDED);
+        // The same field, so a note half written is still there.
+        expect(record().getByTestId("judgement-note")).toBe(note);
+        await fireEvent.press(record().getByLabelText("Back"));
+        expect(screen.queryByTestId("brew-history-record")).toBeNull();
+    });
+
+    it("shows only the list when folded with nothing chosen", async () => {
+        await open();
+        await fold(FOLDED);
+        expect(screen.queryByTestId("brew-history-record")).toBeNull();
+    });
+
+    it("saves a rating to the brew shown and reads the table again", async () => {
+        await open();
+        mockRefresh.mockClear();
+        await fireEvent.press(record().getByLabelText("Rate 4 stars"));
+        expect(mockJudge).toHaveBeenCalledWith("a", {rating: 4});
+        expect(mockRefresh).toHaveBeenCalled();
+    });
+
+    const lostPlan = [{pourNumber: 1, volume: 200, temperature: 92, flowRate: 35,
+        agitation: 0, pourPattern: 1, pauseTime: 0}] as unknown as StoredBrew["plan"];
+
+    it("says a lost brew finished, and gives no time for it", async () => {
+        mockBrews = makeBrews();
+        mockBrews[0] = {...mockBrews[0], outcome: "lostContact", plan: lostPlan,
+            endedAt: mockBrews[0].startedAt + 65_000, finishedUnseen: {cup: 205}};
+        await open();
+        const row = screen.getAllByTestId("brew-table-row")[0];
+        expect(within(row).getByText("LOST CONTACT, FINISHED")).toBeTruthy();
+        expect(within(row).queryByText("STOPPED")).toBeNull();
+        expect(within(row).queryByText("1:05")).toBeNull();
+        expect(row.props.accessibilityLabel).toContain("lost contact, finished");
+        expect(row.props.accessibilityLabel).not.toContain("1:05");
+    });
+
+    it("reads the table again once a lost brew is said to have finished", async () => {
+        mockBrews = makeBrews();
+        mockBrews[0] = {...mockBrews[0], outcome: "lostContact", plan: lostPlan};
+        await open();
+        expect(within(screen.getAllByTestId("brew-table-row")[0]).getByText("STOPPED")).toBeTruthy();
+        await fireEvent.press(record().getByLabelText("Did it finish?"));
+        mockRefresh.mockClear();
+        await pressOnSheet(FINISHED_UNSEEN_YES, () => mockFinishUnseen.mock.calls.length > 0);
+        expect(mockFinishUnseen).toHaveBeenCalledWith("a", expect.anything());
+        expect(mockRefresh).toHaveBeenCalled();
+    });
+
+    it("keeps the record beside the list while brews are being selected", async () => {
+        await open();
+        await fireEvent.press(screen.getByLabelText("Edit brews"));
+        expect(screen.getByTestId("brew-history-record")).toBeTruthy();
+    });
+});
+
+it("puts the charts above the table and the rating beside it when half folded", async () => {
+    setWindow(UPRIGHT);
+    try {
+        mockFilter = undefined;
+        mockBrews = makeBrews();
+        await renderWithProviders(<BrewHistory/>);
+        expect(screen.queryByTestId("brew-table-row")).toBeNull();
+        await halfFold(true);
+        expect(screen.getAllByTestId("brew-table-row")).toHaveLength(2);
+        const record = StyleSheet.flatten(screen.getByTestId("brew-record-content").props.style);
+        const table = StyleSheet.flatten(screen.getByTestId("brew-history-content").props.style);
+        expect(record.height).toBeLessThan(table.paddingTop as number);
+        const charts = within(screen.getByTestId("brew-record-content"));
+        expect(charts.queryByTestId("judgement-note")).toBeNull();
+        const aside = within(screen.getByTestId("brew-record-aside"));
+        // Typed but not yet saved, when the phone is flattened again.
+        await fireEvent.changeText(aside.getByTestId("judgement-note"), "Too bright");
+        mockJudge.mockReset();
+        await fireEvent.press(screen.getAllByTestId("brew-table-row")[0]);
+        await fold(UNFOLDED);
+        expect(mockJudge).toHaveBeenCalledWith("a", {note: "Too bright"});
+        expect(screen.getByTestId("judgement-note").props.defaultValue).toBe("Too bright");
+    } finally {
+        restoreWindow();
+    }
 });

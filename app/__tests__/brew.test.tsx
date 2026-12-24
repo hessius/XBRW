@@ -13,6 +13,7 @@ import {
     PAUSED_NOTE, RATING_CAN_WAIT
 } from "@/constants/brewCopy";
 import {Providers, renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
+import {FOLDED, fold, halfFold, restoreWindow, setWindow, UNFOLDED, UPRIGHT} from "@/test-utils/foldable";
 import {resolveAppearance} from "@/constants/colors";
 import {resolveAccent} from "@/library/accent";
 import type {BrewPhase} from "@/library/machine/Machine";
@@ -2163,5 +2164,115 @@ describe("brew route custom overflow protection", () => {
         expect(style.flexGrow).toBe(0);
         expect(style.maxHeight).toBeLessThanOrEqual(568 * 0.25);
         spy.mockRestore();
+    });
+});
+
+describe("on an unfolded phone", () => {
+    beforeEach(() => setWindow(UNFOLDED));
+    afterEach(restoreWindow);
+
+    it("stands the ladder beside the trace, with each stage's detail", async () => {
+        await renderWithProviders(<Brew/>);
+        expect(within(screen.getByTestId("brew-ladder-pane")).getByTestId("ladder")).toBeTruthy();
+        expect(within(screen.getByTestId("brew-band-region")).queryByTestId("ladder")).toBeNull();
+        expect(screen.getByTestId("rung-detail-0", {includeHiddenElements: true}))
+            .toHaveTextContent("THEN 20 S", {exact: false});
+    });
+
+    it("puts the ladder under the hinge when standing half folded, and sends nothing", async () => {
+        mockView = "1";
+        setWindow(UPRIGHT);
+        await renderWithProviders(<Brew/>);
+        expect(screen.queryByTestId("brew-ladder-pane")).toBeNull();
+        await halfFold(true);
+        const pane = StyleSheet.flatten(screen.getByTestId("brew-ladder-pane").props.style);
+        expect(pane.top).toBeGreaterThan(UPRIGHT.height / 2);
+        await halfFold(false);
+        expect(screen.queryByTestId("brew-ladder-pane")).toBeNull();
+        for (const command of [mockStart, mockStartInPro, mockBrew, mockStartBrew,
+            mockCancelBrew, mockPauseBrew, mockResumeBrew]) {
+            expect(command).not.toHaveBeenCalled();
+        }
+    });
+
+    it("gives a finished brew's chart the whole width, and the rating back", async () => {
+        mockPhase = {name: "done"} as BrewPhase;
+        await renderWithProviders(<Brew/>);
+        expect(screen.getByTestId("brew-ending")).toBeTruthy();
+        await fireEvent.press(screen.getByLabelText("Show the chart across the whole width"));
+        expect(screen.queryByTestId("brew-ending")).toBeNull();
+        await fireEvent.press(screen.getByLabelText(/^Show the rating/));
+        expect(screen.getByTestId("brew-ending")).toBeTruthy();
+    });
+
+    it("sends the machine nothing when it is folded and unfolded", async () => {
+        mockView = "1";
+        await renderWithProviders(<Brew/>);
+        await fold(FOLDED);
+        expect(screen.queryByTestId("brew-ladder-pane")).toBeNull();
+        expect(within(screen.getByTestId("brew-band-region")).getByTestId("ladder")).toBeTruthy();
+        await fold(UNFOLDED);
+        expect(screen.getByTestId("brew-ladder-pane")).toBeTruthy();
+        for (const command of [mockStart, mockStartInPro, mockBrew, mockStartBrew,
+            mockCancelBrew, mockPauseBrew, mockResumeBrew]) {
+            expect(command).not.toHaveBeenCalled();
+        }
+    });
+
+    it("starts a new brew once, however often it is folded", async () => {
+        await renderWithProviders(<Brew/>);
+        await fold(FOLDED);
+        await fold(UNFOLDED);
+        expect(mockStart).toHaveBeenCalledTimes(1);
+    });
+
+    it("puts Stop waiting under the ladder while it reconnects", async () => {
+        mockPhase = {
+            name: "outOfContact", was: {name: "pouring", pour: 1, pours: 2}, linked: false
+        };
+        await renderWithProviders(<Brew/>);
+        expect(screen.getByTestId("brew-ladder-pane")).toBeTruthy();
+        const actions = screen.getByTestId("brew-actions");
+        expect(StyleSheet.flatten(actions.props.style).position).toBe("absolute");
+        expect(within(actions).getByLabelText("Stop waiting")).toBeTruthy();
+        expect(within(actions).queryByLabelText("Cancel")).toBeNull();
+    });
+
+    it("still asks before a brew that could stop one running, folded or not", async () => {
+        mockMayStillBeBrewing = true;
+        try {
+            await renderWithProviders(<Brew/>);
+            await fold(FOLDED);
+            await fold(UNFOLDED);
+            expect(mockStart).not.toHaveBeenCalled();
+            await fireEvent.press(within(screen.getByTestId("brew-ending"))
+                .getByLabelText("Brew anyway"));
+            expect(mockStart).toHaveBeenCalledTimes(1);
+        } finally {
+            mockMayStillBeBrewing = false;
+        }
+    });
+
+    it("measures its own sheet rather than the window", async () => {
+        await renderWithProviders(<Brew/>);
+        await fireEvent(screen.getByTestId("brew-screen"), "layout",
+            {nativeEvent: {layout: {x: 0, y: 0, width: 580, height: 620}}});
+        expect(screen.queryByTestId("brew-ladder-pane")).toBeNull();
+    });
+
+    it("draws a finished brew as one summary, with its rating beside it", async () => {
+        mockPhase = {name: "done"};
+        await renderWithProviders(<Brew/>);
+        expect(screen.queryByTestId("brew-ladder-pane")).toBeNull();
+        expect(screen.getByTestId("done-scroll")).toBeTruthy();
+        const ending = screen.getByTestId("brew-ending");
+        expect(StyleSheet.flatten(ending.props.style).position).toBe("absolute");
+        expect(within(ending).getByTestId("brew-headline")).toBeTruthy();
+        expect(within(ending).getByText("SAVE AS IMAGE")).toBeTruthy();
+
+        await fold(FOLDED);
+        expect(StyleSheet.flatten(screen.getByTestId("brew-ending").props.style).position)
+            .not.toBe("absolute");
+        expect(screen.getAllByTestId("brew-headline")).toHaveLength(1);
     });
 });

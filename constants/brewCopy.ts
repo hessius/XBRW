@@ -332,6 +332,18 @@ export const MINI_FAILURE_WHY: Record<string, string> = {
 };
 
 /**
+ * The pattern word, upper case, for the heading.
+ *
+ * Total over `GlyphKind` for the same reason `PATTERN_SENTENCE` is.
+ */
+export const PATTERN_WORD: Record<GlyphKind, string> = {
+    centered:  "CENTRED",
+    circular:  "CIRCULAR",
+    spiral:    "SPIRAL",
+    agitation: "AGITATION"
+};
+
+/**
  * What each pour pattern is doing, in one clause.
  *
  * The brew screen used to list all four of these at once, whether or not the

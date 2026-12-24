@@ -89,6 +89,8 @@ type Props = {
     onHistory?: () => void;
     slotMarker?: SlotMarkerValue;
     onEasyMode?: () => void;
+    /** Forwarded to the card: whether this recipe is the one shown beside the list. */
+    selected?: boolean;
 };
 
 /**
@@ -198,7 +200,8 @@ export default function SwipeableRecipeRow({
                                                onLongPress,
                                                onHistory,
                                                slotMarker,
-                                               onEasyMode
+                                               onEasyMode,
+                                               selected
                                            }: Props) {
     const appearance = useAppearance();
     const {palette} = appearance;
@@ -471,7 +474,8 @@ export default function SwipeableRecipeRow({
                             onToggleFavourite={onToggleFavourite}
                             onLongPress={onLongPress}
                             onHistory={onHistory}
-                            slotMarker={slotMarker} onEasyMode={onEasyMode}/>
+                            slotMarker={slotMarker} onEasyMode={onEasyMode}
+                            selected={selected}/>
             </Swipeable>
         </View>
     );

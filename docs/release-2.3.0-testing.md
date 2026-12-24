@@ -22,6 +22,12 @@ firmware for each result. Automated tests do not qualify Bluetooth hardware.
 - [ ] Android: fail to connect repeatedly until scanning is refused. The message
   says to wait a minute, and connecting works after that.
 
+## Machine panel buttons (#314)
+
+- [ ] Android: with a Studio connected, tap Grind, Scale and Pour in the machine
+  panel and on the machine's page. Each opens its tool on the first tap.
+- [ ] Android: tap A B C · Easy Mode. The slots open.
+
 ## Stage ladder (#294)
 
 - [ ] Brew four stages. All four are visible with thick bars, and nothing in the

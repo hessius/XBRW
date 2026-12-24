@@ -224,6 +224,67 @@ production readiness or of preserving BLE/NFC safety.
 - Secondary views and tabletop receive design approval before being treated as
   covered by this specification.
 
+## Implemented, 2026-12-23
+
+The four agreed landscape views are built in React Native. The second round
+follows Jesper's review of the simulator pictures the same day, and the third their
+review of the new layouts that evening.
+
+- A screen counts as wide when it is landscape, at least 480 points high, and has
+  at least 700 points between its side insets, more when text is enlarged
+  (`library/wideLayout.ts`). Nothing reads the device, an orientation or a hinge.
+- Flat and upright, and on every ordinary phone, the one-pane layout stays.
+- Half folded and upright, the phone stands like a small laptop and the screen is
+  two halves with the 40 points around the hinge left empty (`foldOf`). What is
+  looked at goes on the upper half and what is touched on the lower: Home has the
+  library above the recipe, history the charts above the table and the rating, a live brew the
+  graph above the stages, and the editor the curve above its three tabs. Half
+  folded on its side it keeps the two panes, which already part at the hinge.
+- `expo-hinge` says whether the phone is half folded. It is the SDK 58 package,
+  pinned, on SDK 57; `plugins/withHingeOnSdk57` renames the one call SDK 57 lacks
+  on iOS and goes with the SDK 58 upgrade. The app reads the system's status and never the angle.
+- The clock and battery are hidden on an iPhone Duo, open and closed (Jesper's
+  decision). The system stands them in a column at one side, which only two views
+  could share, so the other views lost 84 points to it. Unfolded, that gives back
+  the whole width. Closed, iOS still reserves the full side for the outer camera,
+  though the camera needs only the top 82 points: headers keep clear of that corner
+  (`useCameraCorner`) and everything under them has the full width. Other iPhones
+  and Android phones keep their clock (`library/foldingPhone.ts`).
+- iOS takes the choice from each screen, not from `expo-status-bar`. That needs
+  `UIViewControllerBasedStatusBarAppearance`, and so a new native build.
+- `components/SideSafeArea.tsx` keeps every screen clear of what is left at the
+  sides, except the five that lay out their own.
+- Recipe actions stand on a rail at the trailing side on Home and in the editor.
+  Where the rail runs the full height it also holds what a phone keeps in the
+  header: the mark, Read card, Import, New, the machine, history and settings on Home, and Back, Help and
+  More in the editor. A recipe's own history is a row in its pane.
+- Nothing is chosen on Home until a recipe is tapped. The pane says so and offers
+  the recipes brewed last.
+- Sheets and Quick edit are a phone's width (`PANEL_WIDTH`) on a wide screen, and
+  Quick edit stands beside the rail.
+- Settings and the machine page are two columns, and Easy Mode's three slots stand
+  side by side.
+- History is a list at about two fifths of the width with the chosen record beside
+  it. This replaces the table above the record. Dose, grind, time and rating keep
+  their columns; a missing trace or an early end is a line under the date.
+- History keeps its chosen record when folded and shows it full screen.
+- A record on its own screen gives the charts two thirds and the rating and exports
+  one third.
+- The line under a live stage's bar stands clear of it, and goes when there are too
+  many stages for it to be plain which bar it belongs to.
+- The live brew measures its own container. On iOS it opens as a full screen
+  page when the screen is wide, decided once per opening, because a page sheet
+  is too narrow and changing presentation would rebuild a running brew's screen.
+- A finished brew keeps its one-column summary, which is also the shared image.
+  Its rating, note and exports stand beside it, and FULL WIDTH gives the chart
+  their room.
+
+`react-native-screens` 4.30, which brings native toolbars to iPhone Duo, belongs to
+Expo SDK 58 and waits for that upgrade. Scene support, which iOS 27 requires, is
+already on.
+
+`tools/foldable-shots` photographs the views in an iPhone Duo simulator.
+
 ## Sources and visual reference
 
 - [Apple: Designing for iPhone Duo](https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo)

@@ -17,6 +17,7 @@ import RestoreSheet, {type RestoreChoice} from "@/components/RestoreSheet";
 import ScreenHeader from "@/components/ScreenHeader";
 import SettingsActionRow from "@/components/SettingsActionRow";
 import SettingsChoiceRow from "@/components/SettingsChoiceRow";
+import SettingsColumns from "@/components/SettingsColumns";
 import SettingsSection from "@/components/SettingsSection";
 import SettingsToggleRow from "@/components/SettingsToggleRow";
 import {SupportAction} from "@/components/SupportTile";
@@ -639,7 +640,7 @@ export default function SettingsScreen({settings}: Props) {
                           action={<SupportAction/>}/>
             <ScrollView testID="settings-scroll"
                         contentContainerStyle={{padding: 16, paddingBottom: scrollEnd}}>
-            <YStack>
+            <SettingsColumns start={<>
                 <MachineSection settings={settings} onOpenMachine={setMachineSheetId}
                                 onAddMachine={machineAdder.start}/>
 
@@ -678,6 +679,7 @@ export default function SettingsScreen({settings}: Props) {
                                        onPress={() => setAppearanceOpen(true)}/>
                 </SettingsSection>
 
+            </>} end={<>
                 <SettingsSection title="Recipe list">
                     <SettingsToggleRow
                         label="Coffee details on cards"
@@ -839,7 +841,7 @@ export default function SettingsScreen({settings}: Props) {
                                        detail={`Version ${VERSION}`}
                                        onPress={() => router.push("/about")}/>
                 </SettingsSection>
-            </YStack>
+            </>}/>
             </ScrollView>
         </YStack>
 

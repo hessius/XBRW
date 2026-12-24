@@ -1,7 +1,8 @@
 import {useLocalSearchParams} from "expo-router";
 import router from "@/hooks/steadyRouter";
 import React from "react";
-import {ScrollView, useWindowDimensions} from "react-native";
+import {ScrollView} from "react-native";
+import {useSafeAreaFrame} from "react-native-safe-area-context";
 import Svg, {Line, Path} from "react-native-svg";
 import {Button, Text, XStack, YStack} from "tamagui";
 
@@ -263,7 +264,7 @@ export default function BrewCompareScreen() {
     const {palette} = appearance;
     const referenceColour = referenceCupColour(appearance);
     const {a, b} = useLocalSearchParams<{a?: string; b?: string}>();
-    const {width} = useWindowDimensions();
+    const {width} = useSafeAreaFrame();
     const bottomInset = useBottomInset();
     const chartWidth = Math.max(1, width - SCREEN_PADDING * 2);
     const comparisonState = useBrewComparison({

@@ -1,4 +1,5 @@
 import {useAppearance} from "@/hooks/useAppearance";
+import {useCameraCorner} from "@/hooks/useCameraCorner";
 import React from "react";
 import {Pressable} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
@@ -62,6 +63,7 @@ export default function ScreenHeader({title, count, meta, titleLines, titleSize,
     const appearance = useAppearance();
     const {palette} = appearance;
     const insets = useSafeAreaInsets();
+    const corner = useCameraCorner();
     const hasAction = action !== undefined && action !== null;
     const metaText = meta === undefined ? null : (
         <DotMatrixText testID="screen-header-meta" fontSize={11}
@@ -83,7 +85,8 @@ export default function ScreenHeader({title, count, meta, titleLines, titleSize,
     );
 
     return (
-        <YStack backgroundColor={palette.base} paddingTop={insets.top}>
+        <YStack testID="screen-header" backgroundColor={palette.base} paddingTop={insets.top}
+                paddingRight={corner.width} minHeight={corner.height}>
             <XStack alignItems="center" gap="$3"
                     testID={hasAction ? "screen-header-action-row" : undefined}
                     flexWrap={hasAction ? "wrap" : "nowrap"}

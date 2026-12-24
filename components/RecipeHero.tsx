@@ -10,6 +10,7 @@ import PourProfile, {
     PROFILE_BLEED, PROFILE_STROKE_WIDTH, profileHeightAt
 } from "@/components/PourProfile";
 import {useAppearance} from "@/hooks/useAppearance";
+import {useCameraCorner} from "@/hooks/useCameraCorner";
 import type Pour from "@/library/Pour";
 
 /** How far the watermark runs past the slab before it is clipped. */
@@ -359,10 +360,11 @@ type Props = {
     pours: Pour[];
     /** Folds the slab down to its chrome row, which then carries the name. */
     collapsed: boolean;
-    onBack: () => void;
-    onMore: () => void;
+    /** These three are absent where a rail carries them. */
+    onBack?: () => void;
+    onMore?: () => void;
     /** Opens the help sheet. In the chrome row, because help is not a rare action. */
-    onHelp: () => void;
+    onHelp?: () => void;
     /**
      * Opens the rename sheet.
      *
@@ -404,8 +406,9 @@ export default function RecipeHero({
     // it, so the screen has one surface at the top instead of a black strip
     // above a coloured card.
     const insets = useSafeAreaInsets();
+    const corner = useCameraCorner();
     const {width, fontScale} = useWindowDimensions();
-    const nameLayout = heroNameLayout(name, width, fontScale, {pours});
+    const nameLayout = heroNameLayout(name, width - corner.width, fontScale, {pours});
 
     // `pours` is the recipe's own array, mutated in place, and the watermark
     // reads each pour through a getter rather than a property — so there is
@@ -415,7 +418,8 @@ export default function RecipeHero({
     return (
         <YStack testID="recipe-hero" backgroundColor={accent}
                 borderBottomLeftRadius="$6" borderBottomRightRadius="$6"
-                paddingHorizontal={SLAB_PADDING_X} paddingTop={insets.top + 6}
+                paddingLeft={SLAB_PADDING_X} paddingRight={SLAB_PADDING_X + corner.width}
+                minHeight={corner.height} paddingTop={insets.top + 6}
                 paddingBottom={SLAB_PADDING_BOTTOM}
                 overflow="hidden">
             {/* No opacity on this wrapper. The stroke colour already carries its
@@ -440,7 +444,9 @@ export default function RecipeHero({
                 above it. Two surfaces stacked at the top of the screen read as
                 two unrelated things; one reads as the recipe. */}
             <XStack alignItems="center" gap="$2" minHeight={36}>
-                <HeaderButton label="Back" icon="back" well={onAccent.key} ink={keyInk.normal} onPress={onBack}/>
+                {onBack !== undefined && (
+                    <HeaderButton label="Back" icon="back" well={onAccent.key} ink={keyInk.normal} onPress={onBack}/>
+                )}
 
                 {/* The name moves up here once the slab is folded away, so the
                     screen never loses its title. Still the rename button when
@@ -471,7 +477,7 @@ export default function RecipeHero({
                     not a rare action -- it is what the deck's one-line hints
                     point at -- and a reader who wants it wants it from where
                     they are stuck, not from a menu of recipe operations. */}
-                <Pressable accessibilityRole="button" accessibilityLabel="Help"
+                {onHelp !== undefined && <Pressable accessibilityRole="button" accessibilityLabel="Help"
                            onPress={onHelp} hitSlop={12}>
                     <YStack backgroundColor={onAccent.key} borderRadius="$3"
                             paddingHorizontal="$2" height={32} justifyContent="center">
@@ -480,9 +486,11 @@ export default function RecipeHero({
                             HELP
                         </DotMatrixText>
                     </YStack>
-                </Pressable>
+                </Pressable>}
 
-                <HeaderButton label="More" icon="overflow" well={onAccent.key} ink={keyInk.normal} onPress={onMore}/>
+                {onMore !== undefined && (
+                    <HeaderButton label="More" icon="overflow" well={onAccent.key} ink={keyInk.normal} onPress={onMore}/>
+                )}
             </XStack>
 
             <Collapsible open={!collapsed}>
