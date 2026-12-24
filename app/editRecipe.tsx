@@ -821,6 +821,11 @@ type QuickEditLayerProps = {
 const QUICK_EDIT_HORIZONTAL_PADDING = 16;
 /** What the curve's card adds around the curve: its margins and its own padding. */
 const UPPER_CARD_CHROME = 48;
+/** The profile above two columns: what is left over the settings, between these. */
+const SPAN_CARD_MIN = 110;
+const SPAN_CARD_MAX = 240;
+/** The hero, the settings deck and the space around them. */
+const AROUND_SPAN_CARD = 600;
 
 function QuickEditLayer({
     open, recipe, adjustments, accent, temperatureUnit, actionBarHeight, sides, top, layout,
@@ -955,7 +960,7 @@ export default function EditRecipe(
     // and the actions move from the bottom bar to a rail. A landscape iPad has
     // room for ABOUT as well, and then there is nothing left to switch between.
     // `deck` still remembers which was open, so a smaller screen returns to it.
-    const {width: windowWidth, fontScale} = useWindowDimensions();
+    const {width: windowWidth, height: windowHeight, fontScale} = useWindowDimensions();
     // In two halves, the recipe is drawn on the upper one and edited on the
     // lower, where a half folded phone has the decks as tabs again.
     const {wide, insets: sideInsets, fold} = useWideLayout();
@@ -971,7 +976,7 @@ export default function EditRecipe(
     const sideBySide = everyDeck || (combined && deck !== "about");
     const [heroHeight, setHeroHeight] = useState(0);
     const paneWidth = fold === null && sideBySide
-        ? Math.floor(deckWidth / (everyDeck ? 3 : 2)) : deckWidth;
+        ? Math.floor(everyDeck ? deckWidth * 2 / 3 : deckWidth / 2) : deckWidth;
 
     // Layout facts, not state: nothing on screen changes when a stage moves,
     // and putting them in state would re-render the whole editor on every
@@ -1643,11 +1648,20 @@ export default function EditRecipe(
             {/* Always in this row, alone or beside the stages, so unfolding
                 never remounts a field somebody is typing in. */}
             <XStack flex={1}>
+            <YStack flex={everyDeck ? 2 : 1}>
+            {/* Over the settings and the stages, which it draws both of. */}
+            {everyDeck && (
+                <YStack testID="editor-profile-span" paddingHorizontal={16}>
+                    {profileCard(Math.min(SPAN_CARD_MAX,
+                        Math.max(SPAN_CARD_MIN, windowHeight - AROUND_SPAN_CARD)))}
+                </YStack>
+            )}
+            <XStack flex={1}>
             <ScrollView testID="editor-scroll" ref={scrollRef}
                         style={{flex: 1, marginRight: fold === null || sideBySide ? 0 : RAIL_WIDTH}}
                         contentContainerStyle={{
                             padding:       16,
-                            ...(fold === null ? {} : {paddingTop: 0}),
+                            ...(fold === null && !everyDeck ? {} : {paddingTop: 0}),
                             // Measured, not guessed: the bar's height depends on
                             // the OS text size and on the home indicator, and a
                             // fixed 120 was both too much on some phones and
@@ -1717,7 +1731,7 @@ export default function EditRecipe(
                     </XStack>
                 )}
 
-                {fold === null && (deck === "stages" || sideBySide) ? (
+                {fold === null && !everyDeck && (deck === "stages" || sideBySide) ? (
                     profileCard()
                 ) : <YStack/>}
 
@@ -1750,10 +1764,13 @@ export default function EditRecipe(
                 <ScrollView testID="editor-stages-scroll" ref={stagesRef}
                             style={{flex: 1, marginRight: fold === null ? 0 : RAIL_WIDTH}}
                             keyboardShouldPersistTaps="handled"
-                            contentContainerStyle={{padding: 16, paddingTop: 6}}>
+                            // Level with the settings beside it.
+                            contentContainerStyle={{padding: 16, paddingTop: everyDeck ? 2 : 6}}>
                     {stagesDeck}
                 </ScrollView>
             )}
+            </XStack>
+            </YStack>
             {everyDeck && (
                 <ScrollView testID="editor-about-scroll" style={{flex: 1}}
                             automaticallyAdjustKeyboardInsets

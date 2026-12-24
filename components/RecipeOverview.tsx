@@ -16,11 +16,10 @@ import {evidenceLine, spokenEvidence} from "@/library/recipeEvidence";
 
 const PADDING = 20;
 const HERO_PADDING = 16;
-/** The profile takes the height the pane has left, between these. */
+/** The profile's share of the pane, between these, so what is below it shows too. */
 const HERO_MIN = 110;
-const HERO_MAX = 340;
-/** What stands around it: the name, the figures, a note and the brews. */
-const AROUND_HERO = 330;
+const HERO_MAX = 260;
+const HERO_SHARE = 0.28;
 const STAR = 24;
 /** The least pane that holds the brews and the details beside each other. */
 const TWO_COLUMNS = 740;
@@ -76,7 +75,7 @@ export default function RecipeOverview({
     const [pane, setPane] = useState({width: 0, height: 0});
     // The brews have the whole width when there is nothing to put beside them.
     const beside = pane.width >= TWO_COLUMNS && details !== undefined && evidence !== undefined;
-    const heroHeight = Math.min(HERO_MAX, Math.max(HERO_MIN, pane.height - AROUND_HERO));
+    const heroHeight = Math.min(HERO_MAX, Math.max(HERO_MIN, Math.round(pane.height * HERO_SHARE)));
 
     const isTea = recipe.isTea();
     const stages = recipe.pours.length;

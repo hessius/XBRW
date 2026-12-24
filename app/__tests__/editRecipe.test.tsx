@@ -2392,8 +2392,11 @@ describe("on an iPad", () => {
         setWindow(PAD_LANDSCAPE);
         await renderEditor();
         const settings = within(screen.getByTestId("editor-scroll"));
-        expect(settings.getByTestId("stage-profile")).toBeTruthy();
         expect(settings.getByTestId("brew-deck")).toBeTruthy();
+        // Over the settings and the stages both, so inside neither.
+        expect(settings.queryByTestId("stage-profile")).toBeNull();
+        expect(within(screen.getByTestId("editor-profile-span")).getByTestId("stage-profile"))
+            .toBeTruthy();
         expect(screen.getByTestId("editor-stages-scroll")).toBeTruthy();
         expect(within(screen.getByTestId("editor-about-scroll")).getByLabelText("Recipe ID"))
             .toBeTruthy();
