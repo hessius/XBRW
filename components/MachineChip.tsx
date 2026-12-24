@@ -4,6 +4,7 @@ import {XStack} from "tamagui";
 
 import DotIcon from "@/components/DotIcon";
 import DotMatrixText from "@/components/DotMatrixText";
+import MachineColourDot from "@/components/MachineColourDot";
 import {useAppearance} from "@/hooks/useAppearance";
 
 /** The HIG's smallest comfortable target, as in `HomeHeader` and `MachineDot`. */
@@ -22,11 +23,13 @@ const TOUCH_TARGET = 44;
  * where the request put it, and above all three decks, so it says which machine
  * the split BREW at the bottom will reach whichever deck is showing.
  *
- * Quiet on purpose: outline, dim ink, no accent. The recipe's accent belongs
- * to the recipe.
+ * An outline and no accent, because the recipe's accent belongs to the recipe.
+ * Only the name is in full ink, beside its machine's dot.
  */
-export default function MachineChip({label, onPress}: {
+export default function MachineChip({label, colour, onPress}: {
     label: string;
+    /** The machine's own ink, as on Home's link glyph. */
+    colour: string;
     /**
      * Opens the picker, always. While a brew is running the sheet opens with
      * its rows locked and says why, which tells somebody more than a chip
@@ -51,8 +54,9 @@ export default function MachineChip({label, onPress}: {
                                        color={palette.muted}>
                             MACHINE
                         </DotMatrixText>
+                        <MachineColourDot colour={colour}/>
                         <DotMatrixText testID="machine-chip-label" fontSize={11} weight="bold"
-                                       letterSpacing={1.6} color={palette.dim} numberOfLines={1}
+                                       letterSpacing={1.6} color={palette.text} numberOfLines={1}
                                        style={{flexShrink: 1}}>
                             {label.toUpperCase()}
                         </DotMatrixText>

@@ -321,6 +321,21 @@ describe("SettingsScreen", () => {
         expect(screen.getByRole("radio", {name: "Themed"})).toBeChecked();
     });
 
+    it("still shows and changes the app's own theme while the machine in use brings another", async () => {
+        const {settings} = sqlSettings();
+        const machine = (id: string, theme?: string) =>
+            ({id, label: id, model: "studio", modelString: "", advertisedName: "", serial: "", theme});
+        settings.set("savedMachines", JSON.stringify([machine("Kitchen", "blue"), machine("Bar")]));
+        settings.set("machineDeviceId", "Kitchen");
+        await renderAppearanceSettings(settings);
+        await openAppearance();
+        expect(screen.getByRole("radio", {name: "Original Dark"})).toBeChecked();
+        expect(screen.getByTestId("appearance-themed-by")).toHaveTextContent(/^Kitchen has its own theme/);
+        await pressRadio("Light", () =>
+            expect(screen.getByRole("radio", {name: "Light"})).toBeChecked());
+        expect(settings.get("appearanceTheme")).toBe("light");
+    });
+
     it("keeps the last persisted selection and explicitly reports either failed appearance write", async () => {
         const {settings, db} = sqlSettings();
         settings.set("appearanceTheme", "blue");

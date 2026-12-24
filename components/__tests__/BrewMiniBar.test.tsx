@@ -3,7 +3,7 @@ import {fireEvent} from "@testing-library/react-native";
 import {StyleSheet, processColor} from "react-native";
 
 import BrewMiniBar from "@/components/BrewMiniBar";
-import {palette, resolveAppearance} from "@/constants/colors";
+import {machineColours, palette, resolveAppearance} from "@/constants/colors";
 import {DEFAULT_APPEARANCE} from "@/library/appearance";
 import Pour from "@/library/Pour";
 import {TEST_INSETS, renderWithProviders} from "@/test-utils/render";
@@ -199,5 +199,13 @@ describe("BrewMiniBar", () => {
 
         expect(style.paddingBottom).toBeGreaterThanOrEqual(34);
         expect(TEST_INSETS.bottom).toBe(34);
+    });
+
+    it("names the machine it is on when told one", async () => {
+        const {getByLabelText, getByText} = await draw({
+            machine: {name: "Kitchen", colour: machineColours[1]}
+        });
+        expect(getByText("KITCHEN")).toBeTruthy();
+        expect(getByLabelText("Open the brew on Kitchen")).toBeTruthy();
     });
 });

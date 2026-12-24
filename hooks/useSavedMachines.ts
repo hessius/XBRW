@@ -8,6 +8,7 @@ import {
     type SavedMachine
 } from "@/library/machine/savedMachines";
 import {loadSavedMachines, saveSavedMachines} from "@/library/machine/savedMachineSettings";
+import type {ThemeId} from "@/library/appearance";
 import type {Settings} from "@/library/Settings";
 
 export type SavedMachineList = {
@@ -19,6 +20,8 @@ export type SavedMachineList = {
     setModel: (id: string, model: MachineModel) => void;
     /** Mark a machine with one of `machineColours`, by index. */
     setColour: (id: string, colour: number) => void;
+    /** The theme to wear while this machine is in use. Undefined follows the app's. */
+    setTheme: (id: string, theme: ThemeId | undefined) => void;
     makeDefault: (id: string) => void;
     move: (id: string, by: -1 | 1) => void;
 };
@@ -58,6 +61,7 @@ export function useSavedMachines(settings?: Settings): SavedMachineList {
         rename: (id, label) => edit((current) => updateSavedMachine(current, id, {label})),
         setModel: (id, next) => edit((current) => updateSavedMachine(current, id, {model: next})),
         setColour: (id, colour) => edit((current) => updateSavedMachine(current, id, {colour})),
+        setTheme: (id, theme) => edit((current) => updateSavedMachine(current, id, {theme})),
         makeDefault: (id) => edit((current) => makeDefaultMachine(current, id)),
         move: (id, by) => edit((current) => moveSavedMachine(current, id, by))
     };

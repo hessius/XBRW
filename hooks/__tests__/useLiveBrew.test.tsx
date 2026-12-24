@@ -23,11 +23,13 @@ import BrewDatabase from "@/library/BrewDatabase";
 import RecipeDatabase from "@/library/RecipeDatabase";
 
 let mockBagEnabled = false;
+let mockMachineId = "KITCHEN";
 jest.mock("@/hooks/useSetting", () => ({
     ...jest.requireActual("@/hooks/useSetting"),
     sharedSettings: () => ({
         get: (key: string) => key === "bagExperimentEnabled" ? mockBagEnabled
-            : key === "bagTracker" ? "xbrw" : 10
+            : key === "bagTracker" ? "xbrw"
+            : key === "machineDeviceId" ? mockMachineId : 10
     })
 }));
 
@@ -463,6 +465,23 @@ describe("LiveBrewProvider", () => {
         r.overflowProtection = {retainedGrams: 50, checkSeconds: 15};
         await act(async () => { result.current.start(r); });
         expect(global.__brewer.brew).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the machine a run was started on after another is chosen", async () => {
+        const h = harness();
+        const {result} = await renderHook(() => useLiveBrew(), {
+            wrapper: ({children}) => <LiveBrewProvider store={h.store}>{children}</LiveBrewProvider>
+        });
+        const r = recipe();
+        await act(async () => { result.current.start(r); });
+        expect(result.current.run?.machineId).toBe("KITCHEN");
+        await h.setPhase({name: "cancelled"});
+        mockMachineId = "BAR";
+        await h.setPhase({name: "cancelled"});
+        expect(result.current.run?.machineId).toBe("KITCHEN");
+        await act(async () => { result.current.start(r); });
+        expect(result.current.run?.machineId).toBe("BAR");
+        mockMachineId = "KITCHEN";
     });
 
     it("ignores a retired attempt's refusal callback after an explicit new brew", async () => {

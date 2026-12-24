@@ -118,6 +118,13 @@ export function useMachinePicker(settings?: Settings): MachinePicker {
     function choose(id: string): void {
         const index = machines.findIndex((machine) => machine.id === id);
         const name = index < 0 ? "the machine" : machineLabel(machines[index], index);
+        // The list locks its rows during a brew. A button on Home has no row to
+        // lock, so the reason is said instead of a connect that will not happen.
+        const reason = machineChangeBlocker(sharedMachine(), activeId);
+        if (reason !== null) {
+            notify({tone: "info", message: reason});
+            return;
+        }
         // Said at once, because the sheet has closed and a connect can take
         // several seconds: without it the tap looks like it did nothing.
         notify({tone: "info", message: `Connecting to ${name}…`});

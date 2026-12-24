@@ -1,4 +1,5 @@
 import {
+    machineMarks,
     MACHINE_LABEL_MAX,
     addSavedMachine,
     bestSavedMachine,
@@ -16,6 +17,7 @@ import {
     scanVerdict,
     serialiseSavedMachines,
     splitByRange,
+    themedMachine,
     unsavedMachines,
     updateSavedMachine,
     type ActiveMachine,
@@ -307,5 +309,45 @@ describe("the connect order in words", () => {
         [10, "Tried 11th"], [11, "Tried 12th"], [12, "Tried 13th"], [20, "Tried 21st"]
     ])("calls place %i of several %s", (index, words) => {
         expect(machineOrderWord(index, 30)).toBe(words);
+    });
+});
+
+describe("a machine's own theme", () => {
+    it("survives being stored, and an unknown one is dropped without losing the machine", () => {
+        const raw = JSON.stringify([saved("a", {theme: "blue"}), {...saved("b"), theme: "neon"}]);
+        const machines = parseSavedMachines(raw);
+        expect(machines.map((machine) => machine.theme)).toEqual(["blue", undefined]);
+        expect(machines[1]).not.toHaveProperty("theme");
+        expect(parseSavedMachines(serialiseSavedMachines(machines))).toEqual(machines);
+    });
+
+    it("is changed and taken off again, and left alone by other edits", () => {
+        const themed = updateSavedMachine([saved("a")], "a", {theme: "light"});
+        expect(updateSavedMachine(themed, "a", {label: "Home"})[0].theme).toBe("light");
+        expect(updateSavedMachine(themed, "a", {theme: undefined})[0]).not.toHaveProperty("theme");
+    });
+
+    it("counts only for the machine in use, and only with two or more saved", () => {
+        const machines = [saved("a", {label: "Kitchen", theme: "blue"}), saved("b", {label: "Bar"})];
+        expect(themedMachine(machines, "a")).toEqual({theme: "blue", name: "Kitchen"});
+        expect(themedMachine(machines, "b")).toBeNull();
+        expect(themedMachine(machines, "")).toBeNull();
+        expect(themedMachine(machines.slice(0, 1), "a")).toBeNull();
+    });
+});
+
+describe("the marks on small buttons", () => {
+    const named = (...labels: string[]) => labels.map((label, index) => ({
+        id: String(index), label, model: "studio" as const, modelString: "", advertisedName: "", serial: ""
+    }));
+
+    it("uses the first letter, and the last too where several share one", () => {
+        expect(machineMarks(named("Kitchen", "bar"))).toEqual(["K", "B"]);
+        expect(machineMarks(named("Bar 1", "Kitchen", "Bar 2"))).toEqual(["B1", "K", "B2"]);
+    });
+
+    it("keeps a one letter name and a whole emoji", () => {
+        expect(machineMarks(named("B", "Bar"))).toEqual(["B", "BR"]);
+        expect(machineMarks(named("☕ Home", "Work"))).toEqual(["☕", "W"]);
     });
 });

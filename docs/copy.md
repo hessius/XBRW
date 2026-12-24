@@ -413,6 +413,8 @@ Neither host adds a save action, and closing discards the adjustment.
 |----|--------|-----------------------------------|--------------|
 | `editor.action.brew.a11y` | `app/editRecipe.tsx:610` (a11y) | (a11y) Brew button in the editor action bar. | `Brew` |
 | `editor.action.brew.label` | `app/editRecipe.tsx:616` | Doto label on the Brew button. | `BREW` |
+| `editor.action.brew.machine` | `components/SplitBrewButton.tsx` | Doto line under BREW with two or more machines saved. The screen reader label becomes `Brew on {name}`. | `ON {NAME}` |
+| `home.quickEdit.brew.machine` | `app/index.tsx` | The quick edit sheet's button with two or more machines saved. `BREW THIS` with one. | `BREW ON {NAME}` |
 | `editor.action.write.a11y` | `app/editRecipe.tsx` (a11y) | (a11y) Write button with no machine remembered; writes a card. | `Write card` |
 | `editor.action.write.chooser.a11y` | `app/editRecipe.tsx` (a11y) | (a11y) Write button with a machine remembered; opens the write chooser. | `Write to Easy Mode or card` |
 | `editor.action.write.label` | `app/editRecipe.tsx:635` | Doto label on the Write button. | `WRITE` |
@@ -792,6 +794,8 @@ The persistent live brew bar (`components/LiveBrewBar.tsx` →
 | ID | Source | Context — when the user sees this | Current text |
 |----|--------|-----------------------------------|--------------|
 | `brew.mini.open.a11y` | `components/BrewMiniBar.tsx:130` (a11y) | (a11y) Tap target that opens the full brew screen. | `Open the brew` |
+| `brew.mini.open.machine.a11y` | `components/BrewMiniBar.tsx` (a11y) | (a11y) The same with two or more machines saved. | `Open the brew on {name}` |
+| `brew.machine.tag` | `components/MachineTag.tsx` | The machine's name, in Doto capitals beside its colour, on the brew screen and the mini bar with two or more saved. Spoken as shown here. | `On {name}` |
 | `brew.mini.dismiss.a11y` | `components/BrewMiniBar.tsx:163` (a11y) | (a11y) Dismiss button on the mini bar. | `Dismiss` |
 | `brew.mini.didNotStart.title` | `components/BrewMiniBar.tsx:50` | Mini-bar title when nothing was sent. | `Did not start` |
 | `brew.mini.didNotStart.detail` | `components/BrewMiniBar.tsx:51` | Doto detail when nothing was sent. | `NOTHING WAS SENT · TAP TO SEE WHY` |
@@ -1160,7 +1164,10 @@ to the actual linked machine. Model and Forget live in the management sheet.
 |----|--------|-----------------------------------|--------------|
 | `machine.section.title` | `components/MachineSection.tsx` | Section title. | `Machines` |
 | `machine.card.manage.label` | `components/MachineSection.tsx` | Opens this saved machine's existing management sheet. | `Manage machine` |
-| `machine.card.manage.detail` | `components/MachineSection.tsx` | Management shortcut detail. | `Name, model, colour and connection order.` |
+| `machine.card.manage.detail` | `components/MachineSection.tsx` | Management shortcut detail. | `Name, model, colour, theme and connection order.` |
+| `machine.detail.theme` | `components/MachineDetailSheet.tsx` | Above the theme choice, with two or more machines saved. | `Theme. The whole app takes it while this machine is selected.` |
+| `machine.detail.theme.app` | `components/MachineDetailSheet.tsx` | The choice that follows the app's own theme. | `Same as the app` |
+| `appearance.themedBy` | `components/AppearanceSheet.tsx` | Shown while the machine in use brings its own theme. | `{name} has its own theme, which is on now. The theme you choose here is for machines without one. Change a machine's theme next to its name.` |
 | `machine.card.details.label` | `components/MachineCard.tsx` | Read-only diagnostics fold. | `Details` |
 | `machine.card.details.detail` | `components/MachineCard.tsx` | Description below the fold's label. | `Serial, firmware, water and grind size.` |
 | `machine.card.details.offline` | `components/MachineSection.tsx` | Saved identity is available, but no live readings belong to this card. | `Firmware, water, grind size and mode show here while this machine is connected.` |
@@ -1239,6 +1246,11 @@ machine commands; the console retains its own acknowledgement gate.
 | `machine.dot.several.away.a11y` | `components/MachineDot.tsx` (`labelFor`) | (a11y) Header dot when the machine in use did not answer, with two or more saved. | `Not connected. ${name} is not in range` |
 | `machine.dot.several.hint` | `components/HomeHeader.tsx` (a11y hint) | (a11y) Hint on the header dot with two or more saved. | `Shows the machine panel. Hold to switch machines.` |
 | `machine.dot.several.action` | `components/HomeHeader.tsx` (a11y action) | (a11y) Named action on the header dot with two or more saved; opens the machine picker, as a hold does. | `Switch machine` |
+| `machine.tabs.active` | `components/MachineTabs.tsx` (a11y) | (a11y) The name of the machine in use, in the wordmark's place on Home with two or more saved. `{name}` alone is drawn, in capitals. | `{name}, machine in use` |
+| `machine.tabs.none` | `components/MachineTabs.tsx` | Drawn there when none of the saved machines is in use. | `No machine` |
+| `machine.tabs.hint` | `components/MachineTabs.tsx` (a11y hint) | (a11y) Tapping the name opens the machine picker. | `Shows all your machines` |
+| `machine.tabs.switch` | `components/MachineTabs.tsx` (a11y) | (a11y) A round button that switches to another machine. Drawn as one or two characters of its name. | `Switch to {name}` |
+| `machine.tabs.more` | `components/MachineTabs.tsx` (a11y) | (a11y) Last button, for machines there is no room for. Drawn as `+{n}`; opens the machine picker. | `{n} more machine(s)` |
 
 ### Saved machines (`components/MachinePanel.tsx`, `MachinePickerSheet.tsx`, `MachineSection.tsx`, `MachineDetailSheet.tsx`)
 
