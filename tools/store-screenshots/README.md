@@ -1,8 +1,8 @@
 # Store screenshots
 
-A self-contained Next.js page that renders the App Store screenshots and the
-Discord/promo banner for XBRW++, and a Playwright script that exports them at
-Apple's required resolutions.
+A self-contained Next.js app that renders the App Store screenshots (iPhone, iPad
+and iPhone Duo), the Google Play graphics and the Discord/promo banner for
+XBRW++, and a Playwright script that exports them at the stores' resolutions.
 
 This directory is **not** part of the app build. It is deliberately fenced off
 from the Expo toolchain in three places, and all three are needed or the app's
@@ -26,15 +26,68 @@ bunx tsc --noEmit
 
 ```bash
 bun run dev                  # http://localhost:3000 - preview grid
-bun run export               # every iPhone size + the promo banner -> out/
+bun run export               # every set below -> out/
 bun run export -- 6.3        # one iPhone size
+bun run export -- ipad play  # one or more sets by name
 bun run export -- promo      # just the 1920x1080 banner
 ```
 
 `export` drives the page's `?only=<id>&w=&h=` mode with Playwright and
 screenshots the real page, rather than going through `html-to-image`. It needs
 the dev server running, and it uses the Chrome already installed on the machine
-(`channel: "chrome"`) rather than downloading a Playwright bundle.
+(`channel: "chrome"`) rather than downloading a Playwright bundle. Set
+`CHROME_PATH` to use another Chromium.
+
+## Sets
+
+| Page | Name for `export` | Size | Store rule (checked 2026-12-24) |
+| --- | --- | --- | --- |
+| `/` | `6.9` `6.5` `6.3` `6.1` | iPhone | a 6.3" set is required, ten per size at most |
+| `/devices` | `ipad` | 2752x2064 | 13" is required once the app runs on iPad |
+| `/devices` | `duo-inner` | 2853x2007 | iPhone Duo, open. Optional until April 2027 |
+| `/devices` | `duo-outer` | 1398x2034 | iPhone Duo, closed. Optional until April 2027 |
+| `/devices` | `iphone-extra` | 6.9" and 6.3" | spare iPhone slides, see below |
+| `/play` | `play` | 1080x1920, 2560x1440, 1024x500 | eight phone, eight tablet, one feature graphic |
+| `/?only=promo` | `promo` | 1920x1080 | not a store asset |
+
+Rules: [Apple](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/),
+[Google](https://support.google.com/googleplay/android-developer/answer/9866151).
+
+The text and pictures of the `/devices` slides are in `src/app/sets.json`, and
+those of `/play` in `src/app/play.json`. `export` reads the same two files, so a
+slide is added in one place. The drawing shared by all pages is in
+`src/app/parts.tsx`.
+
+The iPhone and Play phone sets are already full. Slides for features they do not
+show (Convert a recipe, roasters, Easy Mode, several machines, sharing) are
+therefore spares: `iphone-extra`, and `out/play/spare/`. Using one means taking
+another out, which is a decision for the maintainer.
+
+Play has its own rules, and the page follows them: no device frames, no mention
+of the official app, no roasters' packaging. Google asks for tablet pictures
+without added text, so those are the app and nothing else.
+
+## Captures without a device
+
+`capture/` runs the app itself in a browser, at each device's size, with an
+invented library (`capture/fixtures/`). No roaster, coffee or person in it is
+real. It fills `public/screenshots/{iphone,ipad,duo,duo-cover,android,android-tablet}/`
+and never touches `en/`.
+
+```bash
+bun run capture:build -- --ref origin/develop   # exports the app at that commit
+bun run capture                                 # photographs every view
+bun run capture -- --only converted --device ipad
+```
+
+`capture/views.mjs` lists the devices, the views and the steps to reach them.
+The fixtures import modules that arrive with 2.4.0, so build from a commit that
+has them.
+
+The app draws through react-native-web here, not through UIKit or Android. Text
+and shares of a column can differ by a few points, and the status bar is drawn
+by the script. Compare with a simulator before a release, and use a real capture
+where the two disagree.
 
 ## Screenshots
 
@@ -120,7 +173,7 @@ refused that claim, so repeating it here would leave the two disagreeing. And
 the call to action is plain text, not Apple's badge artwork, which has its own
 guidelines and cannot be redrawn by hand.
 
-Adding or reordering a slide means touching three places: the `SLIDES` array in
+Adding or reordering a slide of the main iPhone set means touching three places: the `SLIDES` array in
 `src/app/page.tsx`, `SLIDE_IDS` in `scripts/export.mjs` (the headless export
 walks its own list), and this table. A new capture also means extending the
 `SHOTS` tuple and the `SLOTS` list in `scripts/make-placeholders.mjs`.

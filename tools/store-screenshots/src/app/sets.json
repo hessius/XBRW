@@ -1,0 +1,61 @@
+{
+    "iphone-extra": {
+        "name": "iPhone, spare slides", "captures": "iphone", "frame": "phone",
+        "sizes": [{"w": 1320, "h": 2868}, {"w": 1206, "h": 2622}],
+        "slides": [
+            {"id": "convert", "eyebrow": "Convert a recipe", "tint": "sky", "motif": "columns", "line": ["From a web page", "to your brewer"], "shots": ["converted", "convert"]},
+            {"id": "roaster", "eyebrow": "Roasters", "tint": "peach", "motif": "marks", "line": ["New coffee,", "recipe included"], "shots": ["roaster"]},
+            {"id": "easy", "eyebrow": "Easy Mode", "tint": "blossom", "motif": "wall", "line": ["Three favourites,", "on the machine"], "shots": ["easy"]},
+            {"id": "machines", "eyebrow": "Several machines", "tint": "brand", "motif": "marks", "line": ["One at home.", "One at work"], "shots": ["machines"]},
+            {"id": "share", "eyebrow": "Share", "tint": "lilac", "motif": "trace", "line": ["A brew worth", "showing off"], "shots": ["story"]}
+        ]
+    },
+    "ipad": {
+        "name": "iPad 13-inch", "captures": "ipad", "frame": "ipad",
+        "sizes": [{"w": 2752, "h": 2064}],
+        "slides": [
+            {"id": "hero", "eyebrow": "XBRW++ for iPad", "tint": "brand", "line": ["Your xBloom,", "unleashed"], "shots": ["library", "brew"]},
+            {"id": "brew", "eyebrow": "Bluetooth", "tint": "brand", "motif": "trace", "line": ["Watch the pour", "happen"], "shots": ["brew"]},
+            {"id": "beyond", "eyebrow": "Bluetooth", "tint": "blossom", "scale": 0.72, "line": ["Brew what neither a card", "nor the official app can"], "shots": ["recipe"]},
+            {"id": "stages", "eyebrow": "Every stage", "tint": "peach", "line": ["Change one degree.", "Or everything"], "shots": ["stages"]},
+            {"id": "history", "eyebrow": "History", "tint": "oolong", "motif": "ghosts", "line": ["Every brew,", "kept"], "shots": ["history"]},
+            {"id": "dial", "eyebrow": "Compare", "tint": "sky", "motif": "trace", "line": ["Why was that one", "better"], "end": "?", "shots": ["compare"]},
+            {"id": "shelves", "eyebrow": "Shelves", "tint": "mint", "motif": "marks", "line": ["It sorts itself", "as you brew"], "shots": ["shelves"]},
+            {"id": "hub", "eyebrow": "Community", "tint": "mint", "motif": "columns", "line": ["Someone already", "dialled it in"], "shots": ["hub"]},
+            {"id": "convert", "eyebrow": "Convert a recipe", "tint": "sky", "motif": "columns", "line": ["From a web page", "to your brewer"], "shots": ["converted"]},
+            {"id": "machines", "eyebrow": "Several machines", "tint": "brand", "motif": "marks", "line": ["One at home.", "One at work"], "shots": ["machines"]}
+        ]
+    },
+    "duo-inner": {
+        "name": "iPhone Duo, open", "captures": "duo", "frame": "duo",
+        "sizes": [{"w": 2853, "h": 2007}],
+        "slides": [
+            {"id": "hero", "eyebrow": "XBRW++ for iPhone Duo", "tint": "brand", "line": ["Your xBloom,", "unfolded"], "shots": ["library"], "closed": "brew"},
+            {"id": "brew", "eyebrow": "Bluetooth", "tint": "brand", "motif": "trace", "line": ["Watch the pour", "happen"], "shots": ["brew"]},
+            {"id": "beyond", "eyebrow": "Bluetooth", "tint": "blossom", "scale": 0.72, "line": ["Brew what neither a card", "nor the official app can"], "shots": ["recipe"]},
+            {"id": "stages", "eyebrow": "Every stage", "tint": "peach", "line": ["Change one degree.", "Or everything"], "shots": ["stages"]},
+            {"id": "history", "eyebrow": "History", "tint": "oolong", "motif": "ghosts", "line": ["Every brew,", "kept"], "shots": ["history"]},
+            {"id": "dial", "eyebrow": "Compare", "tint": "sky", "motif": "trace", "line": ["Why was that one", "better"], "end": "?", "shots": ["compare"]},
+            {"id": "shelves", "eyebrow": "Shelves", "tint": "mint", "motif": "marks", "line": ["It sorts itself", "as you brew"], "shots": ["shelves"]},
+            {"id": "hub", "eyebrow": "Community", "tint": "mint", "motif": "columns", "line": ["Someone already", "dialled it in"], "shots": ["hub"]},
+            {"id": "convert", "eyebrow": "Convert a recipe", "tint": "sky", "motif": "columns", "line": ["From a web page", "to your brewer"], "shots": ["converted"]},
+            {"id": "easy", "eyebrow": "Easy Mode", "tint": "blossom", "motif": "wall", "line": ["Three favourites,", "on the machine"], "shots": ["easy"]}
+        ]
+    },
+    "duo-outer": {
+        "name": "iPhone Duo, closed", "captures": "duo-cover", "frame": "cover",
+        "sizes": [{"w": 1398, "h": 2034}],
+        "slides": [
+            {"id": "hero", "eyebrow": "XBRW++ for iPhone Duo", "tint": "brand", "line": ["Your xBloom,", "unleashed"], "shots": ["home"], "open": "library"},
+            {"id": "brew", "eyebrow": "Bluetooth", "tint": "brand", "motif": "trace", "line": ["Watch the pour", "happen"], "shots": ["brew"]},
+            {"id": "beyond", "eyebrow": "Bluetooth", "tint": "blossom", "scale": 0.8, "line": ["Brew what neither a card", "nor the official app can"], "shots": ["recipe"]},
+            {"id": "dial", "eyebrow": "Compare", "tint": "sky", "motif": "trace", "line": ["Why was that one", "better"], "end": "?", "shots": ["compare"]},
+            {"id": "history", "eyebrow": "History", "tint": "oolong", "motif": "ghosts", "line": ["Every brew,", "kept"], "shots": ["record"]},
+            {"id": "shelves", "eyebrow": "Shelves", "tint": "mint", "motif": "marks", "line": ["It sorts itself", "as you brew"], "shots": ["shelves"]},
+            {"id": "hub", "eyebrow": "Community", "tint": "mint", "motif": "columns", "line": ["Someone already", "dialled it in"], "shots": ["hub"]},
+            {"id": "stages", "eyebrow": "Every stage", "tint": "peach", "line": ["Change one degree.", "Or everything"], "shots": ["stages"]},
+            {"id": "convert", "eyebrow": "Convert a recipe", "tint": "sky", "motif": "columns", "line": ["From a web page", "to your brewer"], "shots": ["converted"]},
+            {"id": "easy", "eyebrow": "Easy Mode", "tint": "blossom", "motif": "wall", "line": ["Three favourites,", "on the machine"], "shots": ["easy"]}
+        ]
+    }
+}

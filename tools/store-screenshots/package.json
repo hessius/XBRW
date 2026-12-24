@@ -6,6 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "capture:build": "node capture/build.mjs",
+    "capture": "node capture/shoot.mjs",
     "export": "node scripts/export.mjs",
     "placeholders": "node scripts/make-placeholders.mjs"
   },

@@ -11,11 +11,16 @@
  * own failure modes around fonts and images; here the browser simply paints the
  * real page and we take the pixels.
  *
- *   bun run export            # every iPhone size + the promo banner
- *   bun run export -- 6.9     # just one iPhone size
- *   bun run export -- promo   # just the Discord/promo banner
+ *   bun run export                 # everything below
+ *   bun run export -- 6.9          # just one iPhone size
+ *   bun run export -- promo        # just the Discord/promo banner
+ *   bun run export -- ipad         # a set from src/app/sets.json: ipad, duo-inner,
+ *                                  # duo-outer or iphone-extra
+ *   bun run export -- play         # Google Play: phone, tablet, feature graphic
+ *
+ * Set CHROME_PATH to use a browser other than the installed Chrome.
  */
-import {mkdirSync, writeFileSync} from "node:fs";
+import {copyFileSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {chromium} from "playwright";
@@ -33,31 +38,43 @@ const IPHONE_SIZES = [
     {label: "6.1", w: 1125, h: 2436}
 ];
 
+const read = (file) => JSON.parse(readFileSync(resolve(HERE, "../src/app", file), "utf8"));
+/** The iPad and iPhone Duo slides, and the iPhone's spare ones. */
+const SETS = read("sets.json");
+const PLAY = read("play.json");
+
 const PROMO = {label: "promo", w: 1920, h: 1080};
 
 const wanted = process.argv.slice(2).filter((a) => !a.startsWith("-"));
 const wantsPromo = !wanted.length || wanted.includes(PROMO.label);
+const wantsPlay = !wanted.length || wanted.includes("play");
 const sizes = wanted.length ? IPHONE_SIZES.filter((s) => wanted.includes(s.label)) : IPHONE_SIZES;
+const sets = Object.entries(SETS).filter(([key]) => !wanted.length || wanted.includes(key));
 
-if (!sizes.length && !wantsPromo) {
-    const known = [...IPHONE_SIZES.map((s) => s.label), PROMO.label].join(", ");
-    console.error(`No target matched ${wanted.join(", ")}. Known: ${known}`);
+const known = [...IPHONE_SIZES.map((s) => s.label), PROMO.label, ...Object.keys(SETS), "play"];
+const unknown = wanted.filter((name) => !known.includes(name));
+if (unknown.length) {
+    console.error(`No target called ${unknown.join(", ")}. Known: ${known.join(", ")}`);
     process.exit(1);
 }
 
 // Uses the Chrome already installed on the machine rather than Playwright's own
 // download. The cached bundles here belong to other Playwright versions, and a
 // 150 MB fetch to render six static pages is not a good trade.
-const browser = await chromium.launch({channel: "chrome"});
+const browser = await chromium.launch(process.env.CHROME_PATH
+    ? {executablePath: process.env.CHROME_PATH} : {channel: "chrome"});
 
-async function capture(page, id, size, dir, file) {
+async function capture(page, id, size, dir, file, route = "/?") {
     await page.setViewportSize({width: size.w, height: size.h});
-    await page.goto(`${ORIGIN}/?only=${id}&w=${size.w}&h=${size.h}`, {waitUntil: "networkidle"});
+    await page.goto(`${ORIGIN}${route}only=${id}&w=${size.w}&h=${size.h}`, {waitUntil: "networkidle"});
     await page.waitForSelector("#shot", {timeout: 15_000});
     // Web fonts resolve after first paint; a slide captured before they land
     // silently falls back to a system face, which is the exact failure this
     // whole pipeline exists to avoid.
-    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(() => Promise.all([
+        document.fonts.ready,
+        ...[...document.images].map((image) => image.decode())
+    ]));
     const buf = await page.screenshot({clip: {x: 0, y: 0, width: size.w, height: size.h}});
     mkdirSync(dir, {recursive: true});
     writeFileSync(resolve(dir, file), buf);
@@ -71,6 +88,32 @@ try {
         const dir = resolve(OUT, `iphone-${size.label}`);
         for (const [i, id] of SLIDE_IDS.entries()) {
             await capture(page, id, size, dir, `${String(i + 1).padStart(2, "0")}-${id}-en-${size.w}x${size.h}.png`);
+        }
+    }
+
+    for (const [key, set] of sets) {
+        for (const size of set.sizes) {
+            for (const [i, {id}] of set.slides.entries()) {
+                await capture(page, id, size, resolve(OUT, key),
+                    `${String(i + 1).padStart(2, "0")}-${id}-en-${size.w}x${size.h}.png`, `/devices?set=${key}&`);
+            }
+        }
+    }
+
+    if (wantsPlay) {
+        const dir = resolve(OUT, "play");
+        const phone = {w: 1080, h: 1920};
+        await capture(page, "feature", {w: 1024, h: 500}, dir, "feature-graphic-1024x500.png", "/play?");
+        for (const [i, {id}] of PLAY.slides.entries()) {
+            await capture(page, id, phone, dir, `phone-${i + 1}-${id}-1080x1920.png`, "/play?");
+        }
+        for (const {id} of PLAY.spare) {
+            await capture(page, id, phone, resolve(dir, "spare"), `phone-${id}-1080x1920.png`, "/play?");
+        }
+        // Google wants these without added text, so the captures are the pictures.
+        for (const [i, id] of PLAY.tablet.entries()) {
+            copyFileSync(resolve(HERE, `../public/screenshots/android-tablet/${id}.png`),
+                resolve(dir, `tablet-${i + 1}-${id}-2560x1440.png`));
         }
     }
 
