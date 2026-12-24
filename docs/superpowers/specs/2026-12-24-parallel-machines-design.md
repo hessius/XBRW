@@ -69,8 +69,7 @@ tested on a machine and merged.
 
 ### 3. Panes side by side
 
-- Layout reads the window in 13 files under `app/`, `components/` and `hooks/`
-  or more; inside a pane it must read the pane. Sheets, overlays and toasts must
+- Layout reads the window size in 19 files; inside a pane it must read the pane. Sheets, overlays and toasts must
   open inside their pane.
 - Expo Router keeps its position in one global store
   (`expo-router/build/global-state/store.js`), and the app navigates through
