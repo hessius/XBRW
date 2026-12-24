@@ -17,6 +17,7 @@ import RestoreSheet, {type RestoreChoice} from "@/components/RestoreSheet";
 import ScreenHeader from "@/components/ScreenHeader";
 import SettingsActionRow from "@/components/SettingsActionRow";
 import SettingsChoiceRow from "@/components/SettingsChoiceRow";
+import SettingsColumns from "@/components/SettingsColumns";
 import SettingsSection from "@/components/SettingsSection";
 import SettingsToggleRow from "@/components/SettingsToggleRow";
 import {SupportAction} from "@/components/SupportTile";
@@ -32,6 +33,8 @@ import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {useScrollEndPadding} from "@/hooks/useBottomInset";
 import {type BackupPayload} from "@/library/backup";
 import {appDatabase} from "@/library/appDatabase";
+import {takesCards} from "@/library/cardDevice";
+import {TEMPERATURE_ON_CARDS, TEMPERATURE_ON_PAD} from "@/constants/copy";
 import CoffeeBagDatabase, {bagTablesExist} from "@/library/CoffeeBagDatabase";
 import {BagAttributionError} from "@/library/BrewDatabase";
 import {legacyBagTableExists} from "@/library/bagMigration";
@@ -639,7 +642,7 @@ export default function SettingsScreen({settings}: Props) {
                           action={<SupportAction/>}/>
             <ScrollView testID="settings-scroll"
                         contentContainerStyle={{padding: 16, paddingBottom: scrollEnd}}>
-            <YStack>
+            <SettingsColumns start={<>
                 <MachineSection settings={settings} onOpenMachine={setMachineSheetId}
                                 onAddMachine={machineAdder.start}/>
 
@@ -667,7 +670,7 @@ export default function SettingsScreen({settings}: Props) {
                 <SettingsSection title="Units">
                     <SettingsChoiceRow
                         label="Temperature"
-                        description="What the editor shows and takes. The card always stores Celsius, so switching back and forth changes nothing that is written."
+                        description={takesCards() ? TEMPERATURE_ON_CARDS : TEMPERATURE_ON_PAD}
                         value={temperatureUnit}
                         options={TEMPERATURE_OPTIONS}
                         onChange={(value) => setTemperatureUnit(asTemperatureUnit(value))}/>
@@ -678,6 +681,7 @@ export default function SettingsScreen({settings}: Props) {
                                        onPress={() => setAppearanceOpen(true)}/>
                 </SettingsSection>
 
+            </>} end={<>
                 <SettingsSection title="Recipe list">
                     <SettingsToggleRow
                         label="Coffee details on cards"
@@ -831,7 +835,7 @@ export default function SettingsScreen({settings}: Props) {
                                        detail="Anything you switched on here stays on."
                                        onPress={() => setLabsUnlocked(false)}/>
                 </SettingsSection>
-                <CardReadDiagnostic settings={settings}/>
+                {takesCards() && <CardReadDiagnostic settings={settings}/>}
                 </>}
 
                 <SettingsSection>
@@ -839,7 +843,7 @@ export default function SettingsScreen({settings}: Props) {
                                        detail={`Version ${VERSION}`}
                                        onPress={() => router.push("/about")}/>
                 </SettingsSection>
-            </YStack>
+            </>}/>
             </ScrollView>
         </YStack>
 

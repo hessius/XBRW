@@ -13,6 +13,8 @@ import {
     PAUSED_NOTE, RATING_CAN_WAIT
 } from "@/constants/brewCopy";
 import {Providers, renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
+import {FOLDED, fold, halfFold, restoreWindow, setWindow, UNFOLDED, UPRIGHT} from "@/test-utils/foldable";
+import {PAD_UPRIGHT} from "@/test-utils/ipad";
 import {resolveAppearance} from "@/constants/colors";
 import {resolveAccent} from "@/library/accent";
 import type {BrewPhase} from "@/library/machine/Machine";
@@ -2091,4 +2093,139 @@ describe("brew route custom overflow protection", () => {
         expect(style.maxHeight).toBeLessThanOrEqual(568 * 0.25);
         spy.mockRestore();
     });
+});
+
+describe("on an unfolded phone", () => {
+    beforeEach(() => setWindow(UNFOLDED));
+    afterEach(restoreWindow);
+
+    it("stands the ladder beside the trace, with each stage's detail", async () => {
+        await renderWithProviders(<Brew/>);
+        expect(within(screen.getByTestId("brew-ladder-pane")).getByTestId("ladder")).toBeTruthy();
+        expect(within(screen.getByTestId("brew-band-region")).queryByTestId("ladder")).toBeNull();
+        expect(screen.getByTestId("rung-detail-0", {includeHiddenElements: true}))
+            .toHaveTextContent("THEN 20 S", {exact: false});
+    });
+
+    it("puts the ladder under the hinge when standing half folded, and sends nothing", async () => {
+        mockView = "1";
+        setWindow(UPRIGHT);
+        await renderWithProviders(<Brew/>);
+        expect(screen.queryByTestId("brew-ladder-pane")).toBeNull();
+        await halfFold(true);
+        const pane = StyleSheet.flatten(screen.getByTestId("brew-ladder-pane").props.style);
+        expect(pane.top).toBeGreaterThan(UPRIGHT.height / 2);
+        await halfFold(false);
+        expect(screen.queryByTestId("brew-ladder-pane")).toBeNull();
+        for (const command of [mockStart, mockStartInPro, mockBrew, mockStartBrew,
+            mockCancelBrew, mockPauseBrew, mockResumeBrew]) {
+            expect(command).not.toHaveBeenCalled();
+        }
+    });
+
+    it("gives a finished brew's chart the whole width, and the rating back", async () => {
+        mockPhase = {name: "done"} as BrewPhase;
+        await renderWithProviders(<Brew/>);
+        expect(screen.getByTestId("brew-ending")).toBeTruthy();
+        await fireEvent.press(screen.getByLabelText("Show the chart across the whole width"));
+        expect(screen.queryByTestId("brew-ending")).toBeNull();
+        await fireEvent.press(screen.getByLabelText(/^Show the rating/));
+        expect(screen.getByTestId("brew-ending")).toBeTruthy();
+    });
+
+    it("sends the machine nothing when it is folded and unfolded", async () => {
+        mockView = "1";
+        await renderWithProviders(<Brew/>);
+        await fold(FOLDED);
+        expect(screen.queryByTestId("brew-ladder-pane")).toBeNull();
+        expect(within(screen.getByTestId("brew-band-region")).getByTestId("ladder")).toBeTruthy();
+        await fold(UNFOLDED);
+        expect(screen.getByTestId("brew-ladder-pane")).toBeTruthy();
+        for (const command of [mockStart, mockStartInPro, mockBrew, mockStartBrew,
+            mockCancelBrew, mockPauseBrew, mockResumeBrew]) {
+            expect(command).not.toHaveBeenCalled();
+        }
+    });
+
+    it("starts a new brew once, however often it is folded", async () => {
+        await renderWithProviders(<Brew/>);
+        await fold(FOLDED);
+        await fold(UNFOLDED);
+        expect(mockStart).toHaveBeenCalledTimes(1);
+    });
+
+    it("measures its own sheet rather than the window", async () => {
+        await renderWithProviders(<Brew/>);
+        await fireEvent(screen.getByTestId("brew-screen"), "layout",
+            {nativeEvent: {layout: {x: 0, y: 0, width: 580, height: 620}}});
+        expect(screen.queryByTestId("brew-ladder-pane")).toBeNull();
+    });
+
+    it("draws a finished brew as one summary, with its rating beside it", async () => {
+        mockPhase = {name: "done"};
+        await renderWithProviders(<Brew/>);
+        expect(screen.queryByTestId("brew-ladder-pane")).toBeNull();
+        expect(screen.getByTestId("done-scroll")).toBeTruthy();
+        const ending = screen.getByTestId("brew-ending");
+        expect(StyleSheet.flatten(ending.props.style).position).toBe("absolute");
+        expect(within(ending).getByTestId("brew-headline")).toBeTruthy();
+        expect(within(ending).getByText("SAVE AS IMAGE")).toBeTruthy();
+
+        await fold(FOLDED);
+        expect(StyleSheet.flatten(screen.getByTestId("brew-ending").props.style).position)
+            .not.toBe("absolute");
+        expect(screen.getAllByTestId("brew-headline")).toHaveLength(1);
+    });
+});
+
+describe("in the lowest window of an iPad", () => {
+    const layOut = (id: string, height: number) => fireEvent(screen.getByTestId(id), "layout",
+        {nativeEvent: {layout: {x: 0, y: 0, width: 560, height}}});
+    const chart = () => screen.queryByLabelText(/^Brew trace/);
+    const figures = () => screen.queryByTestId("brew-figures-slot");
+
+    it("shows the figures or the chart, never one over the other", async () => {
+        await renderWithProviders(<Brew/>);
+        await layOut("brew-figures-slot", 70);
+        await layOut("brew-band-region", 40);
+        expect(figures()).toBeTruthy();
+        expect(chart()).toBeNull();
+
+        await fireEvent.press(screen.getByLabelText("Show the chart instead of the figures"));
+        // Without the figures the region grows, and the choice has to stand.
+        await layOut("brew-band-region", 123);
+        expect(chart()).toBeTruthy();
+        expect(figures()).toBeNull();
+
+        await fireEvent.press(screen.getByLabelText("Show the figures instead of the chart"));
+        await layOut("brew-band-region", 40);
+        expect(figures()).toBeTruthy();
+        expect(chart()).toBeNull();
+    });
+
+    it("shows both again once there is room", async () => {
+        await renderWithProviders(<Brew/>);
+        await layOut("brew-figures-slot", 70);
+        await layOut("brew-band-region", 40);
+        await layOut("brew-band-region", 400);
+        expect(figures()).toBeTruthy();
+        expect(chart()).toBeTruthy();
+        expect(screen.queryByLabelText(/instead of the/)).toBeNull();
+    });
+});
+
+it("keeps a finished brew on an upright iPad as one page", async () => {
+    setWindow(PAD_UPRIGHT);
+    try {
+        mockPhase = {name: "pouring", pour: 1, pours: 2} as BrewPhase;
+        const {rerender} = await renderWithProviders(<Brew/>);
+        expect(screen.getByTestId("brew-ladder-pane")).toBeTruthy();
+        mockPhase = {name: "done"} as BrewPhase;
+        await rerender(<Brew/>);
+        expect(screen.getByTestId("done-scroll")).toBeTruthy();
+        expect(StyleSheet.flatten(screen.getByTestId("brew-screen").props.style).paddingBottom)
+            .toBeLessThan(100);
+    } finally {
+        restoreWindow();
+    }
 });

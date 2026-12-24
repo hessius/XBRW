@@ -9,6 +9,7 @@ import MachineDot from "@/components/MachineDot";
 import {TITLE_FONT_SIZE, TITLE_FONT_SIZE_COMPACT} from "@/components/ScreenTitle";
 import type {MachineColour} from "@/constants/colors";
 import {useAppearance} from "@/hooks/useAppearance";
+import {useCameraCorner} from "@/hooks/useCameraCorner";
 import type {DotIconName} from "@/constants/dotIcons";
 import {DURATION, EASING, useReducedMotion} from "@/constants/motion";
 import type {LinkStatus} from "@/hooks/useMachine";
@@ -25,14 +26,14 @@ const TOUCH_TARGET = 44;
 const ACTION_PADDING = (TOUCH_TARGET - ACTION_ICON_SIZE) / 2;
 
 /**
- * The width the three arriving glyphs occupy once they have landed.
+ * The width the arriving glyphs occupy once they have landed.
  *
  * It is stated rather than measured because the animation has to know the
  * target before the glyphs have anywhere to be measured in: they start at zero
  * width, so an `onLayout` would report zero and the slide would never leave.
  * Each glyph is exactly one touch target wide by construction above.
  */
-const SLIDE_WIDTH = TOUCH_TARGET * 3;
+const slideWidth = (glyphs: number) => TOUCH_TARGET * glyphs;
 
 type ActionProps = {
     icon: DotIconName;
@@ -61,12 +62,9 @@ function Action({icon, label, onPress, active = false, disabled = false}: Action
     );
 }
 
-type Props = {
-    count: number;
-    /** Whether the list has scrolled far enough for the tiles to have gone. */
+/** What {@link HomeKeys} draws, in the header or on the rail. */
+type KeysProps = {
     collapsed: boolean;
-    /** False until sub-project 5 gives import a way to be handed a recipe. */
-    canImport?: boolean;
     /** The machine link status, for the dot. */
     machineStatus?: LinkStatus;
     /** The tank is low on a machine with no tap, for the dot's one-off warning. */
@@ -83,8 +81,6 @@ type Props = {
      * opens the machine picker; absent, a hold does what a tap does.
      */
     onMachineLongPress?: () => void;
-    /** Called when the user taps TRY NOW in the popover. */
-    onMachineConnect?: () => void;
     /**
      * Opens the brew history.
      *
@@ -92,6 +88,56 @@ type Props = {
      * empty rather than draw a button onto a screen with nothing behind it.
      */
     onBrewHistory?: () => void;
+    onSettings: () => void;
+};
+
+/** The buttons that leave the library, or ask about the machine. */
+export function HomeKeys({
+    collapsed, machineStatus, machineAlarm = false, onMachinePress = () => undefined,
+    machine, onMachineLongPress, onBrewHistory, onSettings
+}: KeysProps) {
+    return (
+        <>
+            {machineStatus !== undefined && (
+                <MachineDot
+                    status={machineStatus}
+                    collapsed={collapsed}
+                    alarm={machineAlarm}
+                    machine={machine}
+                    onPress={onMachinePress}
+                    onLongPress={onMachineLongPress}
+                    accessibilityHint={onMachineLongPress === undefined
+                        ? undefined
+                        : "Shows the machine panel. Hold to switch machines."}
+                    longPressActionLabel={onMachineLongPress === undefined
+                        ? undefined
+                        : "Switch machine"}
+                />
+            )}
+            {/* History belongs here rather than beside the search and the
+                filters: those act on the library that is on screen, and this
+                leaves it for a different screen. */}
+            {onBrewHistory !== undefined && (
+                <Action icon="history" label="Brew history" onPress={onBrewHistory}/>
+            )}
+            <Action icon="settings" label="Settings" onPress={onSettings}/>
+        </>
+    );
+}
+
+type Props = KeysProps & {
+    count: number;
+    /** Whether the list has scrolled far enough for the tiles to have gone. */
+    collapsed: boolean;
+    /**
+     * The title and every key stand on the rail beside this column, which
+     * leaves the header the machine panel alone.
+     */
+    inRail?: boolean;
+    /** False until sub-project 5 gives import a way to be handed a recipe. */
+    canImport?: boolean;
+    /** Called when the user taps TRY NOW in the popover. */
+    onMachineConnect?: () => void;
     /**
      * Rendered directly beneath the header row.
      *
@@ -99,10 +145,10 @@ type Props = {
      * not have to know what a water level is to be able to make room for one.
      */
     machinePanel?: React.ReactNode;
-    onScan: () => void;
+    /** Absent on a device that reads no cards. */
+    onScan?: () => void;
     onImport: () => void;
     onNew: () => void;
-    onSettings: () => void;
 };
 
 /**
@@ -120,10 +166,11 @@ type Props = {
 export default function HomeHeader({
     count,
     collapsed,
+    inRail = false,
     canImport = true,
     machineStatus,
-    machineAlarm = false,
-    onMachinePress = () => undefined,
+    machineAlarm,
+    onMachinePress,
     machine,
     onMachineLongPress,
     onMachineConnect = () => undefined,
@@ -135,8 +182,10 @@ export default function HomeHeader({
     onSettings
 }: Props) {
     const insets = useSafeAreaInsets();
+    const corner = useCameraCorner();
 
     const reduced = useReducedMotion();
+    const arrivingWidth = slideWidth(onScan === undefined ? 2 : 3);
 
     // Two values, not one. Under Reduced Motion the glyphs must still fade, so
     // the user sees that the header changed — but they must not travel, so the
@@ -157,9 +206,20 @@ export default function HomeHeader({
     }, [collapsed, reduced, travel, fade]);
 
     const slide = useAnimatedStyle(() => ({
-        width:   travel.value * SLIDE_WIDTH,
+        width:   travel.value * arrivingWidth,
         opacity: fade.value
     }));
+
+    const arriving = (
+        <XStack alignItems="center" width={arrivingWidth}>
+            {onScan !== undefined && (
+                <Action icon="scan" label="Read a card" onPress={onScan}/>
+            )}
+            <Action icon="import" label="Import a recipe"
+                    disabled={!canImport} onPress={onImport}/>
+            <Action icon="plus" label="Create a recipe" onPress={onNew}/>
+        </XStack>
+    );
 
     return (
         // The screen has no navigation bar to clear the status bar for it, so
@@ -170,9 +230,11 @@ export default function HomeHeader({
             {/* The row's spacing is bottom-only: the top spacing is the wrapper's
                 inset, and a top padding here would add to it rather than be
                 overridden by it, dropping the header lower than it used to sit. */}
+            {!inRail && (
             <XStack testID="home-header"
                     alignItems="center" justifyContent="space-between" gap="$2"
-                    paddingHorizontal="$3" paddingBottom="$2">
+                    paddingLeft="$3" paddingRight={12 + corner.width} paddingBottom="$2"
+                    minHeight={Math.max(0, corner.height - insets.top - 8)}>
                 <HomeTitle count={count} collapsed={collapsed}
                            fontSize={collapsed ? TITLE_FONT_SIZE_COMPACT : TITLE_FONT_SIZE}/>
 
@@ -196,40 +258,16 @@ export default function HomeHeader({
                                    importantForAccessibility={
                                        collapsed ? "auto" : "no-hide-descendants"
                                    }>
-                        <XStack alignItems="center" width={SLIDE_WIDTH}>
-                            <Action icon="scan" label="Read a card" onPress={onScan}/>
-                            <Action icon="import" label="Import a recipe"
-                                    disabled={!canImport} onPress={onImport}/>
-                            <Action icon="plus" label="Create a recipe" onPress={onNew}/>
-                        </XStack>
+                        {arriving}
                     </Animated.View>
-                    {machineStatus !== undefined && (
-                        <MachineDot
-                            status={machineStatus}
-                            collapsed={collapsed}
-                            alarm={machineAlarm}
-                            machine={machine}
-                            onPress={onMachinePress}
-                            onLongPress={onMachineLongPress}
-                            accessibilityHint={onMachineLongPress === undefined
-                                ? undefined
-                                : "Shows the machine panel. Hold to switch machines."}
-                            longPressActionLabel={onMachineLongPress === undefined
-                                ? undefined
-                                : "Switch machine"}
-                        />
-                    )}
-                    {/* The slot the edit toggle left when it moved down into
-                        the rail. History belongs here rather than in the rail:
-                        the rail's controls all act on the library that is on
-                        screen, and this leaves it for a different screen. */}
-                    {onBrewHistory !== undefined && (
-                        <Action icon="history" label="Brew history"
-                                onPress={onBrewHistory}/>
-                    )}
-                    <Action icon="settings" label="Settings" onPress={onSettings}/>
+                    <HomeKeys collapsed={collapsed} machineStatus={machineStatus}
+                              machineAlarm={machineAlarm} machine={machine}
+                              onMachinePress={onMachinePress}
+                              onMachineLongPress={onMachineLongPress}
+                              onBrewHistory={onBrewHistory} onSettings={onSettings}/>
                 </XStack>
             </XStack>
+            )}
             {machinePanel}
         </YStack>
     );

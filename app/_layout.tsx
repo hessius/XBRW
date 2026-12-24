@@ -1,7 +1,7 @@
 import {useFonts} from 'expo-font';
 import {DarkTheme, DefaultTheme, SplashScreen, Stack, ThemeProvider} from 'expo-router';
 import React, {useEffect, useRef, useState} from 'react';
-import {Platform, View} from 'react-native';
+import {Dimensions, Platform, View} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {TamaguiProvider} from 'tamagui';
 import config from '../tamagui.config' // your configuration
@@ -14,6 +14,7 @@ import SplashOverlay from '@/components/SplashOverlay';
 import {startMachineLink} from '@/hooks/useMachine';
 import LiveBrewBar from '@/components/LiveBrewBar';
 import RouteWatcher from '@/components/RouteWatcher';
+import SideSafeArea from '@/components/SideSafeArea';
 import {LiveBrewProvider} from '@/hooks/useLiveBrew';
 import {sharedBrewDatabase, sweepOnLaunch} from '@/hooks/useBrewHistory';
 import {useSetting} from '@/hooks/useSetting';
@@ -21,6 +22,8 @@ import {useRoasterForegroundSync} from '@/hooks/useRoasterForegroundSync';
 import {AppearanceProvider, useAppearance} from '@/hooks/useAppearance';
 import {useNativeAppearance} from '@/hooks/useNativeAppearance';
 import {notify} from '@/components/XbrwToast';
+import {brewPresentation} from '@/library/brewPresentation';
+import {hidesStatusBar} from '@/library/foldingPhone';
 
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
@@ -85,6 +88,13 @@ function AppFrame() {
     const {scheme, palette} = appearance;
     useNativeAppearance(appearance);
     const [splashDone, setSplashDone] = useState(false);
+    const statusBarStyle = scheme === "light" ? "dark" as const : "light" as const;
+    // iOS asks each screen, a full screen modal included, and ignores a request
+    // made for the whole app. `UIViewControllerBasedStatusBarAppearance` in
+    // app.json is what makes it ask.
+    const statusBar = Platform.OS !== "ios" ? {} : {
+        statusBarStyle, statusBarHidden: hidesStatusBar(Platform.OS, Dimensions.get("screen"))
+    };
     const navigationBase = scheme === "light" ? DefaultTheme : DarkTheme;
     const navigationTheme = {
         ...navigationBase,
@@ -119,7 +129,11 @@ function AppFrame() {
                 <View style={{flex: 1, backgroundColor: palette.base}}>
                     <LiveBrewProvider>
                         <Stack
+                            screenLayout={({route, children}) => (
+                                <SideSafeArea route={route.name}>{children}</SideSafeArea>
+                            )}
                             screenOptions={{
+                                ...statusBar,
                                 headerStyle:      {
                                     backgroundColor: palette.base
                                 },
@@ -188,11 +202,11 @@ function AppFrame() {
                                 default native bar with a
                                 `< index` back title. */}
                             <Stack.Screen name="brew"
-                                          options={{
+                                          options={({route}) => ({
                                               headerShown: false,
-                                              presentation: "modal",
+                                              presentation: brewPresentation(route.key),
                                               animation: "slide_from_bottom"
-                                          }}/>
+                                          })}/>
                         </Stack>
                         {/* Beside the navigator, not inside a
                             screen: a brew you walked away from
@@ -202,7 +216,8 @@ function AppFrame() {
                         <RouteWatcher/>
                         <LiveBrewBar/>
                         <Toasts/>
-                        <StatusBar hidden={false} style={scheme === "light" ? "dark" : "light"}/>
+                        {Platform.OS === "android"
+                            && <StatusBar hidden={false} style={statusBarStyle}/>}
                         {Platform.OS === "android" && <NavigationBar style="auto"/>}
                     </LiveBrewProvider>
                 </View>

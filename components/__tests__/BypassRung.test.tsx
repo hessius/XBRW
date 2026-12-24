@@ -3,6 +3,7 @@ import {fireEvent, screen} from "@testing-library/react-native";
 
 import BypassRung from "@/components/BypassRung";
 import Recipe from "@/library/Recipe";
+import {beAnIPad, restorePlatform} from "@/test-utils/ipad";
 import {renderWithProviders} from "@/test-utils/render";
 
 /** 45 ml and 60 C on purpose: neither is a default, so a passing assertion
@@ -113,4 +114,14 @@ describe("BypassRung", () => {
         expect(screen.queryByTestId("bypass-rung")).toBeNull();
         expect(screen.queryByTestId("bypass-ghost")).toBeNull();
     });
+});
+
+it("does not say this iPad writes cards", async () => {
+    beAnIPad();
+    try {
+        await renderWithProviders(<BypassRung {...props(withBypass(), {open: true})}/>);
+        expect(screen.getByText(/writing the recipe to a card on an iPhone leaves it out/)).toBeTruthy();
+    } finally {
+        restorePlatform();
+    }
 });

@@ -1,5 +1,6 @@
 import {useAppearance} from "@/hooks/useAppearance";
 import React from "react";
+import {useWindowDimensions} from "react-native";
 import {YStack} from "tamagui";
 
 import DotIcon from "@/components/DotIcon";
@@ -15,6 +16,10 @@ import type {DotIconName} from "@/constants/dotIcons";
  * shaped.
  */
 const TILE_ICON_SIZE = 32;
+
+/** From this width a square tile is far larger than what is in it. */
+const SHORT_FROM_WIDTH = 600;
+const SHORT_HEIGHT = 112;
 
 type Props = {
     icon: DotIconName;
@@ -42,6 +47,7 @@ export default function CtaTile({
 }: Props) {
     const appearance = useAppearance();
     const {palette} = appearance;
+    const {width: windowWidth} = useWindowDimensions();
     return (
         <YStack
             flex={1}
@@ -61,8 +67,9 @@ export default function CtaTile({
             // ratio derives the height from it — the row stays square on any
             // screen without a height being guessed per device. Padding alone
             // gave a wide, shallow tile that read as cramped beside its
-            // neighbours.
-            aspectRatio={1}
+            // neighbours. An unfolded phone is wide enough for the opposite
+            // fault, a large square around a small icon, so there it is lower.
+            {...(windowWidth >= SHORT_FROM_WIDTH ? {height: SHORT_HEIGHT} : {aspectRatio: 1})}
             borderRadius="$6"
             backgroundColor={palette.raised}
             borderWidth={1}

@@ -87,6 +87,27 @@ export function grindTooFine(min: number): string {
 }
 
 /**
+ * What a card would refuse, said on an iPad.
+ *
+ * An iPad writes no cards, so there is nothing to refuse here and nothing to
+ * put right: the recipe saves and brews as it is. The limit still matters to
+ * somebody who shares it with an iPhone, and that is all this claims.
+ *
+ * @param limit what a card cannot hold, as the end of a sentence
+ */
+export function cardLimitOnPad(limit: string): string {
+    return "This recipe can be saved and brewed from this iPad. If you share it to an iPhone, "
+         + `it cannot be written to a card there, because ${limit}.`;
+}
+
+/** The bypass is the one thing a card drops instead of refusing. */
+export const BYPASS_NOT_ON_CARD =
+    "A card cannot store bypass water. Writing this recipe to a card leaves it out.";
+export const BYPASS_NOT_ON_CARD_PAD =
+    "This brews with its bypass water. A card cannot store it, so writing the recipe "
+    + "to a card on an iPhone leaves it out.";
+
+/**
  * A card too small for the recipe.
  *
  * Card capacity varies by tag — genuine cards have been read at both 128 and 160
@@ -112,3 +133,11 @@ export const CARD_SIZE_UNKNOWN =
 export const CARD_READ_FAILED  = "Could not read the card. Please try again.";
 export const CARD_WRITE_FAILED =
     "Could not write the recipe to the card. Please try again.";
+
+/** What changing the temperature unit does, and what it leaves alone. */
+export const TEMPERATURE_ON_CARDS =
+    "What the editor shows and takes. The card always stores Celsius, so switching back and "
+    + "forth changes nothing that is written.";
+export const TEMPERATURE_ON_PAD =
+    "What the editor shows and takes. Recipes are always kept in Celsius, so switching back "
+    + "and forth changes none of them.";

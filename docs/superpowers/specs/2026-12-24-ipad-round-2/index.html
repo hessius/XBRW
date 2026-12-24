@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>iPad layouts, round 2</title>
+<meta name="claude:search" content="Review board for the second round of the iPad version of the XBRW++ coffee app. Shows screenshots of the app at iPad window sizes, compares portrait layouts next to each other, and takes one choice and one comment per question; answers are saved. Also known as a layout review or design options page.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#23201d);--ink:light-dark(#141210,#f2eee8);--dim:light-dark(#5d5750,#b0a89e);--line:light-dark(#b9b2a8,#4b443d);--pick:light-dark(#0b6b3a,#6fd39b);--bad:light-dark(#b32c12,#ff8f73);--stage:light-dark(#d5d0c8,#57504a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+header,main{max-width:1320px;margin:auto;padding:24px max(16px,3vw)}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 0 10px}h2{font-size:28px;line-height:1.1;margin:0 0 8px}h3{font-size:18px;margin:28px 0 10px}
+p{margin:0 0 10px;max-width:68ch;color:var(--dim)}
+section{padding:32px 0;border-top:1px solid var(--line)}
+button,textarea{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+button{cursor:pointer}
+button:focus-visible,textarea:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin:14px 0 10px}
+.options button{padding:12px 14px;text-align:left;border-width:2px}
+.options b{display:block;font-weight:700}.options span{color:var(--dim);font-size:15px}
+.options [aria-pressed=true]{border-color:var(--pick)}.options [aria-pressed=true] b::after{content:" (chosen)";color:var(--pick)}
+blockquote{margin:0;padding:12px 16px;background:var(--panel);border:1px solid var(--line);border-radius:8px;max-width:68ch}
+textarea{width:100%;min-height:52px;padding:10px;resize:vertical;display:block}
+.state{font-size:14px;color:var(--dim);min-height:21px;margin-top:4px}
+#warn{color:var(--bad);font-weight:500}
+.row+.row{margin-top:18px}.row{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:14px;align-items:start}
+figure{margin:0}figcaption{font-size:15px;margin-top:8px}figcaption small{display:block;font-size:14px;color:var(--dim)}
+.zoom{display:block;width:100%;padding:clamp(6px,1.4vw,18px);background:var(--stage);border:0}
+.zoom img{display:block;margin:auto;max-width:100%;height:auto;border-radius:10px;outline:2px solid #0b0b0c;box-shadow:0 0 0 3px #8d8d92}
+@media(max-width:700px){.row{display:flex;overflow-x:auto;scroll-snap-type:x mandatory}.row figure{flex:0 0 78%;scroll-snap-align:start}}
+dialog{border:0;padding:0;background:var(--stage);color:var(--ink);width:98vw;max-width:98vw;max-height:98vh}dialog::backdrop{background:#000c}
+#stage{display:grid;place-items:center;height:calc(96vh - 48px);padding:14px}#stage img{max-width:100%;max-height:calc(96vh - 76px);border-radius:10px}dialog>button{width:100%;min-height:48px;border-radius:0}
+</style></head><body>
+<header><h1>iPad layouts, round 2</h1>
+<p>These are your answers from round 1, built. Each part has one comment for the whole view. Everything saves as you go, and Claude reads it from here.</p>
+<p>The pictures are the real app with demo data, drawn in a browser at iPad window sizes. Fonts and small details differ from a real iPad. The clock is not shown.</p>
+<p id="warn" role="status"></p></header>
+<main id="list"></main>
+<dialog id="big"><div id="stage"></div><button id="close">Close</button></dialog>
+<script>
+{
+const $=i=>document.getElementById(i),el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+const SIZE={l13:[1376,1032,'13-inch, landscape'],l11:[1210,834,'11-inch, landscape'],lmini:[1133,744,'iPad mini, landscape'],p11:[834,1210,'11-inch, portrait'],quarter11:[605,417,'A quarter of an 11-inch'],min:[375,486,'About the smallest window']};
+const GOOD=[['good','Good as it is',''],['change','Change something','Say what in the comment.']];
+const Q=[
+{id:'r2-home',title:'Home in landscape',text:'Below the graph are the five latest brews, which open when tapped, and next to them the note, the coffee, where the recipe came from and its tags. Each part only shows when the recipe has it. On narrower screens they stand under each other, and you scroll to them.',options:GOOD,
+ rows:[['A recipe with everything filled in',[['home-rich','l13'],['home-rich','l11']]],['A recipe with only a note and a tag',[['home-decaf','l13']]]]},
+{id:'r2-editor',title:'Recipe editor in landscape',text:'The graph, brewing settings, stages and About are all on one page, and each column scrolls by itself. There is nothing to switch between. With very large text it goes back to two columns and a switch.',options:GOOD,
+ rows:[['',[['editor','l13'],['editor','lmini']]]]},
+{id:'r2-small',title:'Live brew in the lowest windows',text:'When the figures would cover the chart, the header gets a button that switches between them. It opens on the figures. Windows with room for both look as before.',options:GOOD,
+ rows:[['A quarter of an 11-inch iPad',[['brew','quarter11','Figures'],['brew-chart','quarter11','Chart']]],['The smallest window',[['brew','min','Figures'],['brew-chart','min','Chart']]]]},
+{id:'r2-portrait',title:'Upright iPad',text:'Everything is stacked, as you chose. The exception is a finished brew, which is one tall page with the rating at the bottom, because half the screen cut off its stages. In the editor, About is still behind the switch here.',options:GOOD,
+ rows:[['',[['home-rich','p11','Home'],['editor','p11','Recipe editor'],['history','p11','Brew history']]],['',[['brew','p11','Live brew'],['brew-done','p11','Brew finished']]]]},
+{id:'r2-cards',title:'Cards',text:'Read card is gone from Home, and Write in the editor now only means Easy Mode, so without a machine it is not there. These are the new texts on iPad.',options:GOOD,rows:[],quotes:[
+ ['A grind, ratio or stage that a card cannot store','This recipe can be saved and brewed from this iPad. If you share it to an iPhone, it cannot be written to a card there, because a card cannot store a grind below 40.'],
+ ['Bypass water','This brews with its bypass water. A card cannot store it, so writing the recipe to a card on an iPhone leaves it out.'],
+ ['An empty library','Import a recipe, or write one from scratch using the buttons above.']]},
+{id:'r2-other',title:'Anything else?',text:'Brew history and live brew in landscape, and the phone layout in narrow windows, are as you approved them.',options:[],rows:[]}
+];
+const saved={},ui={},timer={},busy={},dirty={};let db=null;
+const paint=id=>{const u=ui[id],v=saved[id]||{};u.buttons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===v.choice));if(document.activeElement!==u.note&&!dirty[id])u.note.value=v.note||''};
+const save=async id=>{clearTimeout(timer[id]);const u=ui[id];
+ if(!db){u.state.textContent='Not saved yet. Open the page signed in to Claude.';return}
+ if(busy[id]){timer[id]=setTimeout(()=>save(id),300);return}
+ busy[id]=true;u.state.textContent='Saving';const sent={choice:saved[id]?.choice||'',note:u.note.value,at:Date.now()};
+ try{await db.doc('answers/'+id).set(sent);const again=u.note.value!==sent.note||(saved[id]?.choice||'')!==sent.choice;dirty[id]=again;if(again)timer[id]=setTimeout(()=>save(id),300);else{saved[id]=sent;u.state.textContent='Saved'}}
+ catch(e){u.state.textContent='Not saved, try again: '+(e.message||e)}
+ busy[id]=false};
+const picture=([view,size,name])=>{const [w,h,where]=SIZE[size],src=`img/${view}--${size}.webp`,label=name||where,alt=`${name||view}, ${where}`;
+ const img=()=>el('img',{src,alt,width:w,height:h}),z=el('button',{className:'zoom',ariaLabel:'Enlarge: '+alt},Object.assign(img(),{loading:'lazy'}));
+ z.onclick=()=>{$('big').showModal();$('stage').replaceChildren(img())};
+ return el('figure',{},z,el('figcaption',{},label,el('small',{textContent:`${w} × ${h} points`})))};
+for(const q of Q){
+ const note=el('textarea',{id:'note-'+q.id,placeholder:'Comment'}),state=el('div',{className:'state'});note.setAttribute('aria-label','Comment: '+q.title);
+ const buttons=q.options.map(([c,t,d])=>{const b=el('button',{type:'button'},el('b',{textContent:t}),el('span',{textContent:d}));b.dataset.c=c;b.setAttribute('aria-pressed',false);b.onclick=()=>{saved[q.id]={...saved[q.id],choice:saved[q.id]?.choice===c?'':c};dirty[q.id]=true;paint(q.id);save(q.id)};return b});
+ note.oninput=()=>{dirty[q.id]=true;state.textContent='';clearTimeout(timer[q.id]);timer[q.id]=setTimeout(()=>save(q.id),900)};note.onblur=()=>{if(dirty[q.id])save(q.id)};
+ ui[q.id]={buttons,note,state};
+ $('list').append(el('section',{id:q.id},el('h2',{textContent:q.title}),el('p',{textContent:q.text}),...(buttons.length?[el('div',{className:'options'},...buttons)]:[]),note,state,
+  ...q.rows.flatMap(([t,pics])=>{const r=el('div',{className:'row'},...pics.map(picture));r.style.setProperty('--n',pics.length);return t?[el('h3',{textContent:t}),r]:[r]}),...(q.quotes||[]).flatMap(([t,x])=>[el('h3',{textContent:t}),el('blockquote',{textContent:x})])));
+}
+$('close').onclick=()=>$('big').close();$('big').onclick=e=>{if(e.target===$('big')||e.target===$('stage'))$('big').close()};
+(async()=>{db=window.claude?await claude.use('db'):null;if(!db){$('warn').textContent='Answers cannot be saved in this view. Open the page signed in to Claude.';return}
+ for(const id in ui)if(dirty[id])save(id);
+ db.collection('answers').onSnapshot(s=>{for(const d of s.docs)if(ui[d.id]&&!dirty[d.id]){saved[d.id]=d.data();paint(d.id)}},e=>{$('warn').textContent='Saved answers did not load: '+(e.message||e)})})();
+}
+</script></body></html>

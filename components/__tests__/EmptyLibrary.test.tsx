@@ -4,6 +4,7 @@ import {screen} from "@testing-library/react-native";
 
 import {DOTO_FAMILIES} from "@/components/DotMatrixText";
 import EmptyLibrary from "@/components/EmptyLibrary";
+import {beAnIPad, restorePlatform} from "@/test-utils/ipad";
 import {renderWithProviders} from "@/test-utils/render";
 
 describe("EmptyLibrary", () => {
@@ -45,4 +46,15 @@ describe("EmptyLibrary", () => {
             "Read a card, import a recipe, or write one from scratch using the buttons above."
         )).toBeTruthy();
     });
+});
+
+it("does not send anybody to a card reader an iPad has not got", async () => {
+    beAnIPad();
+    try {
+        await renderWithProviders(<EmptyLibrary/>);
+        expect(screen.queryByText(/card/i)).toBeNull();
+        expect(screen.getByText(/^Import a recipe/)).toBeTruthy();
+    } finally {
+        restorePlatform();
+    }
 });

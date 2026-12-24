@@ -31,10 +31,13 @@ const KEY_SIZE = 32;
  */
 export type RoomRecipeActions = {
     onOpen: () => void;
+    /** Whether this recipe is the one shown beside the room. Absent where nothing is. */
+    selected?: boolean;
     onLongPress: () => void;
     onBrew?: () => void;
     onShare: () => void;
-    onWrite: () => void;
+    /** Absent on a device that writes no cards. */
+    onWrite?: () => void;
     onDuplicate: () => void;
     onDelete: () => void;
     onToggleFavourite?: () => void;
@@ -208,6 +211,7 @@ export default function ShelfRoom({
                                     onHistory={acts.onHistory}
                                     onEasyMode={acts.onEasyMode}
                                     slotMarker={acts.slotMarker}
+                                    selected={acts.selected}
                                     editing={editing}/>
                             );
                         })}

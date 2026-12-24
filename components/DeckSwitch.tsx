@@ -14,6 +14,8 @@ type Props = {
     /** The recipe's accent, filling the active half. */
     accent?: string;
     onChange: (deck: Deck) => void;
+    /** Brew settings and stages are on screen together, so one tab stands for both. */
+    combined?: boolean;
 };
 
 /**
@@ -30,7 +32,7 @@ type Props = {
  * screen reader means by a tab. The segmented rows inside the brew deck pick
  * values, so those are radios.
  */
-export default function DeckSwitch({deck, stageCount, accent, onChange}: Props) {
+export default function DeckSwitch({deck, stageCount, accent, onChange, combined = false}: Props) {
     const appearance = useAppearance();
     const {palette} = appearance;
     const selected = accent === undefined ? appearance.selection : {
@@ -45,7 +47,7 @@ export default function DeckSwitch({deck, stageCount, accent, onChange}: Props) 
     // the extra room its count needs. `flexShrink: 1` keeps a long label
     // narrowing at large text sizes instead of overflowing.
     function segment(value: Deck, label: string, spoken: string) {
-        const active = deck === value;
+        const active = deck === value || (combined && value === "brew" && deck === "stages");
         return (
             <Pressable accessibilityRole="tab" accessibilityLabel={spoken}
                        accessibilityState={{selected: active}}
@@ -73,8 +75,13 @@ export default function DeckSwitch({deck, stageCount, accent, onChange}: Props) 
         <XStack accessibilityRole="tablist" gap={2} padding={3}
                 marginHorizontal="$4" marginTop="$2"
                 backgroundColor={palette.raised} borderRadius="$4">
-            {segment("brew", "BREW", "Brew settings")}
-            {segment("stages", `STAGES · ${stageCount}`, `Stages, ${stageCount}`)}
+            {combined
+                ? segment("brew", `BREW + STAGES · ${stageCount}`,
+                          `Brew settings and stages, ${stageCount}`)
+                : <>
+                    {segment("brew", "BREW", "Brew settings")}
+                    {segment("stages", `STAGES · ${stageCount}`, `Stages, ${stageCount}`)}
+                </>}
             {segment("about", "ABOUT", "About this recipe")}
         </XStack>
     );

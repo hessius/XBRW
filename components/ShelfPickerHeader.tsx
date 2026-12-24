@@ -1,4 +1,5 @@
 import {useAppearance} from "@/hooks/useAppearance";
+import {useCameraCorner} from "@/hooks/useCameraCorner";
 import React from "react";
 import {Pressable} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
@@ -50,9 +51,11 @@ export default function ShelfPickerHeader({
     const appearance = useAppearance();
     const {palette} = appearance;
     const insets = useSafeAreaInsets();
+    const corner = useCameraCorner();
 
     return (
         <YStack backgroundColor={palette.base} paddingTop={insets.top}
+                paddingRight={corner.width} minHeight={corner.height}
                 testID="shelf-picker-header">
             <XStack alignItems="center" gap="$3"
                     paddingHorizontal="$4" paddingTop="$2" paddingBottom="$3">

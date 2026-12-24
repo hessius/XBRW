@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>iPad layout choices</title>
+<meta name="claude:search" content="Decision board for the iPad version of the XBRW++ coffee app. Shows screenshots of the app at iPad window sizes, compares portrait layouts next to each other, and takes one choice and one comment per question; answers are saved. Also known as a layout review or design options page.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#23201d);--ink:light-dark(#141210,#f2eee8);--dim:light-dark(#5d5750,#b0a89e);--line:light-dark(#b9b2a8,#4b443d);--pick:light-dark(#0b6b3a,#6fd39b);--bad:light-dark(#b32c12,#ff8f73);--stage:light-dark(#d5d0c8,#57504a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+header,main{max-width:1320px;margin:auto;padding:24px max(16px,3vw)}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 0 10px}h2{font-size:28px;line-height:1.1;margin:0 0 8px}h3{font-size:18px;margin:28px 0 10px}
+p{margin:0 0 10px;max-width:68ch;color:var(--dim)}
+section{padding:32px 0;border-top:1px solid var(--line)}
+button,textarea{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+button{cursor:pointer}
+button:focus-visible,textarea:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin:14px 0 10px}
+.options button{padding:12px 14px;text-align:left;border-width:2px}
+.options b{display:block;font-weight:700}.options span{color:var(--dim);font-size:15px}
+.options [aria-pressed=true]{border-color:var(--pick)}.options [aria-pressed=true] b::after{content:" (chosen)";color:var(--pick)}
+textarea{width:100%;min-height:52px;padding:10px;resize:vertical;display:block}
+.state{font-size:14px;color:var(--dim);min-height:21px;margin-top:4px}
+#warn{color:var(--bad);font-weight:500}
+.row{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:14px;align-items:start}
+figure{margin:0}figcaption{font-size:15px;margin-top:8px}figcaption small{display:block;font-size:14px;color:var(--dim)}
+.zoom{display:block;width:100%;padding:clamp(6px,1.4vw,18px);background:var(--stage);border:0}
+.zoom img{display:block;margin:auto;max-width:100%;height:auto;border-radius:10px;outline:2px solid #0b0b0c;box-shadow:0 0 0 3px #8d8d92}
+@media(max-width:700px){.row{display:flex;overflow-x:auto;scroll-snap-type:x mandatory}.row figure{flex:0 0 78%;scroll-snap-align:start}}
+dialog{border:0;padding:0;background:var(--stage);color:var(--ink);width:98vw;max-width:98vw;max-height:98vh}dialog::backdrop{background:#000c}
+#stage{display:grid;place-items:center;height:calc(96vh - 48px);padding:14px}#stage img{max-width:100%;max-height:calc(96vh - 76px);border-radius:10px}dialog>button{width:100%;min-height:48px;border-radius:0}
+</style></head><body>
+<header><h1>iPad layout choices</h1>
+<p>There are five questions, each with one choice and one comment. The first option is always the one Claude recommends. Everything saves as you go, and Claude reads it from here.</p>
+<p>These pictures are the app's own screens with demo data, drawn in a browser at iPad window sizes. Fonts and small details differ from a real iPad, and the half, third and quarter sizes are calculated. The layouts you choose will be checked in the iPad simulator afterwards.</p>
+<p id="warn" role="status"></p></header>
+<main id="list"></main>
+<dialog id="big"><div id="stage"></div><button id="close">Close</button></dialog>
+<script>
+{
+const $=i=>document.getElementById(i),el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+const SIZE={l13:[1376,1032,'13-inch, landscape'],l11:[1210,834,'11-inch, landscape'],p11:[834,1210,'11-inch, portrait'],half11:[605,834,'Half of an 11-inch'],third13:[458,1032,'A third of a 13-inch'],quarter13:[688,516,'A quarter of a 13-inch'],quarter11:[605,417,'A quarter of an 11-inch'],min:[375,486,'About the smallest window']};
+const NAME={now:'As the app is now',side:'Side by side',stack:'Stacked'};
+const three=(v,first=v)=>[[first,'p11','now'],[v,'p11','side'],[v,'p11','stack']];
+const sizes=(v,...s)=>s.map(x=>[v,x,'now']);
+const Q=[
+{id:'portrait',title:'How should the app look on an upright iPad?',text:'With iPad support simply switched on, an upright iPad gets the phone layout stretched wide. Both alternatives reuse layouts you already approved for the iPhone Duo, side by side from the unfolded phone and stacked from the half folded one. Neither is polished for iPad yet.',
+ options:[['mix','Side by side, live brew stacked','Lists get the full height, and a running brew gets a wide chart.'],['side','Side by side everywhere','The same arrangement as in landscape on every screen.'],['stack','Stacked everywhere','What you look at is on top and the controls are below.']],
+ rows:[['Home, a recipe chosen',three('home-selected','home')],['Recipe editor',three('editor')],['Brew history',three('history')],['Live brew',three('brew')],['Brew finished',three('brew-done')]]},
+{id:'landscape',title:'Is landscape right as it is?',text:'Landscape already gets the layouts from the unfolded iPhone Duo. They hold up, but on a 13-inch iPad the editor and Home leave a lot of empty space.',
+ options:[['fill','Keep it, and fill the 13-inch better','Larger charts and wider columns where there is room.'],['keep','Keep it exactly as it is','The 13-inch looks like the 11-inch with more space.'],['work','Needs something else','Say what in the comment.']],
+ rows:[['Home, a recipe chosen',sizes('home-selected','l13','l11')],['Recipe editor',sizes('editor','l13','l11')],['Brew history',sizes('history','l13','l11')],['Live brew',sizes('brew','l13','l11')]]},
+{id:'narrow',title:'Should narrow windows keep the phone layout?',text:'When the app has half or a third of the screen, it looks like it does on a phone, and that works well.',
+ options:[['phone','Yes, keep the phone layout','Nothing new to learn next to another app.'],['work','Needs something else','Say what in the comment.']],
+ rows:[['Home',sizes('home','half11','third13')],['Recipe editor',sizes('editor','half11','third13')],['Live brew',sizes('brew','half11','third13')]]},
+{id:'small',title:'What should a live brew show in a very small window?',text:'In a quarter window the live brew runs out of height. The stages disappear, and in the lowest windows the figures land on top of the chart. That has to be fixed, so something must go.',
+ options:[['figures','Drop the chart','Keeps water, cup and time large, the current stage and the buttons.'],['chart','Drop the figures','Keeps the chart, the current stage and the buttons.'],['work','Something else','Say what in the comment.']],
+ rows:[['Live brew',sizes('brew','quarter13','quarter11','min')],['Recipe editor, which works by scrolling',sizes('editor','quarter13','quarter11','min')]]},
+{id:'cards',title:'What should happen to recipe cards on iPad?',text:'An iPad cannot read or write recipe cards, because Apple only allows that on iPhone. The buttons for it are Read card on Home and Write in the editor.',
+ options:[['hide','Hide the card buttons','The iPad app is about recipes, brewing and history.'],['explain','Keep them, and explain when tapped','They say that cards need an iPhone.']],rows:[]},
+{id:'other',title:'Anything else?',text:'For example, which release this should go into, or a screen you want to see at another size.',options:[],rows:[]}
+];
+const saved={},ui={},timer={},busy={},dirty={};let db=null;
+const paint=id=>{const u=ui[id],v=saved[id]||{};u.buttons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===v.choice));if(document.activeElement!==u.note&&!dirty[id])u.note.value=v.note||''};
+const save=async id=>{clearTimeout(timer[id]);const u=ui[id];
+ if(!db){u.state.textContent='Not saved yet. Open the page signed in to Claude.';return}
+ if(busy[id]){timer[id]=setTimeout(()=>save(id),300);return}
+ busy[id]=true;u.state.textContent='Saving';const sent={choice:saved[id]?.choice||'',note:u.note.value,at:Date.now()};
+ try{await db.doc('answers/'+id).set(sent);const again=u.note.value!==sent.note||(saved[id]?.choice||'')!==sent.choice;dirty[id]=again;if(again)timer[id]=setTimeout(()=>save(id),300);else{saved[id]=sent;u.state.textContent='Saved'}}
+ catch(e){u.state.textContent='Not saved, try again: '+(e.message||e)}
+ busy[id]=false};
+const picture=([view,size,kind],caption)=>{const [w,h,where]=SIZE[size],src=`img/${view}--${size}--${kind}.webp`,label=kind!=='now'||caption?NAME[kind]:where,alt=`${view}, ${where}, ${NAME[kind]}`;
+ const img=()=>el('img',{src,alt,width:w,height:h}),z=el('button',{className:'zoom',ariaLabel:'Enlarge: '+alt},Object.assign(img(),{loading:'lazy'}));
+ z.onclick=()=>{$('big').showModal();$('stage').replaceChildren(img())};
+ return el('figure',{},z,el('figcaption',{},label,el('small',{textContent:`${w} × ${h} points`})))};
+for(const q of Q){
+ const note=el('textarea',{id:'note-'+q.id,placeholder:'Comment'}),state=el('div',{className:'state'});note.setAttribute('aria-label','Comment: '+q.title);
+ const buttons=q.options.map(([c,t,d])=>{const b=el('button',{type:'button'},el('b',{textContent:t}),el('span',{textContent:d}));b.dataset.c=c;b.setAttribute('aria-pressed',false);b.onclick=()=>{saved[q.id]={...saved[q.id],choice:saved[q.id]?.choice===c?'':c};dirty[q.id]=true;paint(q.id);save(q.id)};return b});
+ note.oninput=()=>{dirty[q.id]=true;state.textContent='';clearTimeout(timer[q.id]);timer[q.id]=setTimeout(()=>save(q.id),900)};note.onblur=()=>{if(dirty[q.id])save(q.id)};
+ ui[q.id]={buttons,note,state};
+ $('list').append(el('section',{id:q.id},el('h2',{textContent:q.title}),el('p',{textContent:q.text}),...(buttons.length?[el('div',{className:'options'},...buttons)]:[]),note,state,
+  ...q.rows.flatMap(([t,pics])=>{const r=el('div',{className:'row'},...pics.map(p=>picture(p,q.id==='portrait')));r.style.setProperty('--n',pics.length);return[el('h3',{textContent:t}),r]})));
+}
+$('close').onclick=()=>$('big').close();$('big').onclick=e=>{if(e.target===$('big')||e.target===$('stage'))$('big').close()};
+(async()=>{db=window.claude?await claude.use('db'):null;if(!db){$('warn').textContent='Answers cannot be saved in this view. Open the page signed in to Claude.';return}
+ for(const id in ui)if(dirty[id])save(id);
+ db.collection('answers').onSnapshot(s=>{for(const d of s.docs)if(ui[d.id]&&!dirty[d.id]){saved[d.id]=d.data();paint(d.id)}},e=>{$('warn').textContent='Saved answers did not load: '+(e.message||e)})})();
+}
+</script></body></html>

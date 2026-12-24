@@ -231,6 +231,11 @@ export function cupLineFor(accent: string): string {
 }
 
 export type Palette = {readonly [K in keyof typeof palette]: string};
+/** Which clock reads over an accent: the one in the accent's own ink. */
+export function clockStyleOver({text}: AccentForeground): "light" | "dark" {
+    return text === WHITE ? "light" : "dark";
+}
+
 export type AccentForeground = {readonly [K in keyof typeof onAccent]: string};
 export type ControlPair = Readonly<{
     fill: string; ink: string; pressedFill: string; pressedInk: string;

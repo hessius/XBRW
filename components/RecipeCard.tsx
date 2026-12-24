@@ -8,6 +8,7 @@ import DotMatrixText, {DOTO_MAX_FONT_SCALE} from "@/components/DotMatrixText";
 import PourProfile, {PROFILE_BLEED} from "@/components/PourProfile";
 import {TILE_PHOTO_SIZE, PHOTO_GAP, metadataPhotoFits, type Rect} from "@/library/recipePictureLayout";
 import RecipePhoto from "@/components/RecipePhoto";
+import SelectionRing from "@/components/SelectionRing";
 import SlotMarker from "@/components/SlotMarker";
 import Recipe from "@/library/Recipe";
 import {evidenceLine, isSet, spokenEvidence} from "@/library/recipeEvidence";
@@ -191,6 +192,8 @@ type Props = {
     bagBadge?: BagBadge;
     slotMarker?: SlotMarkerValue;
     onEasyMode?: () => void;
+    /** Whether this recipe is the one shown beside the list. Absent where nothing is. */
+    selected?: boolean;
 };
 
 /**
@@ -220,7 +223,8 @@ export default function RecipeCard({
     onLongPress,
     onHistory,
     slotMarker,
-    onEasyMode
+    onEasyMode,
+    selected
 }: Props) {
     const appearance = useAppearance();
     const colour = appearance.recipe(resolveAccent(recipe));
@@ -356,6 +360,7 @@ export default function RecipeCard({
             accessible
             accessibilityRole="button"
             accessibilityLabel={summary}
+            accessibilityState={selected === undefined ? undefined : {selected}}
             accessibilityActions={actions}
             onPress={onPress}
             onLongPress={onLongPress}
@@ -532,6 +537,7 @@ export default function RecipeCard({
                         </XStack>
                     )}
                 </XStack>
+                {selected && <SelectionRing radius="$8"/>}
             </YStack>
         </Pressable>
     );

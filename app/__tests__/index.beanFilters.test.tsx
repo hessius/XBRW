@@ -1,5 +1,5 @@
 import React from "react";
-import {AccessibilityInfo} from "react-native";
+import {AccessibilityInfo, StyleSheet} from "react-native";
 import {act, fireEvent, screen, waitFor, within} from "@testing-library/react-native";
 
 import HomeScreen from "@/app/index";
@@ -9,7 +9,11 @@ import type {ProfileField} from "@/library/beanProfile";
 import type {LibraryQuery} from "@/library/libraryQuery";
 import type {SettingsStorage} from "@/library/Settings";
 import {Settings} from "@/library/Settings";
+import {beAnIPad, PAD_LANDSCAPE, PAD_UPRIGHT, restorePlatform} from "@/test-utils/ipad";
 import {renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
+import type {StoredBrew} from "@/library/BrewDatabase";
+import {brewRecordFixture} from "@/test-utils/brewRecordMocks";
+import {FOLDED, halfFold, UPRIGHT, fold, restoreWindow, setWindow, UNFOLDED} from "@/test-utils/foldable";
 
 const mockPush = jest.fn();
 
@@ -109,6 +113,7 @@ let mockBeanVocabulary = [
 ];
 
 const mockVocabularyRead = jest.fn();
+let mockBrews: StoredBrew[] = [];
 
 jest.mock("@/library/BrewDatabase", () => ({
     __esModule: true,
@@ -116,7 +121,8 @@ jest.mock("@/library/BrewDatabase", () => ({
         beanVocabulary: () => {
             mockVocabularyRead();
             return mockBeanVocabulary;
-        }
+        },
+        brewsFor: () => mockBrews
     }))
 }));
 
@@ -383,5 +389,158 @@ describe("HomeScreen bean filters: the vocabulary follows the user", () => {
 
         await waitFor(() =>
             expect(mockVocabularyRead.mock.calls.length).toBeGreaterThan(1));
+    });
+});
+
+describe("the library on an unfolded phone", () => {
+    const names = ["Guji Washed", "Nyeri Natural"];
+    let recipes: Recipe[];
+    beforeEach(() => {
+        mockPush.mockClear();
+        mockShareIntentState = {
+            hasShareIntent: false, shareIntent: {}, resetShareIntent: jest.fn()
+        };
+        setWindow(UNFOLDED);
+        recipes = names.map(named);
+        recipes.forEach((recipe, i) => { recipe.uuid = `recipe-${i}`; });
+    });
+    afterEach(restoreWindow);
+    const open = () => renderWithProviders(
+        <HomeScreen db={store(recipes) as never} settings={new Settings(memoryStorage())}/>);
+
+    it("shows a tapped recipe beside the list instead of opening it", async () => {
+        await open();
+        expect(screen.getByTestId("overview-prompt")).toBeTruthy();
+        expect(screen.queryByTestId("action-edit")).toBeNull();
+        await fireEvent.press(screen.getByLabelText(new RegExp(`^${names[1]},`)));
+        expect(screen.getByTestId("overview-name")).toHaveTextContent(names[1]);
+        expect(mockPush).not.toHaveBeenCalled();
+        await fireEvent.press(screen.getByTestId("action-edit"));
+        expect(mockPush).toHaveBeenCalledTimes(1);
+    });
+
+    it("has no BREW without a machine", async () => {
+        await open();
+        await fireEvent.press(screen.getByLabelText(new RegExp(`^${names[1]},`)));
+        expect(screen.queryByTestId("action-brew")).toBeNull();
+        expect(screen.getByTestId("action-write")).toBeTruthy();
+    });
+
+    it("remembers the recipe through a fold, and draws the plain list folded", async () => {
+        await open();
+        await fireEvent.press(screen.getByLabelText(new RegExp(`^${names[1]},`)));
+        await fold(FOLDED);
+        expect(screen.queryByTestId("home-overview")).toBeNull();
+        expect(screen.queryByTestId("home-rail")).toBeNull();
+        await fold(UNFOLDED);
+        expect(screen.getByTestId("overview-name")).toHaveTextContent(names[1]);
+        expect(mockPush).not.toHaveBeenCalled();
+    });
+
+    it("keeps the header's buttons on the rail, chosen recipe or not", async () => {
+        await open();
+        const rail = within(screen.getByTestId("home-rail"));
+        await fireEvent.press(rail.getByLabelText("Settings"));
+        expect(mockPush).toHaveBeenCalledWith("/settings");
+        expect(rail.getByLabelText("Brew history")).toBeTruthy();
+        // Once each: the tiles they replace are not over the list as well.
+        for (const label of ["Read a card", "Import a recipe", "Create a recipe"]) {
+            expect(screen.getAllByLabelText(label, {includeHiddenElements: true})).toHaveLength(1);
+            expect(rail.getByLabelText(label)).toBeTruthy();
+        }
+        expect(screen.queryByTestId("home-header")).toBeNull();
+    });
+
+    it("puts the library above the recipe when standing half folded", async () => {
+        setWindow(UPRIGHT);
+        await open();
+        expect(screen.queryByTestId("home-overview")).toBeNull();
+        await halfFold(true);
+        expect(screen.getByTestId("home-header")).toBeTruthy();
+        await fireEvent.press(screen.getByLabelText(new RegExp(`^${names[1]},`)));
+        expect(mockPush).not.toHaveBeenCalled();
+        expect(StyleSheet.flatten(screen.getByTestId("home-overview").props.style).top)
+            .toBeGreaterThan(UPRIGHT.height / 2);
+        expect(StyleSheet.flatten(screen.getByTestId("home-content").props.style).paddingBottom)
+            .toBeGreaterThan(UPRIGHT.height / 2);
+    });
+});
+
+describe("the library on an iPad", () => {
+    let recipe: Recipe;
+    beforeEach(() => {
+        mockPush.mockClear();
+        mockShareIntentState = {
+            hasShareIntent: false, shareIntent: {}, resetShareIntent: jest.fn()
+        };
+        beAnIPad();
+        recipe = named("Guji Washed");
+        recipe.uuid = "recipe-0";
+    });
+    afterEach(() => {
+        mockBrews = [];
+        restorePlatform();
+        restoreWindow();
+    });
+    const open = async (window: {width: number; height: number}) => {
+        setWindow(window);
+        await renderWithProviders(
+            <HomeScreen db={store([recipe]) as never} settings={new Settings(memoryStorage())}/>);
+    };
+
+    it.each([
+        ["on its side", PAD_LANDSCAPE], ["upright", PAD_UPRIGHT], ["in a narrow window", FOLDED]
+    ])("offers no card anywhere %s", async (_name, window) => {
+        await open(window);
+        expect(screen.queryByLabelText("Read a card", {includeHiddenElements: true})).toBeNull();
+        expect(screen.getAllByLabelText("Import a recipe", {includeHiddenElements: true}))
+            .not.toHaveLength(0);
+        if (window === FOLDED) return;
+        await fireEvent.press(screen.getByLabelText(/^Guji Washed,/));
+        expect(screen.getByTestId("overview-name")).toHaveTextContent("Guji Washed");
+        expect(screen.queryByTestId("action-write")).toBeNull();
+    });
+
+    it("shows what is known about the recipe under its graph, and opens a brew", async () => {
+        recipe.description = "Cooler last pour.";
+        recipe.tags = ["Filter"];
+        recipe.source = "import";
+        recipe.sharedBy = "A friend";
+        mockBrews = [{...brewRecordFixture, id: "brew-7"}];
+        await open(PAD_LANDSCAPE);
+        await fireEvent.press(screen.getByLabelText(/^Guji Washed,/));
+        const more = within(screen.getByTestId("overview-more"));
+        expect(more.getByText("Cooler last pour.")).toBeTruthy();
+        expect(more.getByText("Filter")).toBeTruthy();
+        expect(more.getByText("Arrived from A friend")).toBeTruthy();
+        const brews = within(screen.getByTestId("overview-brews"));
+        await fireEvent.press(brews.getAllByRole("button")[0]);
+        expect(mockPush).toHaveBeenCalledWith("/brewRecord?id=brew-7");
+    });
+
+    it.each([750, 1000])("gives the table of brews room for a whole date in a pane of %i", async (width) => {
+        recipe.description = "Cooler last pour.";
+        mockBrews = [{...brewRecordFixture, id: "brew-7"}];
+        // Brewed, which the pane only learns from the library's evidence.
+        const brewed = {...store([recipe]), brewEvidence: () => ({
+            "recipe-0": {brews: 1, avgRating: 0, lastBrewedAt: 1}
+        })};
+        setWindow(PAD_UPRIGHT);
+        await renderWithProviders(<HomeScreen settings={new Settings(memoryStorage())}
+            db={brewed as never}/>);
+        await fireEvent.press(screen.getByLabelText(/^Guji Washed,/));
+        await fireEvent(screen.getByTestId("recipe-overview"), "layout",
+            {nativeEvent: {layout: {x: 0, y: 0, width, height: 590}}});
+        const [brews, details] = screen.getByTestId("overview-more").children
+            .map((column) => StyleSheet.flatten((column as unknown as {props: {style: object}}).props.style) as {width: number});
+        expect(brews.width).toBeGreaterThanOrEqual(420);
+        expect(brews.width + details.width + 24).toBe(width - 40);
+    });
+
+    it("draws no empty headings for a recipe that says nothing", async () => {
+        await open(PAD_LANDSCAPE);
+        await fireEvent.press(screen.getByLabelText(/^Guji Washed,/));
+        expect(screen.queryByTestId("overview-details")).toBeNull();
+        expect(screen.queryByTestId("overview-brews")).toBeNull();
     });
 });

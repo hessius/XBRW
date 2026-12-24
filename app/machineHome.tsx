@@ -4,10 +4,11 @@ import {useLocalSearchParams} from "expo-router";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import MachineDetailSheet from "@/components/MachineDetailSheet";
 import ForgetMachineSheet from "@/components/ForgetMachineSheet";
-import MachineSettingsList, {machineSettingRoute} from "@/components/MachineSettingsList";
+import MachineSettingsList, {machineSettingRoute, type SettingGroups} from "@/components/MachineSettingsList";
 import MachineTools from "@/components/MachineTools";
 import ScreenHeader from "@/components/ScreenHeader";
 import SettingsActionRow from "@/components/SettingsActionRow";
+import SettingsColumns from "@/components/SettingsColumns";
 import SettingsSection from "@/components/SettingsSection";
 import {notify} from "@/components/XbrwToast";
 import {useAppearance} from "@/hooks/useAppearance";
@@ -15,6 +16,7 @@ import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {useMachine} from "@/hooks/useMachine";
 import {useSavedMachines} from "@/hooks/useSavedMachines";
 import router from "@/hooks/steadyRouter";
+import {MACHINE_SETTING_GROUPS} from "@/library/machine/settingEditor";
 import type MachineControls from "@/library/machine/MachineControls";
 import {resolveControlModel} from "@/library/machine/controlCapabilities";
 import {machineLabel, type SavedMachine} from "@/library/machine/savedMachines";
@@ -55,6 +57,11 @@ function MachinePage({entry, index, controls}: {
         );
     }
 
+    const settingsList = (groups: SettingGroups) => (
+        <MachineSettingsList identity={identity} controls={controls} groups={groups}
+            onSelect={setting => router.push(machineSettingRoute(entry.id, setting))}/>
+    );
+
     return <>
         <YStack testID="machine-home-content" flex={1} backgroundColor={palette.base}
             accessibilityElementsHidden={covered}
@@ -64,6 +71,7 @@ function MachinePage({entry, index, controls}: {
             <ScrollView flex={1} contentContainerStyle={{
                 padding: 16, paddingBottom: Math.max(insets.bottom, 16), gap: 20
             }}>
+                <SettingsColumns start={<YStack gap={20}>
                 <SettingsSection title="Use">
                     <YStack padding="$3"><MachineTools machineId={entry.id} disabled={!linked}/></YStack>
                     <SettingsActionRow label="Easy Mode slots"
@@ -74,8 +82,9 @@ function MachinePage({entry, index, controls}: {
                             if (easyModeAllowed) router.push("/easyMode");
                         }}/>
                 </SettingsSection>
-                <MachineSettingsList identity={identity} controls={controls}
-                    onSelect={setting => router.push(machineSettingRoute(entry.id, setting))}/>
+                {settingsList(MACHINE_SETTING_GROUPS.slice(0, 1))}
+                </YStack>} end={<YStack gap={20} paddingTop="$4">
+                {settingsList(MACHINE_SETTING_GROUPS.slice(1))}
                 <SettingsSection title="This machine">
                     <YStack gap="$2" padding="$4">
                         <Text color={palette.dim}>
@@ -97,6 +106,7 @@ function MachinePage({entry, index, controls}: {
                         detail="Name, model, colour and connection order."
                         onPress={() => setManaging(true)}/>
                 </SettingsSection>
+                </YStack>}/>
             </ScrollView>
         </YStack>
         <MachineDetailSheet machineId={managing ? entry.id : null}

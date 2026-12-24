@@ -1,4 +1,4 @@
-import {allocateBands, BAR_CAP, BAR_FLOOR, BAR_MAX, GAP_CAP, GAP_FLOOR,
+import {allocateBands, BAR_CAP, BAR_FLOOR, BAR_MAX, columnBands, GAP_CAP, GAP_FLOOR,
         GAP_MAX, summaryBands, SUMMARY_BANDS, TRACE_CAP, TRACE_FLOOR,
         TRACE_MAX} from "@/library/brew/bands";
 
@@ -234,5 +234,35 @@ describe("summaryBands", () => {
 
     it("keeps today's bands for a ladder with no stages", () => {
         expect(summaryBands(800, 0)).toEqual(SUMMARY_BANDS);
+    });
+});
+
+describe("columnBands", () => {
+    const TEXT = 15;
+    const LINE = 14;
+    const used = (bands: {barHeight: number; rungGap: number}, rungs: number) =>
+        rungs * (Math.max(bands.barHeight, TEXT) + bands.rungGap + LINE);
+
+    it("fits nine stages in the column of an unfolded phone", () => {
+        const bands = columnBands(520, 9, TEXT, LINE);
+        expect(bands.scrolls).toBe(false);
+        expect(used(bands, 9)).toBeLessThanOrEqual(520);
+        expect(bands.rungGap).toBeGreaterThan(GAP_FLOOR);
+    });
+
+    it("draws the bars at their ceiling where there is room", () => {
+        expect(columnBands(900, 4, TEXT, LINE)).toEqual({
+            barHeight: BAR_MAX, rungGap: GAP_MAX, scrolls: false
+        });
+    });
+
+    it("scrolls when even the floors do not fit", () => {
+        expect(columnBands(300, 20, TEXT, LINE)).toEqual({
+            barHeight: TEXT, rungGap: GAP_FLOOR, scrolls: true
+        });
+    });
+
+    it("has bands before anything is measured", () => {
+        expect(columnBands(0, 5, TEXT, LINE)).toEqual({...SUMMARY_BANDS, scrolls: false});
     });
 });

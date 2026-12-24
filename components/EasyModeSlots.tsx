@@ -13,6 +13,7 @@ import {slotSourceRecipe, slotRecipeProblem as recipeProblem} from "@/library/sl
 import {searchRoasterRecipes, type RoasterRecipeChoice, type SubscribedCatalogue} from "@/library/roasterSearch";
 import type {MachineModel} from "@/library/machine/machineModel";
 import {useBottomInset} from "@/hooks/useBottomInset";
+import {useWideLayout} from "@/hooks/useWideLayout";
 import type {SlotAttempt} from "@/hooks/useEasyModeSlots";
 import {useLiveBrewBarGuard} from "@/hooks/useLiveBrewBarGuard";
 import EasyModeSlotCard, {teaSlotFigures} from "@/components/EasyModeSlotCard";
@@ -347,6 +348,7 @@ export default function EasyModeSlots({
     const focusOrigin = useRef<React.RefObject<React.ComponentRef<typeof Button> | null> | null>(null);
     const wasCovered = useRef(false);
     const bottomInset = useBottomInset();
+    const wide = useWideLayout().wide !== null;
     const currentAttempt: SlotAttempt | null = attempt === null && running
         ? {deviceId, serial: serial ?? record.journal?.serial ?? null, operation: "write", status: "writing"}
         : attempt?.deviceId === deviceId
@@ -522,14 +524,17 @@ export default function EasyModeSlots({
                             }}><DotMatrixText fontSize={12} weight="bold">{onDismissWrite ? "STOP THIS WRITE" : "CANCEL THIS WRITE"}</DotMatrixText></Button>
                         <Text color={palette.dim} fontSize={12}>Finish or cancel this write to brew from the app.</Text>
                     </YStack>}
-                    {journal === null && SLOT_NAMES.map((name, index) => {
+                    {journal === null && <YStack testID="easy-mode-slots" gap={10}
+                        // Three across where there is room for all three.
+                        flexDirection={wide ? "row" : "column"}>
+                    {SLOT_NAMES.map((name, index) => {
                         const slotIndex = index as SlotIndex;
                         const snapshot = (showingWrittenProbe
                                 ? record.written?.slots[index] : undefined) ?? record.drafts[index];
                         const current = snapshot === null ? undefined : slotSourceRecipe(snapshot, recipes);
                         const status = snapshot === null || isTeaProbeSnapshot(snapshot)
                             ? null : snapshotStatus(snapshot, current);
-                        return <EasyModeSlotCard key={name} index={slotIndex} snapshot={snapshot}
+                        return <View key={name} style={wide ? {flex: 1} : undefined}><EasyModeSlotCard index={slotIndex} snapshot={snapshot}
                             needsWrite={!showingWrittenProbe && slotNeedsWrite(record, slotIndex)} status={status}
                             recovery={false} locked={locked}
                             updateProblem={status === "edited" && current !== undefined ? recipeProblem(current) : null}
@@ -550,8 +555,9 @@ export default function EasyModeSlots({
                                     deviceId, index: slotIndex, model: machineModel, serial: serial ?? null
                                 });
                             }}
-                            onUpdate={() => { if (current !== undefined) onAssign(slotIndex, current); }}/>;
+                            onUpdate={() => { if (current !== undefined) onAssign(slotIndex, current); }}/></View>;
                     })}
+                    </YStack>}
                 </ScrollView>
                 {journal === null && placing === undefined && <ScrollView testID="easy-mode-actions" nestedScrollEnabled
                     style={{flexGrow: 0, flexShrink: 1, maxHeight: "60%", backgroundColor: palette.base,

@@ -38,6 +38,8 @@ export type QuickEditPanelProps = {
     accent: string;
     temperatureUnit: TemperatureUnit;
     onChange: (adjustments: QuickEditAdjustments) => void;
+    /** Two knobs side by side, for a wide screen, which is a short one. */
+    twoColumns?: boolean;
     renderBrewAction?: (brewability: QuickEditPanelBrewability) => React.ReactNode;
 };
 
@@ -127,7 +129,8 @@ function baselineDetail(
 }
 
 export default function QuickEditPanel({
-    recipe, adjustments, accent, temperatureUnit, onChange, renderBrewAction
+    recipe, adjustments, accent, temperatureUnit, onChange, twoColumns = false,
+    renderBrewAction
 }: QuickEditPanelProps) {
     "use no memo";
     const appearance = useAppearance();
@@ -150,6 +153,8 @@ export default function QuickEditPanel({
         brewable: problems.length === 0,
         problems
     };
+
+    const column = twoColumns ? {flex: 1} : {};
 
     return (
         <YStack testID="quick-edit-panel" gap="$3" padding="$4"
@@ -174,7 +179,10 @@ export default function QuickEditPanel({
             </XStack>
 
             <YStack gap="$1" borderTopWidth={1} borderBottomWidth={1}
-                    borderColor={palette.line} paddingVertical="$1">
+                    borderColor={palette.line} paddingVertical="$1"
+                    flexDirection={twoColumns ? "row" : "column"}
+                    columnGap={twoColumns ? "$5" : undefined}>
+                <YStack testID="quick-edit-amounts" gap="$1" {...column}>
                 <QuickEditRow label="DOSE" fontScale={fontScale}
                               detail={baselineDetail(
                                   recipe, "dose", adjustments.dose !== undefined, fontScale, palette.dim
@@ -215,6 +223,8 @@ export default function QuickEditPanel({
                     </QuickEditRow>
                 )}
 
+                </YStack>
+                <YStack testID="quick-edit-grind-and-heat" gap="$1" {...column}>
                 {grindBounds !== null && (
                     <QuickEditRow label="GRIND" fontScale={fontScale}
                                   detail={baselineDetail(
@@ -252,6 +262,7 @@ export default function QuickEditPanel({
                                  0
                              ))}/>
                 </QuickEditRow>
+                </YStack>
             </YStack>
 
             {explainer !== null && (

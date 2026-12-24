@@ -381,3 +381,22 @@ describe("QuickEditPanel", () => {
         expect(onChange).toHaveBeenCalledWith({});
     });
 });
+
+describe("QuickEditPanel on a wide screen", () => {
+    const panel = (twoColumns: boolean) => (
+        <QuickEditPanel recipe={coffeeRecipe()} adjustments={{}} accent={accents.coffee[0]}
+                        temperatureUnit="C" twoColumns={twoColumns} onChange={() => {}}/>
+    );
+
+    it("stands its knobs in two columns, and keeps them when it folds", async () => {
+        const view = await renderWithProviders(panel(true));
+        const parent = () => StyleSheet.flatten(
+            screen.getByTestId("quick-edit-amounts").parent?.props.style);
+        expect(parent().flexDirection).toBe("row");
+        expect(within(screen.getByTestId("quick-edit-amounts")).getByText("RATIO")).toBeTruthy();
+        expect(within(screen.getByTestId("quick-edit-grind-and-heat")).getByText("TEMP OFFSET"))
+            .toBeTruthy();
+        await view.rerender(panel(false));
+        expect(parent().flexDirection).toBe("column");
+    });
+});

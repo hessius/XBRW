@@ -54,12 +54,18 @@ describe("native release configuration", () => {
         expect(Object.keys(appConfig.expo.ios.infoPlist).sort()).toEqual([
             "NSCameraUsageDescription",
             "NSPhotoLibraryUsageDescription",
-            "UIBackgroundModes"
+            "UIBackgroundModes",
+            "UIViewControllerBasedStatusBarAppearance"
         ]);
         expect(appConfig.expo.ios.infoPlist.NSCameraUsageDescription)
             .toMatch(/BrewMind/);
         expect(appConfig.expo.ios.infoPlist.NSPhotoLibraryUsageDescription)
             .toMatch(/BrewMind/);
+    });
+
+    /** Without it iOS never asks a screen whether to hide the clock. */
+    it("lets each screen decide about the status bar", () => {
+        expect(appConfig.expo.ios.infoPlist.UIViewControllerBasedStatusBarAppearance).toBe(true);
     });
 
     /**
@@ -103,4 +109,11 @@ describe("native release configuration", () => {
         expect(entry).toBeDefined();
         expect(entry?.[1]).not.toHaveProperty("modes");
     });
+});
+
+it("runs on an iPad at its own size, in a window of any shape", () => {
+    expect(appConfig.expo.ios.supportsTablet).toBe(true);
+    // Either would letterbox the app, or keep it out of Split View.
+    expect(appConfig.expo.ios).not.toHaveProperty("requireFullScreen");
+    expect(appConfig.expo.ios.infoPlist).not.toHaveProperty("UISupportedInterfaceOrientations~ipad");
 });

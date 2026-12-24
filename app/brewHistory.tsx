@@ -1,13 +1,16 @@
 import {useFocusEffect, useLocalSearchParams} from "expo-router";
 import router from "@/hooks/steadyRouter";
-import React, {useRef, useState} from "react";
+import React, {useEffect, useRef, useState} from "react";
+import {BackHandler, Keyboard, useWindowDimensions, View} from "react-native";
 import {FlatList} from "react-native-gesture-handler";
 import Swipeable, {type SwipeableMethods} from "react-native-gesture-handler/ReanimatedSwipeable";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {Button, Text, XStack, YStack} from "tamagui";
 
+import BrewRecord from "@/app/brewRecord";
 import BrewHistoryRow from "@/components/BrewHistoryRow";
 import BrewHistoryControls, {BrewHistorySortSheet} from "@/components/BrewHistoryControls";
+import BrewTableRow, {BrewTableHeader} from "@/components/BrewTableRow";
 import DotIcon from "@/components/DotIcon";
 import DotMatrixText from "@/components/DotMatrixText";
 import ExportButton from "@/components/ExportButton";
@@ -19,7 +22,9 @@ import {useBrewBatchHandoff} from "@/hooks/useBrewBatchHandoff";
 import {useBrewHistory} from "@/hooks/useBrewHistory";
 import {useBrewHistoryQuery} from "@/hooks/useBrewHistoryQuery";
 import {useLiveBrew} from "@/hooks/useLiveBrew";
+import {useWideLayout} from "@/hooks/useWideLayout";
 import type {StoredBrew} from "@/library/BrewDatabase";
+import {historyPanes} from "@/library/wideLayout";
 import {canHandOff} from "@/library/brew/handoff/targets";
 import {queryBrewHistory, type HistorySort, type HistorySortDirection} from "@/library/brew/historyQuery";
 import {UNCLIPPED_LIST} from "@/constants/lists";
@@ -246,13 +251,16 @@ function SwipeableBrewRow({
     onPress,
     onDeleteRequest,
     selecting,
-    selected
+    selected,
+    table
 }: {
     brew: StoredBrew;
     onPress: () => void;
     onDeleteRequest: (ref: React.RefObject<SwipeableMethods | null>) => void;
     selecting: boolean;
     selected: boolean;
+    /** Drawn as a table row, on a screen wide enough for the table. */
+    table?: {named: boolean; shown: boolean};
 }) {
     const rowRef = useRef<SwipeableMethods | null>(null);
     return (
@@ -274,12 +282,18 @@ function SwipeableBrewRow({
                     <DeleteTile onPress={() => onDeleteRequest(rowRef)} />
                 </XStack>
             )}>
-            <BrewHistoryRow
+            {table === undefined ? <BrewHistoryRow
                 brew={brew}
                 onPress={onPress}
                 selectionMode={selecting}
                 selected={selected}
-            />
+            /> : <BrewTableRow
+                brew={brew}
+                onPress={onPress}
+                selectionMode={selecting}
+                selected={selected}
+                {...table}
+            />}
         </Swipeable>
     );
 }
@@ -315,6 +329,16 @@ export default function BrewHistory() {
     // differently: one names a brew, the other counts them.
     const [confirmingBatchDelete, setConfirmingBatchDelete] = useState(false);
     const {ratingNoteOpen} = useLiveBrew();
+    // Unfolded, the history is a table with one brew's record beside it. The
+    // record chosen there is kept when the phone is folded, and then fills the
+    // screen the way an opened record does.
+    // Standing half folded, the record's charts have the upper half, and the
+    // lower one, under the hand, holds the table with the rating and exports.
+    const {wide, insets: sides, fold} = useWideLayout();
+    const {width: windowWidth} = useWindowDimensions();
+    const tabled = wide !== null || fold !== null;
+    const [shownId, setShownId] = useState<string | null>(null);
+    const [recordCovered, setRecordCovered] = useState(false);
     // Keep a ref to the currently-open swipeable so it can be closed when the
     // confirmation sheet is dismissed without deleting.
     const swipeableRef = useRef<SwipeableMethods | null>(null);
@@ -347,6 +371,12 @@ export default function BrewHistory() {
     function handlePress(brew: StoredBrew) {
         if (selecting) {
             toggleSelected(brew.id);
+            return;
+        }
+        if (tabled) {
+            // A note still being typed is saved when its field loses focus.
+            Keyboard.dismiss();
+            setShownId(brew.id);
             return;
         }
         // eslint-disable-next-line react-hooks/purity
@@ -438,6 +468,25 @@ export default function BrewHistory() {
         ? filtered.find((b) => b.id === pendingDeleteId) ?? null
         : null;
 
+    // The brew last chosen, or the first one before any has been. Folded, only
+    // a chosen one is shown: nobody asked for the first.
+    const chosen = filtered.find((brew) => brew.id === shownId);
+    const shown = tabled ? chosen ?? filtered[0] : chosen;
+    const recordFills = !tabled && shown !== undefined;
+    const usable = windowWidth - sides.left - sides.right;
+    const panes = tabled && shown !== undefined ? historyPanes(usable) : null;
+    const listRight = panes === null ? 0 : sides.left + panes.list;
+
+    useEffect(() => {
+        if (!recordFills) return;
+        const back = BackHandler.addEventListener("hardwareBackPress", () => {
+            if (recordCovered) return false;
+            setShownId(null);
+            return true;
+        });
+        return () => back.remove();
+    }, [recordFills, recordCovered]);
+
     // When filtered to one recipe, name it under the heading. Taken from the
     // brew rows themselves (the name at brew time), so a since-renamed recipe
     // does not relabel its own history.
@@ -446,7 +495,8 @@ export default function BrewHistory() {
     // as a sibling of the screen and isolates nothing on its own, so one left
     // out leaves the rows and the selection actions reachable underneath a
     // destructive confirmation -- see `components/XbrwSheet.tsx`.
-    const screenCovered = pendingBrew !== null || confirmingBatchDelete || ratingNoteOpen || sortOpen;
+    const ownSheetOpen = pendingBrew !== null || confirmingBatchDelete || ratingNoteOpen || sortOpen;
+    const screenCovered = ownSheetOpen || recordCovered || recordFills;
 
     return (
         <YStack flex={1} backgroundColor={palette.base}>
@@ -454,6 +504,8 @@ export default function BrewHistory() {
                 The sheets sit outside this subtree, so they never hide
                 themselves. */}
             <YStack {...STABLE_HOST} flex={1} testID="brew-history-content"
+                    paddingLeft={sides.left} paddingRight={sides.right + (panes?.detail ?? 0)}
+                    paddingTop={fold?.bottom ?? 0}
                     accessibilityElementsHidden={screenCovered}
                     importantForAccessibility={screenCovered ? "no-hide-descendants" : "auto"}>
                 <HistoryHeader recipeName={recipeName} count={filtered.length} />
@@ -478,6 +530,8 @@ export default function BrewHistory() {
                     onDelete={() => setConfirmingBatchDelete(true)}
                     onCancel={handleSelectCancel}
                 />}
+                {tabled && filtered.length > 0 && <BrewTableHeader/>}
+                <View testID="brew-history-table" style={{flex: 1}}>
                 <FlatList {...UNCLIPPED_LIST}
                     data={filtered}
                     keyExtractor={(item) => item.id}
@@ -488,12 +542,17 @@ export default function BrewHistory() {
                             onDeleteRequest={(ref) => handleDeleteRequest(item, ref)}
                             selecting={selecting}
                             selected={selectedIds.includes(item.id)}
+                            table={!tabled ? undefined : {
+                                named: recipeUuid === undefined, shown: item.id === shown?.id
+                            }}
                         />
                     )}
                     // The last row scrolls clear of the navigation bar or
                     // home indicator, the way the library's does. The mini bar
                     // is silent here, so nothing else takes the inset.
-                    contentContainerStyle={{paddingTop: 8, paddingBottom: 8 + insets.bottom}}
+                    contentContainerStyle={{
+                        paddingTop: tabled ? 0 : 8, paddingBottom: 8 + insets.bottom
+                    }}
                     ListEmptyComponent={
                         <YStack padding="$4" alignItems="center" gap="$2">
                             <DotMatrixText fontSize={14} weight="bold" letterSpacing={1.6}
@@ -514,7 +573,32 @@ export default function BrewHistory() {
                         </YStack>
                     }
                 />
+                </View>
             </YStack>
+
+            {/* Before the history's own sheets, which have to cover it. */}
+            {shown !== undefined && (
+                <View testID="brew-history-record" pointerEvents="box-none"
+                      style={{position: "absolute", top: 0, right: 0, bottom: 0, left: 0}}>
+                    <BrewRecord key={shown.id} embedded={{
+                        id: shown.id,
+                        area: panes === null ? null
+                            : fold === null ? {left: listRight, width: panes.detail}
+                            : {left: sides.left, width: usable, height: fold.top},
+                        aside: panes === null || fold === null ? undefined
+                            : {top: fold.bottom, left: listRight, width: panes.detail},
+                        covered: ownSheetOpen,
+                        onBack: () => setShownId(null),
+                        onCovered: setRecordCovered,
+                        onJudged: () => {
+                            // Pinned, so a rating that reorders the table does
+                            // not swap the record under the person rating it.
+                            setShownId(shown.id);
+                            refresh();
+                        }
+                    }}/>
+                </View>
+            )}
 
             <BrewHistorySortSheet open={sortOpen} onOpenChange={setSortOpen}
                 sort={historyQuery.query.sort} direction={historyQuery.query.direction}
