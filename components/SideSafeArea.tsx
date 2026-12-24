@@ -18,8 +18,12 @@ const OWN_SIDES: ReadonlySet<string> = new Set([
     "index", "editRecipe", "brewHistory", "brewRecord", "brew"
 ]);
 
-/** The least that holds the name, whatever the controls ask for. */
-const MIN_BAR = 32;
+/**
+ * The least width that is the window's three buttons, which take 66. In full
+ * screen, and in a sheet, the same measure answers for the rounded corner of
+ * the display instead: 9 to 14 on the iPads tried.
+ */
+const CONTROLS_MIN_WIDTH = 40;
 
 /**
  * What the last screen measured, for the next one to start from: a pushed
@@ -57,7 +61,7 @@ export default function SideSafeArea({route, children}: Props) {
 
     // The brew screen can be a sheet that starts lower down, so it measures first.
     const [controls, setControls] = useState(route === "brew" ? NO_CORNER : lastControls);
-    const bar = controls.width > 0 ? Math.max(controls.height, MIN_BAR) : 0;
+    const bar = controls.width >= CONTROLS_MIN_WIDTH ? controls.height : 0;
 
     const own = OWN_SIDES.has(route);
     const clearTop = Math.max(top, bar, folding ? HIDDEN_STATUS_TOP : 0);
@@ -87,7 +91,7 @@ export default function SideSafeArea({route, children}: Props) {
                     </CameraCornerContext.Provider>
                 </SafeAreaFrameContext.Provider>
             </SafeAreaInsetsContext.Provider>
-            {bar > 0 && <WindowTitleBar height={bar} clear={controls.width}/>}
+            {bar > 0 && <WindowTitleBar height={bar} top={top} clear={controls.width}/>}
             {WindowControlsView !== null && (
                 <WindowControlsView style={StyleSheet.absoluteFill} pointerEvents="none"
                                     onControls={({nativeEvent: {width: w, height: h}}) => {

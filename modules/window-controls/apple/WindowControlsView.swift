@@ -2,8 +2,9 @@ import ExpoModulesCore
 import UIKit
 
 /// Fills a screen, draws nothing, and reports the size of the top leading
-/// corner that the window controls of iPadOS 26 cover. Zero when they cover
-/// none of it: on an iPhone, in full screen, or in a sheet that starts lower.
+/// corner that iPadOS 26 asks content to keep out of. Where the window controls
+/// are not drawn that is the rounded corner of the display or the sheet, which
+/// is far narrower, and it is for the app to tell the two apart. Zero on iPhone.
 public final class WindowControlsView: ExpoView {
   let onControls = EventDispatcher()
 

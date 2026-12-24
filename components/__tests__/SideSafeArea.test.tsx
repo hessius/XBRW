@@ -62,15 +62,26 @@ describe("SideSafeArea", () => {
         it("names the app beside them, and moves the header below", async () => {
             await show("settings", WINDOW, {top: 10, right: 0});
             expect(screen.queryByTestId("window-title-bar")).toBeNull();
-            await report(84, 40);
+            await report(66, 53);
             expect(screen.getByTestId("window-title-bar")).toBeTruthy();
             expect(screen.getByLabelText("XBRW++")).toBeTruthy();
-            expect(screen.getByTestId("insets")).toHaveTextContent("40/0/700");
+            // Level with the buttons, which stand below the safe area.
+            expect(StyleSheet.flatten(screen.getByTestId("window-title-bar").props.style))
+                .toEqual(expect.objectContaining({height: 53, paddingTop: 10}));
+            expect(screen.getByTestId("insets")).toHaveTextContent("53/0/700");
         });
+
+        it.each([[9.5, 32], [14, 32], [11, 11]])(
+            "takes %d wide for the display's rounded corner, not for buttons", async (w, h) => {
+                await show("settings", WINDOW, {top: 10, right: 0});
+                await report(w, h);
+                expect(screen.queryByTestId("window-title-bar")).toBeNull();
+                expect(screen.getByTestId("insets")).toHaveTextContent("10/0/700");
+            });
 
         it("goes away in full screen", async () => {
             await show("settings", WINDOW, {top: 10, right: 0});
-            await report(84, 40);
+            await report(66, 53);
             await report(0, 0);
             expect(screen.queryByTestId("window-title-bar")).toBeNull();
             expect(screen.getByTestId("insets")).toHaveTextContent("10/0/700");
@@ -78,7 +89,7 @@ describe("SideSafeArea", () => {
 
         it("lets the brew screen measure for itself, as it can start lower", async () => {
             await show("settings", WINDOW, {top: 10, right: 0});
-            await report(84, 40);
+            await report(66, 53);
             await screen.unmount();
             await show("brew", WINDOW, {top: 10, right: 0});
             expect(screen.queryByTestId("window-title-bar")).toBeNull();
