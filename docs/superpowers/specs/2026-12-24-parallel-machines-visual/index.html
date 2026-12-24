@@ -33,7 +33,7 @@ dialog{border:0;padding:0;background:var(--stage);color:var(--ink);width:98vw;ma
 #stage{display:grid;place-items:center;height:calc(96vh - 48px);padding:14px}#stage img{max-width:100%;max-height:calc(96vh - 76px);border-radius:10px}dialog>button{width:100%;min-height:48px;border-radius:0}
 </style></head><body>
 <header><h1>Several machines at once</h1>
-<p>A proposal for 2.4.0. The screens are the real app with demo data. The name bars and the way the screens are put together are sketches, and nothing here is built yet. Your answers save as you go, and Claude reads them from here.</p>
+<p>A proposal for 2.4.0. The screens are the real app with demo data. The name bars and the way the screens are put together are sketches, and so far only the theme setting is built. Your answers save as you go, and Claude reads them from here.</p>
 <ul>
 <li><b>Each machine gets a theme.</b> You set it next to the machine's name. A machine without one follows the app's theme.</li>
 <li><b>The name is always on screen</b>, on Home, in the editor and during a brew. BREW says which machine it starts.</li>
@@ -59,8 +59,8 @@ dialog{border:0;padding:0;background:var(--stage);color:var(--ink);width:98vw;ma
 {
 const $=i=>document.getElementById(i),el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
 const Q=[
-{id:'m-switch',title:'Switching on iPhone',text:'The whole app takes the theme of the machine you are on. How do you switch?',options:[['tabs','A tab for each machine','Recommended. One tap, and you always see which machines you have.'],['name','One name that opens a list','Calmer, but two taps. The list is the one the app has today.']],
- rows:[['',[['phone-tabs','A tab for each machine'],['phone-name','One name that opens a list']]]]},
+{id:'m-switch2',title:'New: switching without losing height',text:'Both use the row the wordmark has today, so nothing moves down. The wordmark stays when you have one machine. Swiping sideways on the row could also switch.',options:[['tabs','Tabs in the wordmark row','Recommended. The machine you are on shows its name, the others are round buttons in their own colours. A ring shows that a machine is brewing.'],['name','The name in place of the wordmark','Your idea. Tap the name to open the list.']],
+ rows:[['',[['row-tabs','Tabs in the wordmark row. In the middle, Kitchen is brewing while you are on Office.'],['row-name','The name in place of the wordmark']]]]},
 {id:'m-theme',title:'Telling machines apart on iPad',text:'With several machines on one screen, the theme can belong to the column instead of the whole app.',options:[['own','Each column in its own theme','Recommended. The same colours as on iPhone, visible from across the room.'],['dot','One theme, coloured dots','Quieter, but you have to read the names.']],
  rows:[['',[['ipad-3','Each column in its own theme'],['ipad-plain','One theme, coloured dots']]]]},
 {id:'m-ipad',title:'What a column is',text:'',options:[['app','A whole phone view','Recommended, and your idea. Each column has its own recipes, editor and brew.'],['shared','One recipe list, then machines','You pick a recipe and send it to a machine. Leaves room for one machine less.']],

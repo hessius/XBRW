@@ -14,6 +14,7 @@ const mockForget = jest.fn(async () => true);
 const mockChoose = jest.fn(async () => undefined);
 let mockBlocker: string | null = null;
 const mockSetColour = jest.fn();
+const mockSetTheme = jest.fn();
 
 const MACHINES: SavedMachine[] = [
     {id: "HOME", label: "Home", model: "studio", modelString: "", advertisedName: "", serial: "J15A01D48H051"},
@@ -42,6 +43,7 @@ jest.mock("@/hooks/useSavedMachines", () => ({
         rename: jest.fn(),
         setModel: jest.fn(),
         setColour: mockSetColour,
+        setTheme: mockSetTheme,
         makeDefault: jest.fn(),
         move: jest.fn()
     })
@@ -52,6 +54,7 @@ beforeEach(() => {
     mockChoose.mockClear();
     mockBlocker = null;
     mockSetColour.mockClear();
+    mockSetTheme.mockClear();
     mockMachines = MACHINES;
 });
 
@@ -144,6 +147,32 @@ describe("a machine's colour", () => {
         }
         expect(JSON.stringify(MACHINES)).toBe(before);
     });
+    it("offers a theme, following the app's until one is picked", async () => {
+        await renderWithProviders(<MachineDetailSheet machineId="WORK" onClose={jest.fn()}/>);
+
+        expect(screen.getByLabelText("Same as the app").props.accessibilityState)
+            .toEqual(expect.objectContaining({selected: true}));
+        await fireEvent.press(screen.getByLabelText("Offline Blue"));
+        expect(mockSetTheme).toHaveBeenCalledWith("WORK", "blue");
+    });
+
+    it("shows a picked theme and can take it off", async () => {
+        mockMachines = [MACHINES[0], {...MACHINES[1], theme: "magenta"}];
+        await renderWithProviders(<MachineDetailSheet machineId="WORK" onClose={jest.fn()}/>);
+
+        expect(screen.getByLabelText("Magenta").props.accessibilityState)
+            .toEqual(expect.objectContaining({selected: true}));
+        await fireEvent.press(screen.getByLabelText("Same as the app"));
+        expect(mockSetTheme).toHaveBeenCalledWith("WORK", undefined);
+    });
+
+    it("offers no theme with one machine saved", async () => {
+        mockMachines = [MACHINES[0]];
+        await renderWithProviders(<MachineDetailSheet machineId="HOME" onClose={jest.fn()}/>);
+
+        expect(screen.queryByLabelText("Same as the app")).toBeNull();
+    });
+
     it("offers the four colours beside the name, with this machine's chosen", async () => {
         await renderWithProviders(<MachineDetailSheet machineId="WORK" onClose={jest.fn()}/>);
 

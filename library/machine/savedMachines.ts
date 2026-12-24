@@ -1,5 +1,7 @@
 import {machineColours, type MachineColour} from "@/constants/colors";
 
+import {isThemeId, type ThemeId} from "@/library/appearance";
+
 import {asMachineModel, isMachineModel, type MachineModel} from "./machineModel";
 
 /**
@@ -59,6 +61,13 @@ export type SavedMachine = {
      * store always has one, and it is written back with the list's next save.
      */
     colour?: number;
+    /**
+     * The theme the app wears while this machine is in use.
+     *
+     * Absent until somebody picks one, and the app's own theme then stands.
+     * Never filled in by itself, unlike `colour`.
+     */
+    theme?: ThemeId;
 };
 
 /** The longest name a machine can be given. A name is a word or two, not a note. */
@@ -137,6 +146,22 @@ export function machineColourOf(machine: {colour?: number}): MachineColour {
 }
 
 /**
+ * The machine in use, when it has a theme of its own, or null.
+ *
+ * Only with two or more saved, which is when a machine's sheet offers a theme.
+ * A theme left on the last machine would otherwise override the app's with
+ * nowhere to change it.
+ */
+export function themedMachine(
+    machines: readonly SavedMachine[], activeId: string
+): {theme: ThemeId; name: string} | null {
+    if (machines.length < 2) return null;
+    const index = machines.findIndex((machine) => machine.id === activeId);
+    const theme = machines[index]?.theme;
+    return theme === undefined ? null : {theme, name: machineLabel(machines[index], index)};
+}
+
+/**
  * Read the stored list, keeping what is well formed and dropping the rest.
  *
  * Forgiving rather than all-or-nothing, for the reason `Settings.get` is: a row
@@ -165,7 +190,8 @@ export function parseSavedMachines(raw: string): SavedMachine[] {
             modelString: entry.modelString,
             advertisedName: entry.advertisedName,
             serial: entry.serial ?? "",
-            ...(isColourIndex(entry.colour) ? {colour: entry.colour} : {})
+            ...(isColourIndex(entry.colour) ? {colour: entry.colour} : {}),
+            ...(isThemeId(entry.theme) ? {theme: entry.theme} : {})
         });
     }
     return withColours(machines);
@@ -296,6 +322,8 @@ export function updateSavedMachine(
         };
         if (colour === undefined) delete updated.colour;
         else updated.colour = colour;
+        // An explicit undefined takes the theme off again.
+        if (!isThemeId(updated.theme)) delete updated.theme;
         return updated;
     });
 }

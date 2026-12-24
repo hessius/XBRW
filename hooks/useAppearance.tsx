@@ -2,23 +2,30 @@ import React, {createContext, useContext, useEffect, useRef} from "react";
 import {Theme} from "tamagui";
 
 import {resolveAppearance, type Appearance} from "@/constants/colors";
+import {useSavedMachines} from "@/hooks/useSavedMachines";
 import {useSetting} from "@/hooks/useSetting";
 import {readAppearanceChoice, type AppearanceChoice} from "@/library/appearance";
+import {themedMachine} from "@/library/machine/savedMachines";
 import type {Notice} from "@/library/notify";
 import type {Settings} from "@/library/Settings";
 
-type AppearanceContextValue = Appearance & {solidControlLabels: boolean};
+type AppearanceContextValue = Appearance & {
+    solidControlLabels: boolean;
+    /** The machine whose own theme is on, or null when the app's is. */
+    themedBy: string | null;
+};
 
 const AppearanceContext = createContext<AppearanceContextValue | null>(null);
 
-export function AppearanceScope({choice, solidControlLabels = false, children}: {
+export function AppearanceScope({choice, solidControlLabels = false, themedBy = null, children}: {
     choice: AppearanceChoice;
     solidControlLabels?: boolean;
+    themedBy?: string | null;
     children: React.ReactNode;
 }) {
     const appearance = resolveAppearance(choice);
     return (
-        <AppearanceContext.Provider value={{...appearance, solidControlLabels}}>
+        <AppearanceContext.Provider value={{...appearance, solidControlLabels, themedBy}}>
             <Theme name={appearance.scheme}>{children}</Theme>
         </AppearanceContext.Provider>
     );
@@ -38,6 +45,8 @@ export function AppearanceProvider({settings, onInvalidPreferences, children}: {
     const [appearanceTheme] = useSetting("appearanceTheme", settings);
     const [recipeColourMode] = useSetting("recipeColourMode", settings);
     const [solidControlLabels] = useSetting("solidControlLabels", settings);
+    const {machines, activeId} = useSavedMachines(settings);
+    const themed = themedMachine(machines, activeId);
     const {choice, invalidKeys} = readAppearanceChoice(appearanceTheme, recipeColourMode);
     const invalidSignature = invalidKeys.length === 0
         ? null
@@ -56,5 +65,10 @@ export function AppearanceProvider({settings, onInvalidPreferences, children}: {
         }
     }, [invalidSignature, onInvalidPreferences]);
 
-    return <AppearanceScope choice={choice} solidControlLabels={solidControlLabels}>{children}</AppearanceScope>;
+    return (
+        <AppearanceScope choice={themed === null ? choice : {...choice, theme: themed.theme}}
+                         solidControlLabels={solidControlLabels} themedBy={themed?.name ?? null}>
+            {children}
+        </AppearanceScope>
+    );
 }

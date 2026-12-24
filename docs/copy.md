@@ -1156,7 +1156,10 @@ to the actual linked machine. Model and Forget live in the management sheet.
 |----|--------|-----------------------------------|--------------|
 | `machine.section.title` | `components/MachineSection.tsx` | Section title. | `Machines` |
 | `machine.card.manage.label` | `components/MachineSection.tsx` | Opens this saved machine's existing management sheet. | `Manage machine` |
-| `machine.card.manage.detail` | `components/MachineSection.tsx` | Management shortcut detail. | `Name, model, colour and connection order.` |
+| `machine.card.manage.detail` | `components/MachineSection.tsx` | Management shortcut detail. | `Name, model, colour, theme and connection order.` |
+| `machine.detail.theme` | `components/MachineDetailSheet.tsx` | Above the theme choice, with two or more machines saved. | `Theme. The whole app takes it while this machine is selected.` |
+| `machine.detail.theme.app` | `components/MachineDetailSheet.tsx` | The choice that follows the app's own theme. | `Same as the app` |
+| `appearance.themedBy` | `components/AppearanceSheet.tsx` | Shown while the machine in use brings its own theme. | `{name} has its own theme, which is on now. The theme you choose here is for machines without one. Change a machine's theme next to its name.` |
 | `machine.card.details.label` | `components/MachineCard.tsx` | Read-only diagnostics fold. | `Details` |
 | `machine.card.details.detail` | `components/MachineCard.tsx` | Description below the fold's label. | `Serial, firmware, water and grind size.` |
 | `machine.card.details.offline` | `components/MachineSection.tsx` | Saved identity is available, but no live readings belong to this card. | `Firmware, water, grind size and mode show here while this machine is connected.` |

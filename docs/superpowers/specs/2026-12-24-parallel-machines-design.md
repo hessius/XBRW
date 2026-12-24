@@ -1,8 +1,9 @@
 # Several machines at once: switching, themes and parallel brews
 
-Status: proposal, waiting for Jesper's answers on the review page
-(`2026-12-24-parallel-machines-visual/`). Nothing is built. Based on `develop`
-at `1f668b6`. Everything below was read from code, not run on a machine.
+Status: agreed except the switcher on Home, which has a second sketch on the
+review page (`2026-12-24-parallel-machines-visual/`). Built: a theme per
+machine. Based on `develop` at `1f668b6`. The rest was read from code, not run
+on a machine.
 
 Builds on `2026-10-17-multiple-machines-design.md`, which saved several
 machines but kept one link and one brew.
@@ -14,6 +15,17 @@ machines but kept one link and one brew.
   one window and in several. iPhone Duo if the layout suits it.
 - See which machine is which: name clearly shown, and a default theme per
   machine that themes the whole app on iPhone.
+
+## Decided by Jesper, 2026-12-24
+
+- Each pane is a whole phone view, with the number per screen as listed below.
+- A pane wears its machine's theme when one was picked by hand. A machine
+  without one keeps the app's theme and is marked by its coloured dot.
+- Stay connected to every machine by default, with a setting to change it.
+- Separate windows are tried, and ship only if they hold up.
+- The switcher must not push Home's content down. Proposed: the wordmark's row
+  shows the name of the machine in use, then a round button for each other one.
+- Jesper has one machine. A beta tester may have more.
 
 ## The unit: a machine pane
 
@@ -69,8 +81,8 @@ tested on a machine and merged.
 
 ### 3. Panes side by side
 
-- Layout reads the window size in 19 files; inside a pane it must read the pane. Sheets, overlays and toasts must
-  open inside their pane.
+- Layout reads the window size in 19 files; inside a pane it must
+  read the pane. Sheets, overlays and toasts must open inside their pane.
 - Expo Router keeps its position in one global store
   (`expo-router/build/global-state/store.js`), and the app navigates through
   the `router` singleton (43 pushes). A pane needs its own small stack behind

@@ -16,6 +16,7 @@ import {
     scanVerdict,
     serialiseSavedMachines,
     splitByRange,
+    themedMachine,
     unsavedMachines,
     updateSavedMachine,
     type ActiveMachine,
@@ -307,5 +308,29 @@ describe("the connect order in words", () => {
         [10, "Tried 11th"], [11, "Tried 12th"], [12, "Tried 13th"], [20, "Tried 21st"]
     ])("calls place %i of several %s", (index, words) => {
         expect(machineOrderWord(index, 30)).toBe(words);
+    });
+});
+
+describe("a machine's own theme", () => {
+    it("survives being stored, and an unknown one is dropped without losing the machine", () => {
+        const raw = JSON.stringify([saved("a", {theme: "blue"}), {...saved("b"), theme: "neon"}]);
+        const machines = parseSavedMachines(raw);
+        expect(machines.map((machine) => machine.theme)).toEqual(["blue", undefined]);
+        expect(machines[1]).not.toHaveProperty("theme");
+        expect(parseSavedMachines(serialiseSavedMachines(machines))).toEqual(machines);
+    });
+
+    it("is changed and taken off again, and left alone by other edits", () => {
+        const themed = updateSavedMachine([saved("a")], "a", {theme: "light"});
+        expect(updateSavedMachine(themed, "a", {label: "Home"})[0].theme).toBe("light");
+        expect(updateSavedMachine(themed, "a", {theme: undefined})[0]).not.toHaveProperty("theme");
+    });
+
+    it("counts only for the machine in use, and only with two or more saved", () => {
+        const machines = [saved("a", {label: "Kitchen", theme: "blue"}), saved("b", {label: "Bar"})];
+        expect(themedMachine(machines, "a")).toEqual({theme: "blue", name: "Kitchen"});
+        expect(themedMachine(machines, "b")).toBeNull();
+        expect(themedMachine(machines, "")).toBeNull();
+        expect(themedMachine(machines.slice(0, 1), "a")).toBeNull();
     });
 });

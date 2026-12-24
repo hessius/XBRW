@@ -357,7 +357,7 @@ export default function MachineSection({settings, onOpenMachine, onAddMachine}: 
                             onPress={() => router.push({pathname: "/machineHome", params: {machineId: entry.id}})}/>
                         <SettingsActionRow
                             label="Manage machine"
-                            detail="Name, model, colour and connection order."
+                            detail="Name, model, colour, theme and connection order."
                             onPress={() => onOpenMachine?.(entry.id)}/>
                     </MachineCard>
                 );
