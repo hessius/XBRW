@@ -82,6 +82,12 @@ Do not leave completed worktrees as an unexplained backlog.
 - Git branch names do not select EAS channels. Do not add deployment automation
   or change production settings as an incidental workflow improvement.
 
+## Physical iOS devices
+
+- If `xcrun devicectl list devices` does not show a connected device as
+  `physical`, run `ioreg -p IOUSB -w0`. If it is missing there too, check the
+  cable, port and macOS accessory approval before signing or Xcode.
+
 ## Cleanup
 
 Destructive local cleanup requires explicit approval too. Before proposing it,
