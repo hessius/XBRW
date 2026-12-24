@@ -84,6 +84,21 @@ describe("native release configuration", () => {
             .not.toContain("android.permission.CAMERA");
     });
 
+    /**
+     * expo-image-picker's own manifest declares CAMERA, which would merge in and
+     * break the BrewMind browser as described above. Blocking it is what keeps it
+     * out, and why the app's own module takes the photo on Android.
+     */
+    it("keeps the picture picker from bringing the camera or microphone in", () => {
+        expect(appConfig.expo.android.blockedPermissions).toEqual([
+            "android.permission.CAMERA",
+            "android.permission.RECORD_AUDIO"
+        ]);
+        const plugins = appConfig.expo.plugins as PluginEntry[];
+        const entry = plugins.find((plugin) => plugin[0] === "expo-image-picker");
+        expect(entry?.[1]).toEqual({microphonePermission: false});
+    });
+
     it("does not advertise an unused BLE plugin modes option", () => {
         const plugins = appConfig.expo.plugins as PluginEntry[];
         const entry = plugins.find(

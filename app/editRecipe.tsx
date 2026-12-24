@@ -28,6 +28,7 @@ import FieldRow from "@/components/FieldRow";
 import HelpSheet from "@/components/HelpSheet";
 import LowerPanel from "@/components/LowerPanel";
 import LeaveEditorSheet, {type LeaveIntent} from "@/components/LeaveEditorSheet";
+import ConversionReviewCard from "@/components/ConversionReviewCard";
 import NfcOverlay from "@/components/NfcOverlay";
 import RecipeHero, {heroFoldAway} from "@/components/RecipeHero";
 import RecipeOverflowSheet from "@/components/RecipeOverflowSheet";
@@ -71,6 +72,7 @@ import {editorColumns, PANEL_WIDTH, RAIL_WIDTH, type SideInsets} from "@/library
 import {CARD_GRIND_MIN, grindBand} from "@/library/grindBands";
 import {BLE_GRIND_SIZE} from "@/library/cardLimits";
 import {parseCapture} from "@/library/cardDiagnostics";
+import {parseConversionChecks} from "@/library/recipeConversion/conversionChecks";
 import {MAX_CARD_POUR_VOLUME, maxStagesForBytes, SIGNATURE_BYTES} from "@/library/cardWriteErrors";
 import type Pour from "@/library/Pour";
 import {
@@ -939,7 +941,8 @@ export default function EditRecipe(
     // reason. Note that the compiler is off under jest, so no test can catch a
     // regression here; see `babel-preset-expo` and `app.json`'s experiments.
 
-    const {recipeJSON} = useLocalSearchParams<{recipeJSON: string}>();
+    const {recipeJSON, conversionChecks} =
+        useLocalSearchParams<{recipeJSON: string; conversionChecks?: string}>();
     const navigation = useNavigation();
 
     const [showHint, setShowHint] = useSetting("showHints");
@@ -959,6 +962,16 @@ export default function EditRecipe(
     const [knownTags] = useState(() => readKnownTags(recipeDatabase));
 
     const [deck, setDeck] = useState<Deck>("brew");
+    /**
+     * What a recipe read from a picture still needs looked at, or null.
+     *
+     * While it is not null every way out of this screen that keeps or uses the
+     * recipe is shut: SAVE, BREW, WRITE, share, duplicate and Easy Mode. SAVE is
+     * among them because a saved recipe can be brewed from the library, where
+     * nothing would say its numbers were never checked.
+     */
+    const [conversionReview, setConversionReview] = useState(() => parseConversionChecks(conversionChecks));
+    const unchecked = conversionReview !== null;
     const [openStage, setOpenStage] = useState<OpenRung>(null);
     const [barHeight, setActionBarHeight] = useState(0);
 
@@ -1242,10 +1255,19 @@ export default function EditRecipe(
      * BREW of its own. `inputError` still counts, because a half-typed field
      * on the deck behind the panel is not something to brew over.
      */
-    const canBrewNow = quickEditOpen ? !quickEditBlocked && !inputError : canBrew;
+    const canBrewNow = !unchecked
+        && (quickEditOpen ? !quickEditBlocked && !inputError : canBrew);
     const easyModeProblem = recipe ? slotRecipeProblem(recipe) : null;
     const canAssignSlot = recipe !== null && !inputError && easyModeProblem === null;
-    const canChooseWrite = (cards && canWrite) || (rememberedMachine !== "" && canAssignSlot);
+    const canChooseWrite = !unchecked
+        && ((cards && canWrite) || (rememberedMachine !== "" && canAssignSlot));
+
+    /** Says why, for the actions behind the caret that have no disabled state. */
+    function refuseUnchecked(): boolean {
+        if (!unchecked) return false;
+        notify({tone: "info", message: "Check the recipe against the picture first."});
+        return true;
+    }
 
     function closeQuickEdit() {
         setQuickEditOpen(false);
@@ -1321,6 +1343,7 @@ export default function EditRecipe(
     }
 
     async function duplicateRecipe() {
+        if (refuseUnchecked()) return;
         await flushDrafts();
         // The recipe in hand, not its stored row. A recipe read from a card or
         // imported from a link has no row yet, so duplicating one used to
@@ -1398,6 +1421,7 @@ export default function EditRecipe(
     }
 
     async function onSharePress() {
+        if (refuseUnchecked()) return;
         const currentRecipe = recipe;
         if (!currentRecipe) return;
         // The same reason Refresh flushes first: a just-typed value has to be
@@ -1481,6 +1505,7 @@ export default function EditRecipe(
      * LIBRARY.
      */
     async function openInEasyMode(place = false) {
+        if (refuseUnchecked()) return;
         await flushDrafts();
         if (!recipe || rememberedMachine === "") return;
         const problem = slotRecipeProblem(recipe);
@@ -1534,7 +1559,7 @@ export default function EditRecipe(
     // The bottom bar's actions, with its rules about which are offered and
     // which are refused.
     const railActions: RailAction[] = [
-        {key: "save", icon: "success", label: "Save", primary: true, disabled: !canSave,
+        {key: "save", icon: "success", label: "Save", primary: true, disabled: !canSave || unchecked,
             onPress: () => void onSavePress()},
         // Offered with no machine saved too, unlike on the bar, which has no
         // room for it: the brew screen finds and saves one.
@@ -1753,7 +1778,14 @@ export default function EditRecipe(
                         // eaten by the keyboard-dismiss.
                         keyboardShouldPersistTaps="handled"
                         onScroll={onScroll} scrollEventThrottle={16}>
-                {recipe.isTea() ? <TeaBanner accent={accent}/> : <YStack/>}
+                {/* One child, always: `stickyHeaderIndices` counts them. */}
+                <YStack>
+                    {conversionReview !== null && (
+                        <ConversionReviewCard checks={conversionReview}
+                                         onChecked={() => setConversionReview(null)}/>
+                    )}
+                    {recipe.isTea() && <TeaBanner accent={accent}/>}
+                </YStack>
 
                 <YStack>
                     {!everyDeck && (
@@ -1849,7 +1881,7 @@ export default function EditRecipe(
             </YStack>
 
             {!railed ? (
-            <ActionBar accent={accent} canWrite={canChooseWrite} canSave={canSave}
+            <ActionBar accent={accent} canWrite={canChooseWrite} canSave={canSave && !unchecked}
                        bagChoice={<BagChoice manager={bagManager}/>}
                        canBrewAtAll={rememberedMachine !== ""}
                        canBrew={canBrewNow}
@@ -1967,6 +1999,11 @@ export default function EditRecipe(
                               intent={leavePrompt?.intent ?? "leave"}
                               inLibrary={leavePrompt?.inLibrary ?? true}
                               onSave={() => {
+                                  if (refuseUnchecked()) {
+                                      setLeavePrompt(null);
+                                      heldExit.current = null;
+                                      return;
+                                  }
                                   try {
                                       persistRecipe();
                                   } catch {

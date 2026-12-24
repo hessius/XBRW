@@ -36,6 +36,7 @@ import MachinePanel, {inlineCloseBlockReason, type MachineVitals} from "@/compon
 import {machineToolRoute} from "@/components/MachineTools";
 import MachinePickerSheet from "@/components/MachinePickerSheet";
 import NewRecipeSheet from "@/components/NewRecipeSheet";
+import ConvertRecipeSheet from "@/components/ConvertRecipeSheet";
 import NfcOverlay from "@/components/NfcOverlay";
 import QuickEditPanel from "@/components/QuickEditPanel";
 import OverviewBrews from "@/components/OverviewBrews";
@@ -91,8 +92,9 @@ import RecipeOverflowSheet from "@/components/RecipeOverflowSheet";
 import {takeArrival} from "@/library/arrivals";
 import {resolveOnOpen} from "@/library/duplicates";
 import {type BrewMindLink} from "@/library/brewmindLink";
-import {decorationFromLink, parseImportEntry} from "@/library/importDecoration";
+import {decorationFromLink, parseImportEntry, xbloomEntry} from "@/library/importDecoration";
 import {useBrewMindCreate} from "@/hooks/useBrewMindCreate";
+import {useRecipeConversion} from "@/hooks/useRecipeConversion";
 import {useImportLink} from "@/hooks/useImportLink";
 
 import {parseImportInput} from "@/library/importInput";
@@ -925,6 +927,8 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     // Whether the coffee-or-tea chooser is open. Separate from `importOpen`:
     // the two sheets are different questions and only ever one is up.
     const [newOpen, setNewOpen] = useState(false);
+    const [convertOpen, setConvertOpen] = useState(false);
+    const conversion = useRecipeConversion();
 
     // The web URL of the share intent we have already acted on, so a re-delivery
     // of the *same* payload is ignored. expo-share-intent can hand the same
@@ -1121,6 +1125,10 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
             // eslint-disable-next-line react-hooks/set-state-in-effect
             setImportOpen(true);
             importer.resolveNow(entry.source, "shared", entry.decoration);
+        } else {
+            // Any other page. Somebody shared it here for the recipe on it.
+            setConvertOpen(true);
+            void conversion.convertText(liveShareUrl);
         }
         resetShareIntent();
         // `importer` is rebuilt every render; depending on it would re-run this
@@ -1293,7 +1301,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         return Date.now() - lastEditorPushAt >= EDITOR_PUSH_GUARD_MS;
     }
 
-    function openRecipe(recipe: Recipe): boolean {
+    function openRecipe(recipe: Recipe, conversionChecks?: readonly string[]): boolean {
         if (!canOpenRecipe()) {
             return false;
         }
@@ -1311,7 +1319,10 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         assignAccent(recipe, library.allRecipes());
         router.push({
             pathname: "/editRecipe",
-            params:   {recipeJSON: JSON.stringify(recipe)}
+            params:   {
+                recipeJSON: JSON.stringify(recipe),
+                ...(conversionChecks === undefined ? {} : {conversionChecks: JSON.stringify(conversionChecks)})
+            }
         });
         return true;
     }
@@ -1325,6 +1336,30 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         // Straight to `openRecipe`, so a new recipe gets the same push guard
         // and the same accent settling as a read or an import.
         openRecipe(blankRecipe(group));
+    }
+
+    function openConvertDoor(): void {
+        setNewOpen(false);
+        conversion.reset();
+        setConvertOpen(true);
+    }
+
+    /** The converter, except that xBloom's own links and codes have a better reader. */
+    const converter: typeof conversion = {
+        ...conversion,
+        convertText: async (text) => {
+            const entry = xbloomEntry(text);
+            if (entry === null) return conversion.convertText(text);
+            setConvertOpen(false);
+            setImportOpen(true);
+            importer.resolveNow(entry.source, "shared", entry.decoration);
+        }
+    };
+
+    function openConvertedRecipe(): void {
+        if (conversion.state.status !== "read") return;
+        const {recipe, checks} = conversion.state.reading;
+        if (openRecipe(recipe, checks)) setConvertOpen(false);
     }
 
     function openBrewMindDoor(): void {
@@ -1420,7 +1455,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     // Every open sheet has to be named here: on Android a Tamagui sheet renders
     // as a sibling and isolates nothing on its own, so one left out leaves the
     // library reachable underneath it.
-    const screenCovered = scanning || importOpen || newOpen || sortOpen || showNfcOverlay
+    const screenCovered = scanning || importOpen || newOpen || convertOpen || sortOpen || showNfcOverlay
         || namingShelf || renamingShelf !== null || shelfActions !== null
         || deletingShelf !== null || beanFilterOpen
         || removingShelf !== null || overflowRecipe !== null || deletingRecipe !== null || quickEdit !== null
@@ -2188,7 +2223,11 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
             <NewRecipeSheet open={newOpen} onOpenChange={setNewOpen}
                             onChoose={createRecipe}
                             onBrewMind={openBrewMindDoor}
-                            brewMindBusy={brewMind.busy}/>
+                            brewMindBusy={brewMind.busy}
+                            onConvert={openConvertDoor}/>
+
+            <ConvertRecipeSheet open={convertOpen} onOpenChange={setConvertOpen}
+                              conversion={converter} onOpenRecipe={openConvertedRecipe}/>
 
             <BrewMindBrowser {...brewMind.browser}/>
 

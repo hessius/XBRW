@@ -165,6 +165,7 @@ const EXPECTED_CALLS: Record<string, number> = {
     "library/XBloomRecipe.ts":     1,
     "library/cloud/transport.ts":  1,
     "library/hub/hubApi.ts":       1,
+    "library/recipeConversion/webPage.ts": 1,
     "library/roasterFeed.ts":      1
 };
 
