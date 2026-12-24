@@ -25,6 +25,7 @@ import {AppearanceScope, useAppearance} from "@/hooks/useAppearance";
 import DotIcon from "@/components/DotIcon";
 import OverflowStatus from "@/components/OverflowStatus";
 import DotMatrixText from "@/components/DotMatrixText";
+import HeaderChip from "@/components/HeaderChip";
 import WidenKey from "@/components/WidenKey";
 import MachineDot from "@/components/MachineDot";
 import {notify} from "@/components/XbrwToast";
@@ -252,7 +253,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     // What this screen really has. iOS can put it up as a sheet narrower than
     // the window, so the window is only the guess until it has been laid out.
     const [box, setBox] = useState<Box | null>(null);
-    const {wide, insets: sides, fold} = useWideLayout(box ?? undefined);
+    const {wide, insets: sides, fold: halves} = useWideLayout(box ?? undefined);
     // The finished brew's chart, asked to take the whole width.
     const [widened, setWidened] = useState(false);
     const corner = useCameraCorner();
@@ -298,6 +299,9 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     // must not be allowed to cover a run that has gone away: that drew a
     // grinding animation for a brew which had already failed.
     const phase = run?.phase ?? {name: "grinding"} as const;
+    // A finished brew on an upright iPad is one tall page with its rating under
+    // it: half the screen would cut its stages short above an empty lower half.
+    const fold = phase.name === "done" && halves?.bent === false ? null : halves;
     const samples = run?.samples ?? [];
     const elapsed = run?.elapsed ?? 0;
     const activeIndex = run?.activeIndex ?? null;
@@ -364,8 +368,21 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     // The line under a bar has to stand nearer that bar than the next one. Where
     // the stages are too many for that, the bars go without it.
     const detailed = ladderWidth !== null && detailedBands.rungGap > RUNG_DETAIL_GAP;
+    // In the lowest windows of an iPad the figures would be drawn over the chart,
+    // so there it is one or the other. Hiding the figures makes room, which is
+    // taken off again before asking, or the two would swap for ever.
+    const [chartChosen, setChartChosen] = useState(false);
+    const [figuresHeight, setFiguresHeight] = useState(0);
+    const [figuresHidden, setFiguresHidden] = useState(false);
+    const roomWithBoth = flexHeight - (figuresHidden ? figuresHeight : 0);
+    const cramped = ladderWidth === null && phase.name !== "done"
+        && flexHeight > 0 && roomWithBoth < TRACE_FLOOR;
+    const showsChart = !cramped || chartChosen;
+    const showsFigures = !cramped || !chartChosen;
     const bands = ladderWidth === null
-        ? allocateBands(usableBandHeight, rungs, rungText)
+        ? showsChart
+            ? allocateBands(usableBandHeight, rungs, rungText)
+            : {traceHeight: 0, ...columnBands(flexHeight, rungs, rungText, 0)}
         : {
             traceHeight: Math.max(TRACE_FLOOR, flexHeight),
             ...(detailed ? detailedBands : columnBands(ladderHeight, rungs, rungText, 0))
@@ -701,6 +718,13 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                         {`${phase.pour}/${phase.pours}`}
                     </DotMatrixText>
                 )}
+                {cramped && (
+                    <HeaderChip label={chartChosen ? "FIGURES" : "CHART"}
+                                spoken={chartChosen
+                                    ? "Show the figures instead of the chart"
+                                    : "Show the chart instead of the figures"}
+                                onPress={() => setChartChosen(!chartChosen)}/>
+                )}
                 {doneBeside && wide !== null && (
                     <WidenKey widened={widened} onChange={setWidened}/>
                 )}
@@ -798,8 +822,11 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                     <BrewRecipeContext inputs={recipeInputs}
                                        contentWidth={contentWidth}/>
                     <YStack testID="brew-band-region" flex={1} gap={BREW_BAND_GAP}
-                            onLayout={(e) => setFlexHeight(e.nativeEvent.layout.height)}>
-                        <BrewTrace
+                            onLayout={(e) => {
+                                setFlexHeight(e.nativeEvent.layout.height);
+                                setFiguresHidden(!showsFigures);
+                            }}>
+                        {showsChart && <BrewTrace
                             beverageKind={recipe.isTea() ? "tea" : "coffee"}
                             pours={recipe.pours}
                             samples={samples}
@@ -814,7 +841,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                             planHeadAt={motion.headAt}
                             bypass={bypass}
                             pauseIntervals={run?.pauseIntervals}
-                        />
+                        />}
 
                         {ladderWidth === null && ladder}
                     </YStack>
@@ -832,6 +859,8 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                         </YStack>
                     )}
 
+                    {showsFigures && <View testID="brew-figures-slot" onLayout={(e) =>
+                        setFiguresHeight(e.nativeEvent.layout.height)}>
                     <BrewFigures
                         beverageKind={beverageKind}
                         water={brewWater}
@@ -850,6 +879,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                         {...(liveDelay === null ? {} : {delay: liveDelay})}
                         contentWidth={contentWidth}
                     />
+                    </View>}
 
                     {/* One place for what is happening now, the same height
                         from the first frame to the summary. The card and the

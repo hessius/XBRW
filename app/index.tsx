@@ -35,6 +35,8 @@ import MachinePickerSheet from "@/components/MachinePickerSheet";
 import NewRecipeSheet from "@/components/NewRecipeSheet";
 import NfcOverlay from "@/components/NfcOverlay";
 import QuickEditPanel from "@/components/QuickEditPanel";
+import OverviewBrews from "@/components/OverviewBrews";
+import OverviewDetails, {hasOverviewDetails} from "@/components/OverviewDetails";
 import OverviewPrompt from "@/components/OverviewPrompt";
 import RecipeOverview from "@/components/RecipeOverview";
 import RecipeRail from "@/components/RecipeRail";
@@ -106,6 +108,7 @@ import {
     toggleHidden
 } from "@/library/hiddenShelves";
 import {moveShelf, orderShelves} from "@/library/shelfOrder";
+import {takesCards} from "@/library/cardDevice";
 import {canWriteToCard} from "@/library/cardLimits";
 import {
     applyQuickEdit,
@@ -494,6 +497,9 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
 
     const {wide, insets: sideInsets, fold} = useWideLayout();
     const {height: windowHeight} = useWindowDimensions();
+    // An iPad has no reader, so nothing here offers it one.
+    const cards = takesCards();
+    const [showRecipeAvatars] = useSetting("showRecipeAvatars");
     // Half a screen has no room for the tiles, so the header carries them.
     const collapsed = scrolled || fold !== null;
     // Kept while the phone is folded, so unfolding returns to the same recipe.
@@ -1514,7 +1520,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         onLongPress:       () => setOverflowRecipe(recipe),
         onBrew:            remembered !== "" ? () => openBrew(recipe) : undefined,
         onShare:           () => shareFromHome(recipe),
-        onWrite:           () => writeCard(recipe),
+        onWrite:           cards ? () => writeCard(recipe) : undefined,
         onDuplicate:       () => library.duplicateRecipe(recipe),
         onDelete:          () => library.deleteRecipe(recipe),
         onToggleFavourite: () => library.toggleFavourite(recipe),
@@ -1601,16 +1607,18 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                         />
                     )}
                     onMachineConnect={connectMachine}
-                    onScan={readCard}
+                    onScan={cards ? readCard : undefined}
                     onImport={() => setImportOpen(true)}
                     onNew={() => setNewOpen(true)}/>
                 )}
 
-                {/* On a wide screen the rail has these three. */}
+                {/* On a wide screen the rail has these. */}
                 {panes === null && <Collapsible open={!collapsed && !picker.active}>
                     <XStack gap="$3" paddingHorizontal="$3" paddingBottom="$3">
-                        <CtaTile icon="scan" label="READ CARD"
-                                 accessibilityLabel="Read a card" onPress={readCard}/>
+                        {cards && (
+                            <CtaTile icon="scan" label="READ CARD"
+                                     accessibilityLabel="Read a card" onPress={readCard}/>
+                        )}
                         <ImportTile
                             onOpen={() => setImportOpen(true)}
                             onPasted={(text) => {
@@ -1817,7 +1825,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                                 onBrew={remembered !== "" ? () => openBrew(item.recipe) : undefined}
                                 onQuickEdit={() => openQuickEdit(item.recipe)}
                                 onShare={() => shareFromHome(item.recipe)}
-                                onWrite={() => writeCard(item.recipe)}
+                                onWrite={cards ? () => writeCard(item.recipe) : undefined}
                                 onPress={() => chooseRecipe(item.recipe)}
                                 selected={!hasOverview
                                     ? undefined : item.recipe.uuid === overview?.uuid}
@@ -1867,6 +1875,20 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                                             dottedProfile={dottedProfile}
                                             clearTop={halves === null}
                                             onHistory={() => openHistory(overview)}
+                                            brews={<OverviewBrews
+                                                // Read again whenever the library is.
+                                                key={library.revision}
+                                                recipeUuid={overview.uuid}
+                                                onOpen={(brew) =>
+                                                    router.push(`/brewRecord?id=${brew.id}`)}/>}
+                                            details={hasOverviewDetails(
+                                                overview, bagSuggestions.badges[overview.uuid]
+                                            ) ? <OverviewDetails
+                                                recipe={overview}
+                                                accent={resolveAccent(overview)}
+                                                showAvatar={showRecipeAvatars}
+                                                bagBadge={bagSuggestions.badges[overview.uuid]}/>
+                                                : undefined}
                                             onToggleFavourite={() =>
                                                 library.toggleFavourite(overview)}/>
                         )}
@@ -1880,8 +1902,10 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                                         <YStack alignItems="center" paddingTop="$1">
                                             <HomeTitle count={0} collapsed fontSize={RAIL_TITLE}/>
                                         </YStack>
-                                        <RailKey icon="scan" label="Read a card"
-                                                 onPress={readCard}/>
+                                        {cards && (
+                                            <RailKey icon="scan" label="Read a card"
+                                                     onPress={readCard}/>
+                                        )}
                                         <RailKey icon="import" label="Import a recipe"
                                                  onPress={() => setImportOpen(true)}/>
                                         <RailKey icon="plus" label="Create a recipe"
@@ -1899,6 +1923,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                                 onEdit={() => overview && openRecipe(overview)}
                                 onWrite={overview !== undefined && canWriteToCard(overview)
                                     ? () => void writeCard(overview) : undefined}
+                                cards={cards}
                                 onMore={() => overview && setOverflowRecipe(overview)}/>}
                 </>
             )}
@@ -2060,7 +2085,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                 // actions apply. Without it the long press was the one door that
                 // offered a write on a recipe no card can hold, and the offer
                 // could only be discovered to be empty by taking it.
-                onWrite={overflowRecipe !== null && canWriteToCard(overflowRecipe)
+                onWrite={cards && overflowRecipe !== null && canWriteToCard(overflowRecipe)
                     ? () => writeCard(overflowRecipe)
                     : undefined}
                 onShare={() => {
