@@ -170,11 +170,40 @@ tray, and the overflow sheet.
 | `newRecipe.coffee.summary` | `components/NewRecipeSheet.tsx` (`DOORS.coffee.summary`) | Summary under the coffee preset door. | `15 g · 1:16 · grind 65 · OMNI` |
 | `newRecipe.tea.label` | `components/NewRecipeSheet.tsx` (`DOORS.tea.label`) | Doto label on the tea preset door. | `TEA` |
 | `newRecipe.tea.summary` | `components/NewRecipeSheet.tsx` (`DOORS.tea.summary`) | Summary under the tea preset door. | `5 g · 90 ml steeps · up to 3` |
+| `newRecipe.convert.heading` | `components/NewRecipeSheet.tsx` (`CONVERT_HEADING`) | Doto heading above the converter's door. | `FROM SOMEWHERE ELSE` |
+| `newRecipe.convert.label` | `components/NewRecipeSheet.tsx` (`CONVERT_LABEL`) | Doto label on the door. | `CONVERT A RECIPE` |
+| `newRecipe.convert.summary` | `components/NewRecipeSheet.tsx` (`CONVERT_SUMMARY`) | Summary under the door. | `From a website, text, a photo or a PDF.` |
+| `newRecipe.convert.a11y` | `components/NewRecipeSheet.tsx` (a11y) | (a11y) The door. | `Convert a recipe from a website, text, a photo or a PDF` |
 | `newRecipe.withAi` | `components/NewRecipeSheet.tsx` (`WITH_AI_HEADING`) | Doto heading above the BrewMind door. | `WITH AI` |
 | `newRecipe.brewMind.label` | `components/NewRecipeSheet.tsx` (`BREWMIND_LABEL`) | Doto label on the BrewMind door. | `BREWMIND` |
 | `newRecipe.brewMind.summary` | `components/NewRecipeSheet.tsx` (`BREWMIND_SUMMARY`) | Summary under the BrewMind door. | `Pick a coffee. Bring back a recipe.` |
 | `newRecipe.brewMind.a11y` | `components/NewRecipeSheet.tsx` (a11y) | (a11y) The BrewMind door. | `Build a recipe with BrewMind` |
 | `newRecipe.brewMind.hint` | `components/NewRecipeSheet.tsx` (a11y) | (a11y) Hint for the BrewMind door. | `Opens BrewMind to pick a coffee, then brings the recipe back.` |
+
+### Convert sheet and review card (`components/ConvertRecipeSheet.tsx`, `components/ConversionReviewCard.tsx`)
+
+| ID | Source | Context — when the user sees this | Current text |
+|----|--------|-----------------------------------|--------------|
+| `convert.sheet.title` | `components/ConvertRecipeSheet.tsx` | Title of the sheet. | `Convert a recipe` |
+| `convert.intro` | `components/ConvertRecipeSheet.tsx` | Before anything is given. | `Give it a recipe from somewhere else, and get a draft for xBloom. It is read on this phone. A link is opened from here, and nothing you add is uploaded.` |
+| `convert.field` | `components/ConvertRecipeSheet.tsx` | The one field, for a link or for text. | `A link, or the recipe's text` |
+| `convert.field.actions` | `components/ConvertRecipeSheet.tsx` | Under the field. | `PASTE`, `CONVERT` |
+| `convert.sources` | `components/ConvertRecipeSheet.tsx` | The other ways in. Only in builds that can read a picture. | `CAMERA`, `PHOTOS`, `PDF` |
+| `convert.reading` | `components/ConvertRecipeSheet.tsx` | While it is read. The noun is `picture`, `text`, `page` or `PDF`. | `Reading the {noun}` |
+| `convert.beverage` | `components/ConvertRecipeSheet.tsx` | Under the coffee or tea choice. | `Coffee or tea cannot be changed later. Everything else can be corrected in the editor, before anything is saved or brewed.` |
+| `convert.open` | `components/ConvertRecipeSheet.tsx` | Under a recipe that was found. | `START OVER`, `OPEN IN EDITOR` |
+| `convert.nothing.photo` | `components/ConvertRecipeSheet.tsx` | No recipe in a picture. | `No recipe was found in that picture. Try a closer, straighter photo with the dose and the pours in view.` |
+| `convert.nothing.website` | `components/ConvertRecipeSheet.tsx` | No recipe on a page. | `No recipe was found on that page. Some pages only fill in their text in a browser. Copy the recipe's text and paste it here, or use a screenshot.` |
+| `convert.nothing.text` | `components/ConvertRecipeSheet.tsx` | No recipe in text. | `No recipe was found in that text. It needs a dose and some water, or the pours.` |
+| `convert.nothing.pdf` | `components/ConvertRecipeSheet.tsx` | No recipe in a PDF. | `No recipe was found in that PDF. A screenshot of the page with the recipe may work better.` |
+| `convert.cameraDenied` | `components/ConvertRecipeSheet.tsx` | iOS, camera refused. | `XBRW++ is not allowed to use the camera. You can allow it in the phone's settings, or choose a picture instead.` |
+| `convert.unreachable` | `components/ConvertRecipeSheet.tsx` | The page did not answer. | `That page could not be opened. Check the link and your connection, or copy the recipe's text and paste it here.` |
+| `convert.notAPage` | `components/ConvertRecipeSheet.tsx` | The link is to a file. | `That link is not a web page. If it is a PDF or a picture, download it and choose the file here.` |
+| `convert.unreadable` | `components/ConvertRecipeSheet.tsx` | The file could not be opened. | `That {noun} could not be read. Try another one.` |
+| `convert.copy` | `components/ConvertRecipeSheet.tsx` | Copies what was read, for a report. | `COPY THE TEXT THAT WAS READ` |
+| `convert.review.title` | `components/ConversionReviewCard.tsx` | Heading over a converted recipe. | `CHECK AGAINST THE SOURCE` |
+| `convert.review.body` | `components/ConversionReviewCard.tsx` | Under it. The doubts, written in `library/recipeConversion/recipeFromText.ts`, follow. | `This recipe was converted from somewhere else, and numbers can be misread. Saving, brewing and writing open once you have checked it.` |
+| `convert.review.checked` | `components/ConversionReviewCard.tsx` | Confirms, and removes the card. | `CHECKED` |
 
 ### BrewMind browser (`components/BrewMindBrowser.tsx`)
 
@@ -204,6 +233,8 @@ tray, and the overflow sheet.
 | `home.overflow.revert` | `components/RecipeOverflowSheet.tsx:131` | Row label. | `Revert` |
 | `home.overflow.delete.label` | `components/RecipeOverflowSheet.tsx:136` | Row label. | `Delete` |
 | `home.overflow.delete.hint` | `components/RecipeOverflowSheet.tsx` (delete `hint`) | Sub-note under Delete. | `Removes this recipe from the app. This cannot be undone.` |
+| `home.rail.delete.title` | `components/DeleteRecipeSheet.tsx` | Asked before the side column's Delete, on Home and in the editor. | `Delete this recipe?` |
+| `home.rail.delete.body` | `components/DeleteRecipeSheet.tsx` | `${name}` is the recipe. | `${name} will be removed from the app. This cannot be undone.` |
 
 ### Wordmark (`components/Wordmark.tsx`, `components/LivingMark.tsx`)
 
@@ -411,6 +442,8 @@ Neither host adds a save action, and closing discards the adjustment.
 |----|--------|-----------------------------------|--------------|
 | `editor.action.brew.a11y` | `app/editRecipe.tsx:610` (a11y) | (a11y) Brew button in the editor action bar. | `Brew` |
 | `editor.action.brew.label` | `app/editRecipe.tsx:616` | Doto label on the Brew button. | `BREW` |
+| `editor.action.brew.machine` | `components/SplitBrewButton.tsx` | Doto line under BREW with two or more machines saved. The screen reader label becomes `Brew on {name}`. | `ON {NAME}` |
+| `home.quickEdit.brew.machine` | `app/index.tsx` | The quick edit sheet's button with two or more machines saved. `BREW THIS` with one. | `BREW ON {NAME}` |
 | `editor.action.write.a11y` | `app/editRecipe.tsx` (a11y) | (a11y) Write button with no machine remembered; writes a card. | `Write card` |
 | `editor.action.write.chooser.a11y` | `app/editRecipe.tsx` (a11y) | (a11y) Write button with a machine remembered; opens the write chooser. | `Write to Easy Mode or card` |
 | `editor.action.write.label` | `app/editRecipe.tsx:635` | Doto label on the Write button. | `WRITE` |
@@ -584,6 +617,8 @@ copy, with prose reserved for errors, empty states and toasts.
 
 | ID | Source | Context — when the user sees this | Current text |
 |----|--------|-----------------------------------|--------------|
+| `hub.pane.empty` | `app/hub.tsx` | Beside the list on a wide or upright screen, before a recipe is chosen. | `CHOOSE A RECIPE` / `Tap one in the list to see it here.` |
+| `hub.pane.saved` | `components/HubRecipeDetail.tsx` | Save button once the recipe is in the library. | `SAVED` |
 | `hub.title` | `app/hub.tsx:478` | Screen header title. | `CATALOGUE` |
 | `hub.search.collapsed.a11y` | `components/RailSearch.tsx:36` (a11y) | (a11y) Search chip while the field is closed. `${state}` is `no search term` or `term ${term} active`. | `Search recipes, collapsed, ${state}` |
 | `hub.search.expanded.a11y` | `components/RailSearch.tsx:108` (a11y) | (a11y) Search field while it is open. `${state}` is `no search term` or `term ${term} active`. | `Search recipes, expanded, ${state}` |
@@ -692,6 +727,9 @@ The brew screen (`app/brew.tsx`) and the phase copy it draws from
 | `brew.endedOnMachine` | `constants/brewCopy.ts:112` (`ENDED_ON_MACHINE_NOTE`) | Doto note on a brew the machine reported complete but which came in more than 15 ml under its plan — typically the ratio or dose being changed on the machine, or the beans running out. Deliberately states only the observation: a mid-brew ratio change is not observable over BLE, so naming a cause would be a guess. | `ENDED ON THE MACHINE` |
 | `brew.phase.cancelled` | `constants/brewCopy.ts:38` (`cancelled`) | Phase line after cancelling. Says what happened, like every other ending on this screen. | `You stopped the brew.` |
 | `brew.phase.lostContact` | `constants/brewCopy.ts:31` (`lostContact`) | Phase line when the link drops mid-brew. | `Lost contact. The machine is still brewing.` |
+| `brew.phase.outOfContact` | `constants/brewCopy.ts` (`outOfContact`) | Phase line while the app reconnects mid-brew. | `Lost contact. The machine is still brewing. Reconnecting…` |
+| `brew.phase.rejoined` | `constants/brewCopy.ts` (`REJOINED_HEADLINE`) | Phase line once linked again, before the machine reports. | `Reconnected. Waiting for the machine to report…` |
+| `brew.stillBrewing` | `constants/brewCopy.ts` (`STILL_BREWING_HEADLINE`) | Asked before a brew that could stop one the app lost. | `The last brew may still be running.` |
 | `brew.headline.fallback` | `app/brew.tsx:121` | Generic headline if no phase-specific copy applies. | `The brew did not start.` |
 | `brew.action.start` | `app/brew.tsx:239` | Button to start brewing. | `Start brewing` |
 | `brew.action.cancel` | `app/brew.tsx:242` | Button to cancel a running brew. | `Cancel` |
@@ -788,6 +826,8 @@ The persistent live brew bar (`components/LiveBrewBar.tsx` →
 | ID | Source | Context — when the user sees this | Current text |
 |----|--------|-----------------------------------|--------------|
 | `brew.mini.open.a11y` | `components/BrewMiniBar.tsx:130` (a11y) | (a11y) Tap target that opens the full brew screen. | `Open the brew` |
+| `brew.mini.open.machine.a11y` | `components/BrewMiniBar.tsx` (a11y) | (a11y) The same with two or more machines saved. | `Open the brew on {name}` |
+| `brew.machine.tag` | `components/MachineTag.tsx` | The machine's name, in Doto capitals beside its colour, on the brew screen and the mini bar with two or more saved. Spoken as shown here. | `On {name}` |
 | `brew.mini.dismiss.a11y` | `components/BrewMiniBar.tsx:163` (a11y) | (a11y) Dismiss button on the mini bar. | `Dismiss` |
 | `brew.mini.didNotStart.title` | `components/BrewMiniBar.tsx:50` | Mini-bar title when nothing was sent. | `Did not start` |
 | `brew.mini.didNotStart.detail` | `components/BrewMiniBar.tsx:51` | Doto detail when nothing was sent. | `NOTHING WAS SENT · TAP TO SEE WHY` |
@@ -1156,7 +1196,10 @@ to the actual linked machine. Model and Forget live in the management sheet.
 |----|--------|-----------------------------------|--------------|
 | `machine.section.title` | `components/MachineSection.tsx` | Section title. | `Machines` |
 | `machine.card.manage.label` | `components/MachineSection.tsx` | Opens this saved machine's existing management sheet. | `Manage machine` |
-| `machine.card.manage.detail` | `components/MachineSection.tsx` | Management shortcut detail. | `Name, model, colour and connection order.` |
+| `machine.card.manage.detail` | `components/MachineSection.tsx` | Management shortcut detail. | `Name, model, colour, theme and connection order.` |
+| `machine.detail.theme` | `components/MachineDetailSheet.tsx` | Above the theme choice, with two or more machines saved. | `Theme. The whole app takes it while this machine is selected.` |
+| `machine.detail.theme.app` | `components/MachineDetailSheet.tsx` | The choice that follows the app's own theme. | `Same as the app` |
+| `appearance.themedBy` | `components/AppearanceSheet.tsx` | Shown while the machine in use brings its own theme. | `{name} has its own theme, which is on now. The theme you choose here is for machines without one. Change a machine's theme next to its name.` |
 | `machine.card.details.label` | `components/MachineCard.tsx` | Read-only diagnostics fold. | `Details` |
 | `machine.card.details.detail` | `components/MachineCard.tsx` | Description below the fold's label. | `Serial, firmware, water and grind size.` |
 | `machine.card.details.offline` | `components/MachineSection.tsx` | Saved identity is available, but no live readings belong to this card. | `Firmware, water, grind size and mode show here while this machine is connected.` |
@@ -1235,6 +1278,11 @@ machine commands; the console retains its own acknowledgement gate.
 | `machine.dot.several.away.a11y` | `components/MachineDot.tsx` (`labelFor`) | (a11y) Header dot when the machine in use did not answer, with two or more saved. | `Not connected. ${name} is not in range` |
 | `machine.dot.several.hint` | `components/HomeHeader.tsx` (a11y hint) | (a11y) Hint on the header dot with two or more saved. | `Shows the machine panel. Hold to switch machines.` |
 | `machine.dot.several.action` | `components/HomeHeader.tsx` (a11y action) | (a11y) Named action on the header dot with two or more saved; opens the machine picker, as a hold does. | `Switch machine` |
+| `machine.tabs.active` | `components/MachineTabs.tsx` (a11y) | (a11y) The name of the machine in use, in the wordmark's place on Home with two or more saved. `{name}` alone is drawn, in capitals. | `{name}, machine in use` |
+| `machine.tabs.none` | `components/MachineTabs.tsx` | Drawn there when none of the saved machines is in use. | `No machine` |
+| `machine.tabs.hint` | `components/MachineTabs.tsx` (a11y hint) | (a11y) Tapping the name opens the machine picker. | `Shows all your machines` |
+| `machine.tabs.switch` | `components/MachineTabs.tsx` (a11y) | (a11y) A round button that switches to another machine. Drawn as one or two characters of its name. | `Switch to {name}` |
+| `machine.tabs.more` | `components/MachineTabs.tsx` (a11y) | (a11y) Last button, for machines there is no room for. Drawn as `+{n}`; opens the machine picker. | `{n} more machine(s)` |
 
 ### Saved machines (`components/MachinePanel.tsx`, `MachinePickerSheet.tsx`, `MachineSection.tsx`, `MachineDetailSheet.tsx`)
 

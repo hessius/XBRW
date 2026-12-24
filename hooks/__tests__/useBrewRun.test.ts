@@ -1,6 +1,7 @@
 import {act, cleanup, renderHook} from "@testing-library/react-native";
 import {AppState} from "react-native";
 
+import {BREW_OVERRUN_MS} from "@/constants/machine";
 import {stageWaterFrom, useBrewRun} from "@/hooks/useBrewRun";
 import type {BrewRecord, BrewSample} from "@/library/brew/BrewRecord";
 import type {BrewPhase} from "@/library/machine/Machine";
@@ -137,6 +138,47 @@ describe("useBrewRun", () => {
         await h.setPhase({name: "cancelled"});
         expect(result.current.pauseIntervals).toEqual(result.current.record?.pauseIntervals);
         expect(result.current.elapsed).toBe(10.5);
+    });
+
+    it("keeps the running brew, and lets go of it once its record is written", async () => {
+        const h = harness();
+        const order: string[] = [];
+        const store = {
+            ...h.store,
+            insert: () => { order.push("insert"); },
+            keepRun: jest.fn(),
+            clearRun: () => { order.push("clear"); }
+        };
+        await renderHook(() => useBrewRun(recipe(), store));
+        await h.setPhase({name: "grinding"});
+        expect(store.keepRun).toHaveBeenCalledWith(
+            expect.objectContaining({outcome: "lostContact"}), []);
+        expect(order).toEqual([]);
+        await h.setPhase({name: "done"});
+        expect(order).toEqual(["insert", "clear"]);
+    });
+
+    it("tells the machine about a brew the app was closed on", async () => {
+        const h = harness();
+        const noteUnfinishedBrew = jest.fn();
+        Object.assign(global.__brewer.machine, {noteUnfinishedBrew});
+        const startedAt = 5000;
+        const found = {startedAt, plan: []} as unknown as BrewRecord;
+        const recoverRun = jest.fn(() => found);
+        const {rerender} = await renderHook(() => useBrewRun(null, {...h.store, recoverRun}));
+        await rerender(undefined);
+        expect(recoverRun).toHaveBeenCalledTimes(1);
+        expect(noteUnfinishedBrew).toHaveBeenCalledWith(startedAt + BREW_OVERRUN_MS);
+    });
+
+    it("keeps the ladder where the brew stood while the link is away", async () => {
+        const h = harness();
+        const {result} = await renderHook(() => useBrewRun(recipe(), h.store));
+        const pouring: BrewPhase = {name: "pouring", pour: 2, pours: 2};
+        await h.setPhase(pouring);
+        await h.setPhase({name: "outOfContact", was: pouring, linked: false});
+        expect(result.current.activeIndex).toBe(1);
+        expect(result.current.record).toBeUndefined();
     });
 
     it("notifies protection before ordinary commands and uses direct commands for automatic control", async () => {

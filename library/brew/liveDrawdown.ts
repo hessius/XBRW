@@ -29,6 +29,8 @@ const DRAWDOWN_PHASES = {
     // a drawdown that has not begun, and the figure would go on climbing for
     // as long as the pause lasted.
     paused: "veto",
+    // No readings, so a quiet scale says nothing about the bed.
+    outOfContact: "veto",
     bypass: "backstop",
     settling: "backstop",
     done: "veto",

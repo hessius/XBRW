@@ -4,6 +4,8 @@ import {act, fireEvent, screen, waitFor} from "@testing-library/react-native";
 import HubScreen from "@/app/hub";
 import {renderWithProviders} from "@/test-utils/render";
 import type {HubRecipe} from "@/library/hub/hubRow";
+import {restoreWindow, setWindow} from "@/test-utils/foldable";
+import {PAD_LANDSCAPE, PAD_UPRIGHT} from "@/test-utils/ipad";
 
 const mockBack = jest.fn();
 const mockPush = jest.fn();
@@ -30,6 +32,12 @@ jest.mock("@/hooks/steadyRouter", () => ({
     __esModule: true,
     default: {back: (...args: unknown[]) => mockBack(...args),
               push: (...args: unknown[]) => mockPush(...args)}
+}));
+
+const mockUseHubDetail = jest.fn();
+jest.mock("@/hooks/useHubDetail", () => ({
+    ...jest.requireActual("@/hooks/useHubDetail"),
+    useHubDetail: (id: number) => mockUseHubDetail(id)
 }));
 
 jest.mock("@/hooks/useSetting", () =>
@@ -61,6 +69,7 @@ jest.mock("@/library/hub/hubCriteria", () => {
     return {
         loadHubCriteria: jest.fn(() => Promise.resolve(criteria)),
         heldHubCriteria: jest.fn(() => criteria),
+        criteriaVocabulary: () => ({}),
         roastLabel: (roast: number | null) =>
             roast === null
                 ? null
@@ -193,6 +202,48 @@ describe("the catalogue screen", () => {
             return new Promise<HubRecipe[]>((_resolve, reject) =>
                 mockReadyLoads.push(() => reject(scenario.error))
             );
+        });
+    });
+
+    describe("on a screen with room for the recipe beside the list", () => {
+        beforeEach(() => {
+            mockUseHubDetail.mockImplementation((id: number) => ({
+                loading: false, error: null, retry: jest.fn(),
+                detail: {
+                    communityRecipeId: id, recipeName: `Recipe ${id}`, imageUrl: null,
+                    userName: "Ada", official: 0, model: "J15", cupType: "Omni", type: "Coffee",
+                    origin: [], varietal: [], process: [], flavor: [], roast: 3, dose: 18,
+                    grinderSize: 45, rpm: 60, grandWater: 16, volume: "288",
+                    shareRecipeLink: "https://x.test/?id=1", introduce: null, pourList: []
+                }
+            }));
+        });
+        afterEach(restoreWindow);
+
+        it.each([["landscape", PAD_LANDSCAPE], ["upright", PAD_UPRIGHT]])(
+            "opens a recipe beside the list, %s", async (_name, size) => {
+                setWindow(size);
+                await renderHub();
+                await settleRows();
+                expect(screen.getByText("CHOOSE A RECIPE")).toBeTruthy();
+                await fireEvent.press(screen.getByLabelText("Kenya Nyeri"));
+                expect(mockPush).not.toHaveBeenCalled();
+                expect(screen.getByTestId("hub-recipe-name")).toHaveTextContent("Recipe 2");
+                expect(screen.getByLabelText("Kenya Nyeri").props.accessibilityState)
+                    .toEqual(expect.objectContaining({selected: true}));
+            });
+
+        it("stays on the list after saving, and says the recipe is saved", async () => {
+            setWindow(PAD_LANDSCAPE);
+            mockSave.mockResolvedValue({saved: 1, alreadyHeld: 0, failed: [], refused: false});
+            await renderHub();
+            await settleRows();
+            await fireEvent.press(screen.getByLabelText("Ethiopia Guji"));
+            await fireEvent.press(screen.getByLabelText("Save recipe"));
+            expect(await screen.findByLabelText("Recipe saved")).toBeTruthy();
+            expect(mockBack).not.toHaveBeenCalled();
+            await fireEvent.press(screen.getByLabelText("Kenya Nyeri"));
+            expect(screen.getByLabelText("Save recipe")).toBeTruthy();
         });
     });
 

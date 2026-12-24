@@ -3,6 +3,7 @@ import {Pressable} from "react-native";
 import {Text, XStack, YStack} from "tamagui";
 
 import BrewMindMark from "@/components/BrewMindMark";
+import DotIcon from "@/components/DotIcon";
 import DotMatrixText from "@/components/DotMatrixText";
 import XbrwSheet from "@/components/XbrwSheet";
 import {accents, type AccentGroup} from "@/constants/colors";
@@ -15,6 +16,9 @@ const DOOR_MARK_SIZE = 22;
 const DOOR_MARK_WIDTH = 52;
 const FROM_SCRATCH_HEADING = "FROM SCRATCH";
 const WITH_AI_HEADING = "WITH AI";
+const CONVERT_HEADING = "FROM SOMEWHERE ELSE";
+const CONVERT_LABEL = "CONVERT A RECIPE";
+const CONVERT_SUMMARY = "From a website, text, a photo or a PDF.";
 const BREWMIND_LABEL = "BREWMIND";
 const BREWMIND_SUMMARY = "Pick a coffee. Bring back a recipe.";
 
@@ -43,6 +47,8 @@ type Props = {
     /** Opens BrewMind. Separate from `onChoose` because it does not make a blank recipe. */
     onBrewMind?: () => void;
     brewMindBusy?: boolean;
+    /** Opens the converter, for a recipe written down somewhere else. */
+    onConvert?: () => void;
 };
 
 /**
@@ -64,13 +70,13 @@ type Props = {
  * open flag and what a choice means.
  */
 export default function NewRecipeSheet({
-    open, onOpenChange, onChoose, onBrewMind, brewMindBusy = false
+    open, onOpenChange, onChoose, onBrewMind, brewMindBusy = false, onConvert
 }: Props) {
     const appearance = useAppearance();
     const {palette} = appearance;
     return (
         <XbrwSheet open={open} onOpenChange={onOpenChange}
-                   title="New recipe" heightPercent={42}>
+                   title="New recipe" heightPercent={onConvert === undefined ? 42 : 56}>
             <YStack gap="$3" paddingHorizontal="$4" paddingBottom="$4">
                 <DoorHeading>{FROM_SCRATCH_HEADING}</DoorHeading>
                 {DOORS.map((door) => (
@@ -112,6 +118,38 @@ export default function NewRecipeSheet({
                         </XStack>
                     </Pressable>
                 ))}
+
+                {onConvert !== undefined && (
+                    <>
+                        <DoorHeading>{CONVERT_HEADING}</DoorHeading>
+                        <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Convert a recipe from a website, text, a photo or a PDF"
+                            onPress={onConvert}
+                            style={({pressed}) => ({transform: [{scale: pressed ? 0.98 : 1}]})}>
+                            <XStack alignItems="center" gap="$3"
+                                    paddingVertical="$3.5" paddingHorizontal="$3.5"
+                                    borderRadius="$6"
+                                    backgroundColor={palette.raised}
+                                    borderWidth={1} borderColor={palette.line}>
+                                <XStack width={DOOR_MARK_WIDTH} alignItems="center" justifyContent="center"
+                                        accessibilityElementsHidden
+                                        importantForAccessibility="no-hide-descendants">
+                                    <DotIcon name="scan" size={DOOR_MARK_SIZE} color={palette.text}/>
+                                </XStack>
+                                <YStack gap="$1.5" flex={1}>
+                                    <DotMatrixText fontSize={13} weight="bold"
+                                                   letterSpacing={1.5} color={palette.text}>
+                                        {CONVERT_LABEL}
+                                    </DotMatrixText>
+                                    <Text fontSize={12} color={palette.dim}>
+                                        {CONVERT_SUMMARY}
+                                    </Text>
+                                </YStack>
+                            </XStack>
+                        </Pressable>
+                    </>
+                )}
 
                 {onBrewMind !== undefined && (
                     <>

@@ -149,4 +149,19 @@ describe("NewRecipeSheet", () => {
 
         expect(screen.queryByText("COFFEE")).toBeNull();
     });
+
+    it("offers the converter only where the screen has one", async () => {
+        const onConvert = jest.fn();
+        const {rerender} = await renderWithProviders(
+            <NewRecipeSheet open onOpenChange={() => {}} onChoose={() => {}}/>
+        );
+        expect(await screen.findByText("COFFEE")).toBeTruthy();
+        expect(screen.queryByText("FROM A PHOTO")).toBeNull();
+
+        await rerender(
+            <NewRecipeSheet open onOpenChange={() => {}} onChoose={() => {}} onConvert={onConvert}/>
+        );
+        await pressOnSheet("Convert a recipe from a website, text, a photo or a PDF",
+            () => onConvert.mock.calls.length > 0);
+    });
 });

@@ -1,5 +1,8 @@
 import type {BrewSample} from "./BrewRecord";
-import {pausedWithin, type PauseInterval} from "./pauseIntervals";
+import {pausedWithin} from "./pauseIntervals";
+
+/** Time that is not the water standing still: a pause, or a lost link. */
+type Excused = {from: number; to: number};
 
 /**
  * One moment the water stopped moving while the plan said it should be
@@ -99,7 +102,7 @@ export function stageWaterFrom(samples: BrewSample[], stage: number): number {
  */
 export function stallsInStage(
     samples: BrewSample[], stage: number, targetMl: number,
-    minSeconds: number = MIN_STALL_SECONDS, intervals: readonly PauseInterval[] = []
+    minSeconds: number = MIN_STALL_SECONDS, intervals: readonly Excused[] = []
 ): Stall[] {
     const mine = samples.filter((s) => s.pour === stage);
     if (mine.length === 0) return [];
@@ -179,7 +182,7 @@ function scan(
  */
 export function stalledNow(
     samples: BrewSample[], stage: number, targetMl: number,
-    minSeconds: number = MIN_STALL_SECONDS, intervals: readonly PauseInterval[] = []
+    minSeconds: number = MIN_STALL_SECONDS, intervals: readonly Excused[] = []
 ): boolean {
     const mine = samples.filter((s) => s.pour === stage);
     if (mine.length < 2) return false;

@@ -37,7 +37,10 @@ export default function BrewHistoryRow({brew, onPress, selectionMode = false, se
     // short is not a failure and must not sit in the history wearing the same
     // red chip as one that was cancelled or lost the link -- that would
     // contradict the neutral note the record screen shows for it.
-    const stopped = STOPPED_OUTCOMES.has(brew.outcome);
+    // The user's word that a lost brew finished. Its measured cup and clock stop
+    // where contact did, so neither is shown as the brew's.
+    const unseen = brew.outcome === "lostContact" ? brew.finishedUnseen : undefined;
+    const stopped = STOPPED_OUTCOMES.has(brew.outcome) && unseen === undefined;
     const endedEarly = brew.outcome === "endedOnMachine";
 
     // The label has to carry everything the row draws. `Pressable` with an
@@ -57,7 +60,10 @@ export default function BrewHistoryRow({brew, onPress, selectionMode = false, se
     const label = [
         brew.recipeName,
         formatBrewDate(brew.startedAt),
-        ...(watched
+        ...(unseen !== undefined
+            ? [unseen.cup === undefined ? undefined : `${Math.round(unseen.cup)} grams`,
+               "lost contact, finished"]
+            : watched
             ? [`${Math.round(brew.cupTotal)} grams`,
                drawdownRateText === null ? undefined : `${drawdownRateText} grams per second`,
                formatBrewDuration(brew.startedAt, brew.endedAt)]
@@ -126,7 +132,20 @@ export default function BrewHistoryRow({brew, onPress, selectionMode = false, se
                         <DotMatrixText fontSize={11} letterSpacing={1} color={palette.dim}>
                             {formatBrewDate(brew.startedAt)}
                         </DotMatrixText>
-                        {watched ? (
+                        {unseen !== undefined ? (
+                            <>
+                                {unseen.cup !== undefined && (
+                                    <DotMatrixText fontSize={11} letterSpacing={1}
+                                                   color={palette.text}>
+                                        {`${Math.round(unseen.cup)} G`}
+                                    </DotMatrixText>
+                                )}
+                                <DotMatrixText fontSize={11} weight="bold"
+                                               letterSpacing={1.4} color={palette.dim}>
+                                    LOST CONTACT, FINISHED
+                                </DotMatrixText>
+                            </>
+                        ) : watched ? (
                             <>
                                 <DotMatrixText fontSize={11} letterSpacing={1}
                                                color={palette.text}>

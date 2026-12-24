@@ -107,6 +107,8 @@ export function pourVerdict(
             verdict: "unwatched",
             why: unwatched.length === 2
                 ? "Neither brew was watched, so there are no figures to compare."
+                : unwatched[0].finishedUnseen !== undefined
+                ? "One brew lost contact before the end, so there is nothing to compare the pour with."
                 : "One brew was logged by hand, so there is nothing to compare the pour with."
         };
     }

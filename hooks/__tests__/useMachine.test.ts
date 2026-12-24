@@ -531,6 +531,20 @@ describe("holding the link across the app going away", () => {
         expect(machine.isConnected()).toBe(true);
     });
 
+    it("gives the link back after a brew that was lost and found in the background", async () => {
+        const pouring: BrewPhase = {name: "pouring", pour: 1, pours: 2};
+        const machine = lifecycleMachine({name: "outOfContact", was: pouring, linked: false});
+        machine.drop();
+        const appState = fakeAppState();
+        holdLinkAcrossAppState(machine, jest.fn(async () => {}), {appState});
+        await appState.go("background");
+        machine.reconnect();
+        machine.emitPhase(pouring);
+        expect(machine.disconnect).not.toHaveBeenCalled();
+        machine.emitPhase({name: "done"});
+        expect(machine.disconnect).toHaveBeenCalledTimes(1);
+    });
+
     it("does not reconnect after genuine transport loss during a background brew", async () => {
         const machine = lifecycleMachine({name: "pouring", pour: 1, pours: 2});
         const appState = fakeAppState();

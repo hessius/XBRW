@@ -21,6 +21,9 @@ const ENDING: Partial<Record<StoredBrew["outcome"], string>> = {
     cancelled: "STOPPED", failed: "STOPPED", lostContact: "STOPPED", endedOnMachine: "ENDED EARLY"
 };
 
+/** A lost brew its owner says finished. The same words as `BrewHistoryRow`. */
+const FINISHED_UNSEEN = "LOST CONTACT, FINISHED";
+
 /** What is missing from the brew's record. Nothing to say when nothing is. */
 function traceWord(brew: StoredBrew): string | undefined {
     if (brew.watched === false) return "NOT WATCHED";
@@ -88,11 +91,13 @@ export default function BrewTableRow({
     const accent = appearance.recipe(historicalAccent(brew.accent));
 
     const watched = brew.watched !== false;
-    const ending = ENDING[brew.outcome];
+    // Its measured clock stops where contact did, so it is not the brew's time.
+    const unseen = brew.outcome === "lostContact" && brew.finishedUnseen !== undefined;
+    const ending = unseen ? FINISHED_UNSEEN : ENDING[brew.outcome];
     const trace = traceWord(brew);
     const grind = grindCell(brew);
     const dose = watched && (brew.dose ?? 0) > 0 ? String(brew.dose) : NONE;
-    const time = watched ? formatBrewDuration(brew.startedAt, brew.endedAt) : NONE;
+    const time = watched && !unseen ? formatBrewDuration(brew.startedAt, brew.endedAt) : NONE;
     const rating = brew.rating ?? 0;
     const when = `${formatBrewDate(brew.startedAt)} ${formatBrewTime(brew.startedAt)}`;
 
@@ -156,7 +161,8 @@ export default function BrewTableRow({
                             <XStack gap="$2">
                                 {ending !== undefined && (
                                     <DotMatrixText fontSize={11} weight="bold" letterSpacing={1}
-                                                   color={ending === "STOPPED"
+                                                   color={unseen ? palette.dim
+                                                       : ending === "STOPPED"
                                                        ? palette.danger : palette.warn}
                                                    numberOfLines={1}>
                                         {ending}

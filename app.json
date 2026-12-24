@@ -3,7 +3,7 @@
     "name": "XBRW++",
     "slug": "xbrwplusplus",
     "owner": "hessius",
-    "version": "2.3.0",
+    "version": "2.4.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": [
@@ -26,8 +26,8 @@
         "UIBackgroundModes": [
           "bluetooth-central"
         ],
-        "NSCameraUsageDescription": "This app uses the camera so the BrewMind recipe builder can read a coffee bag you photograph.",
-        "NSPhotoLibraryUsageDescription": "This app uses your photo library so you can give the BrewMind recipe builder a photo of a coffee bag.",
+        "NSCameraUsageDescription": "This app uses the camera to read a recipe from a photo you take, and so the BrewMind recipe builder can read a coffee bag you photograph.",
+        "NSPhotoLibraryUsageDescription": "This app uses your photo library to read a recipe from a picture you choose, and so you can give the BrewMind recipe builder a photo of a coffee bag.",
         "UIViewControllerBasedStatusBarAppearance": true
       }
     },
@@ -39,6 +39,10 @@
       },
       "permissions": [
         "android.permission.NFC"
+      ],
+      "blockedPermissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
       ],
       "package": "com.hessius.xbrwplusplus",
       "intentFilters": [
@@ -125,7 +129,13 @@
       "./plugins/withInhibitPodWarnings",
       "./plugins/withHingeOnSdk57",
       "./plugins/withShareExtensionCcache",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-image-picker",
+        {
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

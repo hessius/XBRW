@@ -20,6 +20,7 @@ import type {BackfilledField} from "@/library/brew/handoff/backfill";
 import type {StoredBrew} from "@/library/BrewDatabase";
 import {handoffBean, type HandoffBean} from "./handoffBean";
 import {beanNameFromRecipe} from "./beanName";
+import {withPlannedFigures} from "@/library/brew/finishedUnseen";
 
 const REPOSITORY_URL = "https://github.com/hessius/XBRecipeWriterPlus";
 const SOURCE_NAME = "XBRecipeWriter++";
@@ -129,7 +130,7 @@ export function buildEnvelope(
             // `expo-constants` is runtime state; the static app config is the value Jest and native builds share.
             version: appConfig.expo.version
         },
-        brew: brewFigures(brew, samples, backfilled),
+        brew: brewFigures(withPlannedFigures(brew), samples, backfilled),
         ...(bean !== undefined ? {bean} : {}),
         ...(flow !== undefined ? {flow} : {}),
         ...(metrics.length > 0 ? {metrics} : {}),
@@ -325,6 +326,8 @@ function importedParams(brew: StoredBrew): Record<string, unknown> {
             ? {stageWater: brew.stageWater}
             : {}),
         ...(Array.isArray(brew.stalls) && brew.stalls.length > 0 ? {stalls: brew.stalls} : {}),
-        ...(brew.bypass !== undefined ? {bypass: brew.bypass} : {})
+        ...(brew.bypass !== undefined ? {bypass: brew.bypass} : {}),
+        // Which of the envelope's figures nobody measured.
+        ...(brew.finishedUnseen !== undefined ? {planned: ["waterIn", "brewTime"]} : {})
     };
 }

@@ -1,6 +1,7 @@
 import {act, renderHook} from "@testing-library/react-native";
 import React from "react";
 
+import {notify} from "@/components/XbrwToast";
 import {useMachinePicker} from "@/hooks/useMachinePicker";
 import {sharedSettings} from "@/hooks/useSetting";
 import {FakeTransport} from "@/library/machine/__tests__/FakeTransport";
@@ -55,6 +56,7 @@ beforeEach(() => {
     machine = new Machine(transport, {frameGapMs: 0});
     mockShared.mockReset().mockReturnValue(machine);
     mockSurvey.mockClear();
+    jest.mocked(notify).mockClear();
     const settings = sharedSettings();
     settings.set("machineDeviceId", "HOME");
     settings.set("savedMachines", serialiseSavedMachines(["HOME", "WORK"].map(id => ({
@@ -102,4 +104,16 @@ it("unlocks rescan after the brew ends without reopening the picker", async () =
     expect(result.current.blocker).toBeNull();
     await act(async () => { result.current.rescan(); });
     expect(mockSurvey).toHaveBeenCalledTimes(1);
+});
+
+it("says why instead of switching from a Home button during a brew", async () => {
+    await machine.connect("HOME");
+    await machine.brew(coffee());
+    const {result} = await renderHook(() => useMachinePicker(), {wrapper: Providers});
+
+    await act(async () => { result.current.choose("WORK"); });
+
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith({tone: "info", message: expect.stringMatching(/A brew is running/)});
+    expect(sharedSettings().get("machineDeviceId")).toBe("HOME");
 });

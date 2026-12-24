@@ -1,6 +1,7 @@
 import type Pour from "@/library/Pour";
 
 import type {BeverageKind, BrewSample} from "./BrewRecord";
+import type {ContactGap} from "./contactGaps";
 import {intervalExtent, pausedWithin, type PauseInterval} from "./pauseIntervals";
 
 /** A point on the brew's plane: seconds since the start, and millilitres. */
@@ -50,6 +51,23 @@ export function bypassSeconds(volume: number): number {
 /** How long the recipe says the whole brew should take. */
 export function plannedSeconds(pours: Pour[]): number {
     return pours.reduce((total, pour) => total + pourSeconds(pour) + pauseSeconds(pour), 0);
+}
+
+/**
+ * When the plan has this much water in, in seconds from the first drop.
+ *
+ * For a brew whose first water the app did not see.
+ */
+export function plannedSecondsAt(pours: Pour[], ml: number): number {
+    let at = 0;
+    let left = ml;
+    for (const pour of pours) {
+        const volume = Math.max(pour.volume, 0);
+        if (left <= volume) return volume === 0 ? at : at + pourSeconds(pour) * left / volume;
+        at += pourSeconds(pour) + pauseSeconds(pour);
+        left -= volume;
+    }
+    return at;
 }
 
 /**
@@ -156,9 +174,9 @@ export function livePoints(samples: BrewSample[], of: "water" | "cup"): Point[] 
  * the existing joined line. Samples inside a pause are real readings and stay.
  */
 export function splitAtPauses(
-    points: Point[], intervals: readonly PauseInterval[]
+    points: Point[], intervals: readonly PauseInterval[], gaps: readonly ContactGap[] = []
 ): Point[][] {
-    const automatic = intervals.filter((i) => i.reason === "overflow" && i.to > i.from);
+    const automatic = [...intervals.filter((i) => i.reason === "overflow" && i.to > i.from), ...gaps];
     if (automatic.length === 0 || points.length === 0) return [points];
     const runs: Point[][] = [[points[0]]];
     for (let i = 1; i < points.length; i++) {

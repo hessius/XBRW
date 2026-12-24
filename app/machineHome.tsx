@@ -103,7 +103,7 @@ function MachinePage({entry, index, controls}: {
                         detail={blocker ?? "Selects this saved machine and connects to it."}
                         onPress={activate}/>}
                     <SettingsActionRow label="Manage machine"
-                        detail="Name, model, colour and connection order."
+                        detail="Name, model, colour, theme and connection order."
                         onPress={() => setManaging(true)}/>
                 </SettingsSection>
                 </YStack>}/>

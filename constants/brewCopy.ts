@@ -49,6 +49,7 @@ export const PHASE_COPY: Record<string, string> = {
     // other active phase nothing is happening and nothing will until somebody
     // acts. The machine will sit here indefinitely.
     paused:      "Paused.",
+    outOfContact: "Lost contact. The machine is still brewing. Reconnecting…",
     done:        "Enjoy.",
     // Every other ending here is a sentence saying what happened --
     // "No water detected. …", "Lost contact. …". This one said
@@ -136,6 +137,41 @@ export const PRO_MODE_PROMPT =
  * would be a guess dressed as a reading.
  */
 export const ENDED_ON_MACHINE_NOTE = "ENDED ON THE MACHINE";
+
+/** The question asked about a brew the app lost contact with. */
+export const FINISHED_UNSEEN_ACTION = "Did it finish?";
+export const FINISHED_UNSEEN_TITLE = "Did the brew finish?";
+export const FINISHED_UNSEEN_BODY =
+    "XBRW++ lost contact before the end. If the brew finished, it is saved with the recipe's "
+    + "water and time, marked as planned. Add the cup weight if you weighed it.";
+export const FINISHED_UNSEEN_YES = "Yes, it finished";
+export const FINISHED_UNSEEN_NO = "No, it did not";
+export const FINISHED_UNSEEN_BAD_CUP = "Enter a weight in grams, up to 2000, or leave it empty.";
+
+/** The note on a brew the app lost and got back to. */
+export function contactGapNote(seconds: number): string | undefined {
+    return seconds === 0 ? undefined : `LOST CONTACT FOR ${seconds} S`;
+}
+
+/** The link is up again, but the machine has not said where the brew is. */
+export const REJOINED_HEADLINE = "Reconnected. Waiting for the machine to report…";
+
+/** Asked before a BREW that could cancel one the app lost. */
+export const STILL_BREWING_HEADLINE = "The last brew may still be running.";
+export const STILL_BREWING_COPY =
+    "The app lost contact with it. Starting another brew now can stop it. "
+    + "Check the machine first.";
+
+/** Said at launch about a brew the app was closed on. */
+export const RECOVERED_RUN_COPY =
+    "The app closed during your last brew. Open it in your history to say if it finished.";
+
+/** Says which figures on the record nobody measured. */
+export function finishedUnseenNote(cup: number | undefined): string {
+    return cup === undefined
+        ? "LOST CONTACT · WATER AND TIME PLANNED · CUP NOT WEIGHED"
+        : "LOST CONTACT · WATER AND TIME PLANNED";
+}
 
 /**
  * The note shown on a brew the user held paused.

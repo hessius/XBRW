@@ -20,12 +20,15 @@ import {RailKey} from "@/components/ActionRail";
 import Collapsible from "@/components/Collapsible";
 import BeanFilterSheet from "@/components/BeanFilterSheet";
 import CtaTile from "@/components/CtaTile";
+import DeleteRecipeSheet from "@/components/DeleteRecipeSheet";
 import DotMatrixText from "@/components/DotMatrixText";
 import EmptyLibrary from "@/components/EmptyLibrary";
 import HomeHeader, {HomeKeys} from "@/components/HomeHeader";
 import HomeTitle from "@/components/HomeTitle";
+import MachineTabs from "@/components/MachineTabs";
 import ImportSheet from "@/components/ImportSheet";
 import RoasterOfferSheet from "@/components/RoasterOfferSheet";
+import LowerPanel from "@/components/LowerPanel";
 import ImportTile from "@/components/ImportTile";
 import BrewMindBrowser from "@/components/BrewMindBrowser";
 import LibraryRail, {type RailFilter} from "@/components/LibraryRail";
@@ -33,6 +36,7 @@ import MachinePanel, {inlineCloseBlockReason, type MachineVitals} from "@/compon
 import {machineToolRoute} from "@/components/MachineTools";
 import MachinePickerSheet from "@/components/MachinePickerSheet";
 import NewRecipeSheet from "@/components/NewRecipeSheet";
+import ConvertRecipeSheet from "@/components/ConvertRecipeSheet";
 import NfcOverlay from "@/components/NfcOverlay";
 import QuickEditPanel from "@/components/QuickEditPanel";
 import OverviewBrews from "@/components/OverviewBrews";
@@ -63,6 +67,7 @@ import {useRoasterOffer} from "@/hooks/useRoasterOffer";
 import {useRecipeLibrary, type RecipeStore, type ShelfWriteOutcome}
     from "@/hooks/useRecipeLibrary";
 import {useSetting} from "@/hooks/useSetting";
+import {useTitleBar} from "@/hooks/useTitleBar";
 import {useWideLayout} from "@/hooks/useWideLayout";
 import {useDrawerHint} from "@/hooks/useDrawerHint";
 import {forgetLastMove, useSteadyRouter} from "@/hooks/steadyRouter";
@@ -84,10 +89,12 @@ import ShelfPickerHeader from "@/components/ShelfPickerHeader";
 import ShelfPickerBar, {PICKER_BAR_HEIGHT} from "@/components/ShelfPickerBar";
 import ShelfRoom, {type RoomRecipeActions} from "@/components/ShelfRoom";
 import RecipeOverflowSheet from "@/components/RecipeOverflowSheet";
+import {takeArrival} from "@/library/arrivals";
 import {resolveOnOpen} from "@/library/duplicates";
 import {type BrewMindLink} from "@/library/brewmindLink";
-import {decorationFromLink, parseImportEntry} from "@/library/importDecoration";
+import {decorationFromLink, parseImportEntry, xbloomEntry} from "@/library/importDecoration";
 import {useBrewMindCreate} from "@/hooks/useBrewMindCreate";
+import {useRecipeConversion} from "@/hooks/useRecipeConversion";
 import {useImportLink} from "@/hooks/useImportLink";
 
 import {parseImportInput} from "@/library/importInput";
@@ -269,6 +276,8 @@ function EmptySelection() {
 
 /** The mark, small enough for the rail. */
 const RAIL_TITLE = 17;
+/** A window this tall has room on the rail for buttons to the other machines. */
+const RAIL_TABS_MIN_HEIGHT = 740;
 
 function HomeQuickEditSheet({
     state,
@@ -276,6 +285,7 @@ function HomeQuickEditSheet({
     onChange,
     onBrew,
     temperatureUnit,
+    machine,
     bagManager
 }: {
     state: HomeQuickEditState | null;
@@ -283,6 +293,8 @@ function HomeQuickEditSheet({
     onChange: (adjustments: QuickEditAdjustments) => void;
     onBrew: () => void;
     temperatureUnit: TemperatureUnit;
+    /** The machine it brews on, with two or more saved. */
+    machine?: string;
     bagManager: BagManager;
 }) {
     const appearance = useAppearance();
@@ -316,7 +328,8 @@ function HomeQuickEditSheet({
                             <Button
                                 testID="home-quick-edit-brew"
                                 accessibilityRole="button"
-                                accessibilityLabel="Brew with quick edits"
+                                accessibilityLabel={machine === undefined ? "Brew with quick edits"
+                                    : `Brew with quick edits on ${machine}`}
                                 accessibilityState={{disabled: !brewability.brewable}}
                                 disabled={!brewability.brewable}
                                 opacity={brewability.brewable ? 1 : 0.45}
@@ -324,7 +337,7 @@ function HomeQuickEditSheet({
                                 color={brewability.brewable ? colour.onAccent.text : palette.dim}
                                 borderRadius="$5"
                                 onPress={onBrew}>
-                                BREW THIS
+                                {machine === undefined ? "BREW THIS" : `BREW ON ${machine.toUpperCase()}`}
                             </Button>
                         )}/>
                 </ScrollView>
@@ -339,6 +352,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     const {palette} = appearance;
     const bottomInset = useBottomInset();
     const router = useSteadyRouter();
+    const titleBar = useTitleBar();
     const navigation = useNavigation();
 
     const libraryQuery = useLibraryQuery(settings);
@@ -433,6 +447,8 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     // than two lists that can drift. Held at the screen so a single sheet serves
     // every tile and every row, rather than one sheet per recipe.
     const [overflowRecipe, setOverflowRecipe] = useState<Recipe | null>(null);
+    // Asked about from the rail, whose button is always in reach.
+    const [deletingRecipe, setDeletingRecipe] = useState<Recipe | null>(null);
     const [quickEdit, setQuickEdit] = useState<HomeQuickEditState | null>(null);
     const bagManager = useBagManager(quickEdit?.recipe ?? null, bagExperimentEnabled,
         resolveBagTracker(bagTracker));
@@ -911,6 +927,8 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     // Whether the coffee-or-tea chooser is open. Separate from `importOpen`:
     // the two sheets are different questions and only ever one is up.
     const [newOpen, setNewOpen] = useState(false);
+    const [convertOpen, setConvertOpen] = useState(false);
+    const conversion = useRecipeConversion();
 
     // The web URL of the share intent we have already acted on, so a re-delivery
     // of the *same* payload is ignored. expo-share-intent can hand the same
@@ -1030,6 +1048,8 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     useFocusEffect(
         React.useCallback(() => {
             library.refresh();
+            const saved = takeArrival();
+            if (saved !== null) setSelectedUuid(saved);
             // The bean picker offers what the user's own brews carry, and they
             // have been brewing, rating and deleting on screens this one stays
             // mounted behind.
@@ -1105,6 +1125,10 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
             // eslint-disable-next-line react-hooks/set-state-in-effect
             setImportOpen(true);
             importer.resolveNow(entry.source, "shared", entry.decoration);
+        } else {
+            // Any other page. Somebody shared it here for the recipe on it.
+            setConvertOpen(true);
+            void conversion.convertText(liveShareUrl);
         }
         resetShareIntent();
         // `importer` is rebuilt every render; depending on it would re-run this
@@ -1277,7 +1301,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         return Date.now() - lastEditorPushAt >= EDITOR_PUSH_GUARD_MS;
     }
 
-    function openRecipe(recipe: Recipe): boolean {
+    function openRecipe(recipe: Recipe, conversionChecks?: readonly string[]): boolean {
         if (!canOpenRecipe()) {
             return false;
         }
@@ -1295,7 +1319,10 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         assignAccent(recipe, library.allRecipes());
         router.push({
             pathname: "/editRecipe",
-            params:   {recipeJSON: JSON.stringify(recipe)}
+            params:   {
+                recipeJSON: JSON.stringify(recipe),
+                ...(conversionChecks === undefined ? {} : {conversionChecks: JSON.stringify(conversionChecks)})
+            }
         });
         return true;
     }
@@ -1309,6 +1336,30 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         // Straight to `openRecipe`, so a new recipe gets the same push guard
         // and the same accent settling as a read or an import.
         openRecipe(blankRecipe(group));
+    }
+
+    function openConvertDoor(): void {
+        setNewOpen(false);
+        conversion.reset();
+        setConvertOpen(true);
+    }
+
+    /** The converter, except that xBloom's own links and codes have a better reader. */
+    const converter: typeof conversion = {
+        ...conversion,
+        convertText: async (text) => {
+            const entry = xbloomEntry(text);
+            if (entry === null) return conversion.convertText(text);
+            setConvertOpen(false);
+            setImportOpen(true);
+            importer.resolveNow(entry.source, "shared", entry.decoration);
+        }
+    };
+
+    function openConvertedRecipe(): void {
+        if (conversion.state.status !== "read") return;
+        const {recipe, checks} = conversion.state.reading;
+        if (openRecipe(recipe, checks)) setConvertOpen(false);
     }
 
     function openBrewMindDoor(): void {
@@ -1404,10 +1455,10 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     // Every open sheet has to be named here: on Android a Tamagui sheet renders
     // as a sibling and isolates nothing on its own, so one left out leaves the
     // library reachable underneath it.
-    const screenCovered = scanning || importOpen || newOpen || sortOpen || showNfcOverlay
+    const screenCovered = scanning || importOpen || newOpen || convertOpen || sortOpen || showNfcOverlay
         || namingShelf || renamingShelf !== null || shelfActions !== null
         || deletingShelf !== null || beanFilterOpen
-        || removingShelf !== null || overflowRecipe !== null || quickEdit !== null
+        || removingShelf !== null || overflowRecipe !== null || deletingRecipe !== null || quickEdit !== null
         || ratingNoteOpen || machinePicker.open || roasterOffer.state.phase === "offer"
         || bagManager.covered;
 
@@ -1502,6 +1553,11 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         onSettings: () => router.push("/settings")
     };
 
+    const machineTabs = machinePicker.available ? {
+        machines: machinePicker.machines, activeId: machinePicker.activeId,
+        onChoose: machinePicker.choose, onOpenList: machinePicker.show
+    } : undefined;
+
     /** A tap on a recipe: show it alongside, or open it where there is no alongside. */
     function chooseRecipe(recipe: Recipe): void {
         if (!hasOverview) openRecipe(recipe);
@@ -1573,6 +1629,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                 ) : (
                 <HomeHeader
                     {...keys}
+                    tabs={machineTabs}
                     inRail={panes !== null}
                     count={library.librarySize}
                     collapsed={collapsed}
@@ -1855,12 +1912,13 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
 
             {hasOverview && (
                 <>
+                    <LowerPanel fold={halves} over/>
                     <YStack {...STABLE_HOST} testID="home-overview" position="absolute"
                             top={halves?.bottom ?? 0} bottom={0}
                             right={sideInsets.right + (hasRail ? RAIL_WIDTH : 0)}
                             {...(panes === null
                                 ? {left: sideInsets.left} : {width: panes.detail})}
-                            backgroundColor={palette.base}
+                            backgroundColor={halves?.bent === false ? palette.none : palette.base}
                             borderLeftWidth={panes === null ? 0 : 1} borderLeftColor={palette.line}
                             accessibilityElementsHidden={screenCovered}
                             importantForAccessibility={screenCovered
@@ -1895,13 +1953,20 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                     </YStack>
                     {hasRail && <RecipeRail recipe={overview} insetRight={sideInsets.right}
                                 covered={screenCovered} top={halves?.bottom}
+                                raised={halves?.bent === false}
                                 // Standing half folded, the library's own header
                                 // is in the upper half and keeps them.
                                 header={panes === null ? undefined : (
                                     <YStack>
-                                        <YStack alignItems="center" paddingTop="$1">
-                                            <HomeTitle count={0} collapsed fontSize={RAIL_TITLE}/>
-                                        </YStack>
+                                        {/* A window's title bar replaces the name, never the machines. */}
+                                        {(machineTabs !== undefined || !titleBar) && (
+                                            <YStack alignItems="center" paddingTop="$1">
+                                                {machineTabs === undefined
+                                                    ? <HomeTitle count={0} collapsed fontSize={RAIL_TITLE}/>
+                                                    : <MachineTabs {...machineTabs} vertical fontSize={RAIL_TITLE}
+                                                                   most={windowHeight < RAIL_TABS_MIN_HEIGHT ? 0 : 3}/>}
+                                            </YStack>
+                                        )}
                                         {cards && (
                                             <RailKey icon="scan" label="Read a card"
                                                      onPress={readCard}/>
@@ -1917,13 +1982,20 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                                         <HomeKeys {...keys} collapsed={false}/>
                                     </YStack>
                                 )}
-                                onBrew={overview !== undefined && remembered !== ""
-                                    ? () => openBrew(overview) : undefined}
+                                onBrew={() => overview && openBrew(overview)}
                                 onTune={() => overview && openQuickEdit(overview)}
                                 onEdit={() => overview && openRecipe(overview)}
                                 onWrite={overview !== undefined && canWriteToCard(overview)
                                     ? () => void writeCard(overview) : undefined}
                                 cards={cards}
+                                onShare={() => overview && void shareFromHome(overview)}
+                                onDuplicate={() => overview && library.duplicateRecipe(overview)}
+                                onToggleFavourite={() =>
+                                    overview && library.toggleFavourite(overview)}
+                                onHistory={() => overview && openHistory(overview)}
+                                onEasyMode={overview !== undefined && remembered !== ""
+                                    ? () => openEasyModeRecipe(overview, remembered) : undefined}
+                                onDelete={() => overview && setDeletingRecipe(overview)}
                                 onMore={() => overview && setOverflowRecipe(overview)}/>}
                 </>
             )}
@@ -2101,6 +2173,16 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                     if (overflowRecipe !== null) library.deleteRecipe(overflowRecipe);
                 }}/>
 
+            <DeleteRecipeSheet open={deletingRecipe !== null}
+                               name={deletingRecipe?.displayName() ?? ""}
+                               onOpenChange={(next) => {
+                                   if (!next) setDeletingRecipe(null);
+                               }}
+                               onDelete={() => {
+                                   if (deletingRecipe !== null) library.deleteRecipe(deletingRecipe);
+                                   setDeletingRecipe(null);
+                               }}/>
+
             <HomeQuickEditSheet
                 bagManager={bagManager}
                 state={quickEdit}
@@ -2109,6 +2191,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                 }}
                 onChange={onQuickEditChange}
                 onBrew={brewQuickEdit}
+                machine={machinePicker.available ? machinePicker.label : undefined}
                 temperatureUnit={temperatureUnit}/>
 
             <BagManagementSheets manager={bagManager} recipe={quickEdit?.recipe ?? null}/>
@@ -2140,7 +2223,11 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
             <NewRecipeSheet open={newOpen} onOpenChange={setNewOpen}
                             onChoose={createRecipe}
                             onBrewMind={openBrewMindDoor}
-                            brewMindBusy={brewMind.busy}/>
+                            brewMindBusy={brewMind.busy}
+                            onConvert={openConvertDoor}/>
+
+            <ConvertRecipeSheet open={convertOpen} onOpenChange={setConvertOpen}
+                              conversion={converter} onOpenRecipe={openConvertedRecipe}/>
 
             <BrewMindBrowser {...brewMind.browser}/>
 

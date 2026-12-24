@@ -6,7 +6,7 @@ import XbrwSheet from "@/components/XbrwSheet";
 import SettingsToggleRow from "@/components/SettingsToggleRow";
 import {accents, resolveAppearance} from "@/constants/colors";
 import {useAppearance} from "@/hooks/useAppearance";
-import {THEME_IDS, type AppearanceChoice, type RecipeColourMode, type ThemeId} from "@/library/appearance";
+import {THEME_IDS, THEME_NAMES, type AppearanceChoice, type RecipeColourMode, type ThemeId} from "@/library/appearance";
 
 type Props = {
     open: boolean;
@@ -16,10 +16,8 @@ type Props = {
     chooseRecipeColours: (mode: RecipeColourMode) => void;
     solidControlLabels: boolean;
     onSolidControlLabelsChange: (on: boolean) => void;
-};
-
-const LABELS: Record<ThemeId, string> = {
-    original: "Original Dark", light: "Light", blue: "Offline Blue", magenta: "Magenta"
+    /** The machine in use, when it brings its own theme and so hides this choice. */
+    themedBy?: string | null;
 };
 
 function ChoiceRow({label, selected, onPress, children}: {
@@ -54,7 +52,7 @@ function ThemeChoice({theme, choice, onPress}: {
     const candidate = resolveAppearance({theme, recipeColours: choice.recipeColours});
     const recipe = candidate.recipe(accents.coffee[0]);
     return (
-        <ChoiceRow label={LABELS[theme]} selected={theme === choice.theme} onPress={onPress}>
+        <ChoiceRow label={THEME_NAMES[theme]} selected={theme === choice.theme} onPress={onPress}>
             <YStack testID={`appearance-preview-${theme}`} padding="$3" gap="$2"
                     borderRadius="$2" backgroundColor={candidate.palette.base}
                     accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -71,7 +69,7 @@ function ThemeChoice({theme, choice, onPress}: {
 
 export default function AppearanceSheet({
     open, onOpenChange, choice, chooseTheme, chooseRecipeColours,
-    solidControlLabels, onSolidControlLabelsChange
+    solidControlLabels, onSolidControlLabelsChange, themedBy = null
 }: Props) {
     const {palette} = useAppearance();
     return (
@@ -80,6 +78,12 @@ export default function AppearanceSheet({
                         contentContainerStyle={{paddingBottom: 16}}>
                 <YStack gap="$3">
                     <Text fontSize={13} color={palette.dim}>Changes are saved immediately.</Text>
+                    {themedBy !== null && (
+                        <Text testID="appearance-themed-by" fontSize={13} color={palette.dim}>
+                            {`${themedBy} has its own theme, which is on now. The theme you choose here is `
+                                + "for machines without one. Change a machine's theme next to its name."}
+                        </Text>
+                    )}
                     {THEME_IDS.map(theme =>
                         <ThemeChoice key={theme} theme={theme} choice={choice}
                                      onPress={() => chooseTheme(theme)}/>)}

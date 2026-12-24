@@ -40,7 +40,7 @@ import {BagAttributionError} from "@/library/BrewDatabase";
 import {legacyBagTableExists} from "@/library/bagMigration";
 import {isBagTrackerSetting, resolveBagTracker} from "@/library/coffeeBag";
 import type {BagInventoryBackup} from "@/library/bagBackup";
-import {isThemeId, isRecipeColourMode, type ThemeId, type RecipeColourMode} from "@/library/appearance";
+import {isThemeId, isRecipeColourMode, readAppearanceChoice, type ThemeId, type RecipeColourMode} from "@/library/appearance";
 import type {BrewRecord} from "@/library/brew/BrewRecord";
 import {RATING_PROMPT_WINDOW_MS} from "@/library/brew/ratingPrompt";
 import type {BackupExcluded, Settings, SettingKey} from "@/library/Settings";
@@ -857,7 +857,8 @@ export default function SettingsScreen({settings}: Props) {
             <MachineAddSheet adder={machineAdder}/>
 
             <AppearanceSheet open={appearanceOpen} onOpenChange={setAppearanceOpen}
-                             choice={appearance.choice} chooseTheme={chooseTheme}
+                             choice={readAppearanceChoice(appearanceTheme, recipeColourMode).choice}
+                             themedBy={appearance.themedBy} chooseTheme={chooseTheme}
                              chooseRecipeColours={chooseRecipeColours}
                              solidControlLabels={solidControlLabels}
                              onSolidControlLabelsChange={chooseSolidControlLabels}/>

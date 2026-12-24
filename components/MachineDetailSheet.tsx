@@ -8,10 +8,11 @@ import MachineSettingsSheet from "@/components/MachineSettingsSheet";
 import {MODEL_NAMES} from "@/components/MachinePickerSheet";
 import XbrwSheet from "@/components/XbrwSheet";
 import {notify} from "@/components/XbrwToast";
-import {machineColours} from "@/constants/colors";
+import {machineColours, themeSwatch} from "@/constants/colors";
 import {useAppearance} from "@/hooks/useAppearance";
 import {useMachine} from "@/hooks/useMachine";
 import {useSavedMachines} from "@/hooks/useSavedMachines";
+import {THEME_IDS, THEME_NAMES, type ThemeId} from "@/library/appearance";
 import {MACHINE_MODELS, isMachineModel, modelFromSerial} from "@/library/machine/machineModel";
 import {
     MACHINE_LABEL_MAX,
@@ -62,6 +63,44 @@ function ColourChoice({value, onChange}: {value: number; onChange: (index: numbe
     );
 }
 
+/** The machine's own theme, or the app's. The dot shows the theme's colour. */
+function ThemeChoice({value, onChange}: {
+    value: ThemeId | undefined; onChange: (theme: ThemeId | undefined) => void;
+}) {
+    const {palette, selection} = useAppearance();
+    return (
+        <XStack accessibilityRole="radiogroup" accessibilityLabel="Theme" gap="$2" flexWrap="wrap">
+            {[undefined, ...THEME_IDS].map((theme) => {
+                const chosen = theme === value;
+                const id = theme ?? "app";
+                return (
+                    <Pressable key={id} testID={`machine-theme-${id}`}
+                               accessibilityRole="radio"
+                               accessibilityLabel={theme === undefined ? "Same as the app" : THEME_NAMES[theme]}
+                               accessibilityState={{selected: chosen, checked: chosen}}
+                               onPress={() => onChange(theme)}
+                               style={{
+                                   minHeight: 44, paddingHorizontal: 14, borderRadius: 22,
+                                   flexDirection: "row", alignItems: "center", gap: 8,
+                                   backgroundColor: chosen ? selection.fill : palette.raised
+                               }}>
+                        {theme !== undefined && (
+                            <View style={{
+                                width: 16, height: 16, borderRadius: 8, borderWidth: 1,
+                                borderColor: chosen ? selection.ink : palette.muted,
+                                backgroundColor: themeSwatch(theme).fill
+                            }}/>
+                        )}
+                        <Text fontSize={15} color={chosen ? selection.ink : palette.text}>
+                            {theme === undefined ? "Same as the app" : THEME_NAMES[theme]}
+                        </Text>
+                    </Pressable>
+                );
+            })}
+        </XStack>
+    );
+}
+
 type Props = {
     /** The machine on show, or null when the sheet is closed. */
     machineId: string | null;
@@ -87,7 +126,7 @@ type Props = {
  */
 export default function MachineDetailSheet({machineId, onClose, onForget, settings}: Props) {
     const {palette} = useAppearance();
-    const {machines, rename, setModel, setColour, makeDefault, move} = useSavedMachines(settings);
+    const {machines, rename, setModel, setColour, setTheme, makeDefault, move} = useSavedMachines(settings);
     const {remembered, status, changeBlocker, choose, machine}
         = useMachine(undefined, {settings});
     const index = machines.findIndex((entry) => entry.id === machineId);
@@ -175,6 +214,15 @@ export default function MachineDetailSheet({machineId, onClose, onForget, settin
                             </Text>
                             <ColourChoice value={machineColours.indexOf(machineColourOf(machineEntry))}
                                           onChange={(next) => setColour(machineEntry.id, next)}/>
+                        </YStack>
+                    )}
+                    {machines.length > 1 && machineEntry && (
+                        <YStack gap="$2">
+                            <Text fontSize={13} color={palette.dim}>
+                                Theme. The whole app takes it while this machine is selected.
+                            </Text>
+                            <ThemeChoice value={machineEntry.theme}
+                                         onChange={(next) => setTheme(machineEntry.id, next)}/>
                         </YStack>
                     )}
 

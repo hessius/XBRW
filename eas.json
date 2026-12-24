@@ -22,6 +22,9 @@
     "production": {
       "autoIncrement": true,
       "channel": "production",
+      "ios": {
+        "image": "macos-tahoe-26.6-xcode-27.2"
+      },
       "android": {
         "buildType": "app-bundle"
       }

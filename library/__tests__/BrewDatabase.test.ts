@@ -129,6 +129,8 @@ jest.mock("expo-sqlite", () => ({
                     if (index >= 0) brews.splice(index, 1);
                 } else if (/^\s*DELETE FROM brews\s*$/i.test(source)) {
                     brews.length = 0;
+                } else if (/^\s*DELETE FROM brew_running/i.test(source)) {
+                    // Kept apart from the history. See BrewDatabase.running.test.ts.
                 } else {
                     throw new Error(`Unexpected SQL: ${source}`);
                 }
