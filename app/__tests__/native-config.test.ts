@@ -54,12 +54,18 @@ describe("native release configuration", () => {
         expect(Object.keys(appConfig.expo.ios.infoPlist).sort()).toEqual([
             "NSCameraUsageDescription",
             "NSPhotoLibraryUsageDescription",
-            "UIBackgroundModes"
+            "UIBackgroundModes",
+            "UIViewControllerBasedStatusBarAppearance"
         ]);
         expect(appConfig.expo.ios.infoPlist.NSCameraUsageDescription)
             .toMatch(/BrewMind/);
         expect(appConfig.expo.ios.infoPlist.NSPhotoLibraryUsageDescription)
             .toMatch(/BrewMind/);
+    });
+
+    /** Without it iOS never asks a screen whether to hide the clock. */
+    it("lets each screen decide about the status bar", () => {
+        expect(appConfig.expo.ios.infoPlist.UIViewControllerBasedStatusBarAppearance).toBe(true);
     });
 
     /**

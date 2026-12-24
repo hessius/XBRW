@@ -1,4 +1,5 @@
 import {useAppearance} from "@/hooks/useAppearance";
+import {useCameraCorner} from "@/hooks/useCameraCorner";
 import React from "react";
 import {ActivityIndicator, Modal} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
@@ -52,6 +53,7 @@ export default function BrewMindBrowser({
     const appearance = useAppearance();
     const {palette} = appearance;
     const insets = useSafeAreaInsets();
+    const corner = useCameraCorner();
 
     return (
         <Modal visible={visible} animationType="slide" presentationStyle="fullScreen"
@@ -60,7 +62,8 @@ export default function BrewMindBrowser({
                     paddingTop={insets.top}
                     accessibilityViewIsModal>
                 <XStack alignItems="center" gap="$3"
-                        paddingHorizontal="$4" paddingVertical="$3"
+                        paddingLeft="$4" paddingRight={16 + corner.width} paddingVertical="$3"
+                        minHeight={Math.max(0, corner.height - insets.top)}
                         borderBottomWidth={1} borderBottomColor={palette.line}>
                     <YStack flex={1} gap="$1">
                         <DotMatrixText fontSize={14} weight="bold"

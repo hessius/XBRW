@@ -198,3 +198,20 @@ jest.mock("@react-native-community/datetimepicker", () => {
     }
     return {__esModule: true, default: DateTimePicker, DateTimePickerAndroid};
 });
+
+// No test device folds. `halfFold` in test-utils/foldable.ts bends this one.
+jest.mock("expo-hinge", () => {
+    let half = false;
+    const listeners = new Set();
+    return {
+        getHinge: () => half ? {angle: 100, status: "partiallyOpen"} : null,
+        addHingeListener: (listener) => {
+            listeners.add(listener);
+            return {remove: () => listeners.delete(listener)};
+        },
+        __setHalfFolded: (next) => {
+            half = next;
+            listeners.forEach((listener) => listener({hinge: null}));
+        }
+    };
+});

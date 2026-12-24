@@ -5,6 +5,7 @@ import {act, fireEvent, screen, waitFor, within} from "@testing-library/react-na
 
 import EditRecipe, {PROFILE_HEIGHT, stageScrollTarget} from "@/app/editRecipe";
 import {renderWithProviders, SHEET_PRESS_TIMEOUT, THREE_BUTTON_METRICS} from "@/test-utils/render";
+import {FOLDED, fold, halfFold, restoreWindow, setWindow, UNFOLDED, UPRIGHT} from "@/test-utils/foldable";
 import {sharedSlotDatabase} from "@/hooks/useEasyModeSlots";
 
 import Pour, {POUR_PATTERN} from "@/library/Pour";
@@ -2304,4 +2305,74 @@ describe("custom overflow protection", () => {
         expect(params.quickEditAdjustments).toBeDefined();
         expect(JSON.parse(params.recipeJSON).overflowProtection).toEqual(config);
     });
+});
+
+describe("on an unfolded phone", () => {
+    beforeEach(() => {
+        setWindow(UNFOLDED);
+        mockSettings = {machineDeviceId: "WORK"};
+    });
+    afterEach(restoreWindow);
+
+    it("shows the settings and the stages together, with the actions on a rail", async () => {
+        await renderEditor();
+        expect(within(screen.getByTestId("editor-scroll")).getByTestId("stage-profile")).toBeTruthy();
+        expect(screen.getByTestId("editor-stages-scroll")).toBeTruthy();
+        expect(screen.queryByTestId("editor-actions")).toBeNull();
+        for (const key of ["save", "brew", "tune", "write"]) {
+            expect(screen.getByTestId(`action-${key}`)).toBeTruthy();
+        }
+    });
+
+    it("offers no BREW or TUNE without a machine", async () => {
+        mockSettings = {};
+        await renderEditor();
+        expect(screen.queryByTestId("action-brew")).toBeNull();
+        expect(screen.queryByTestId("action-tune")).toBeNull();
+        expect(screen.getByTestId("action-write")).toBeTruthy();
+    });
+
+    it("keeps quick edit open and untouched when folded", async () => {
+        await renderEditor();
+        await fireEvent.press(screen.getByTestId("action-tune"));
+        expect(screen.getByTestId("action-tune").props.accessibilityState.expanded).toBe(true);
+        expect(screen.getByText("QUICK EDIT")).toBeTruthy();
+        await fold(FOLDED);
+        expect(screen.getByText("QUICK EDIT")).toBeTruthy();
+        expect(screen.getByTestId("editor-actions")).toBeTruthy();
+    });
+
+    it("keeps a name being typed when folded", async () => {
+        await renderEditor();
+        await fireEvent.press(screen.getByLabelText("About this recipe"));
+        const typing = screen.getByLabelText("Recipe ID");
+        await fold(FOLDED);
+        expect(screen.getByLabelText("Recipe ID")).toBe(typing);
+    });
+});
+
+if (Platform.OS === "ios") {
+    it("draws the clock in the ink of the accent behind it", async () => {
+        await renderEditor();
+        expect(mockSetOptions).toHaveBeenCalledWith({statusBarStyle: "dark"});
+    });
+}
+
+it("draws the recipe on the upper half and edits it on the lower", async () => {
+    setWindow(UPRIGHT);
+    mockSettings = {machineDeviceId: "WORK"};
+    try {
+        await renderEditor();
+        await halfFold(true);
+        await fireEvent(screen.getByTestId("recipe-hero").parent!, "layout",
+            {nativeEvent: {layout: {x: 0, y: 0, width: 669, height: 120}}});
+        expect(within(screen.getByTestId("editor-upper-half")).getByTestId("stage-profile"))
+            .toBeTruthy();
+        expect(within(screen.getByTestId("editor-scroll")).queryByTestId("stage-profile"))
+            .toBeNull();
+        expect(screen.getByTestId("action-save")).toBeTruthy();
+        expect(screen.queryByTestId("editor-actions")).toBeNull();
+    } finally {
+        restoreWindow();
+    }
 });
