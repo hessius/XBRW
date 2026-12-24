@@ -9,7 +9,7 @@ This runbook explains the branch lifecycle and recovery procedures.
 | Branch | Role |
 | --- | --- |
 | `main` | Approved release line. No ordinary task development. |
-| `develop` | Permanent integrated development line; next planned release is 2.3.0. |
+| `develop` | Permanent integrated development line; next planned release is 2.4.0. |
 | `feat/`, `fix/`, `chore/`, `docs/`, `recover/` task branches | One bounded task, isolated worktree, explicit base. |
 | `release/<version>` | Optional, explicitly approved short-lived freeze candidate; fixes only. |
 

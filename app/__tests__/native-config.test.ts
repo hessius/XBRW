@@ -1,11 +1,12 @@
 import appConfig from "@/app.json";
+import easConfig from "@/eas.json";
 
 type PluginEntry = string | [string, Record<string, unknown>];
 
 describe("native release configuration", () => {
     /** Native patches must not reuse an earlier preview's runtime. */
-    it("targets 2.3.0 with native-fingerprinted runtime compatibility", () => {
-        expect(appConfig.expo.version).toBe("2.3.0");
+    it("targets 2.4.0 with native-fingerprinted runtime compatibility", () => {
+        expect(appConfig.expo.version).toBe("2.4.0");
         expect(appConfig.expo.runtimeVersion.policy).toBe("fingerprint");
         expect(appConfig.expo.ios).not.toHaveProperty("runtimeVersion");
         expect(appConfig.expo.android).not.toHaveProperty("runtimeVersion");
@@ -17,6 +18,13 @@ describe("native release configuration", () => {
         const entry = plugins.find((plugin) => plugin[0] === "expo-build-properties");
 
         expect(entry?.[1]).toMatchObject({ios: {enableSceneSupport: true}});
+    });
+
+    /** expo-hinge leaves out folding when the iOS SDK is older than 27.1, without failing the build. */
+    it("builds releases with an Xcode that knows about folding iPhones", () => {
+        const xcode = /xcode-(\d+)\.(\d+)$/.exec(easConfig.build.production.ios.image);
+        const [major, minor] = [Number(xcode?.[1]), Number(xcode?.[2])];
+        expect(major > 27 || (major === 27 && minor >= 1)).toBe(true);
     });
 
     it("allows iOS central-role Bluetooth events in the background", () => {
