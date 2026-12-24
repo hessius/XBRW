@@ -13,6 +13,7 @@ import BrewHistoryControls, {BrewHistorySortSheet} from "@/components/BrewHistor
 import BrewTableRow, {BrewTableHeader} from "@/components/BrewTableRow";
 import DotIcon from "@/components/DotIcon";
 import DotMatrixText from "@/components/DotMatrixText";
+import LowerPanel from "@/components/LowerPanel";
 import ExportButton from "@/components/ExportButton";
 import ScreenHeader from "@/components/ScreenHeader";
 import XbrwSheet from "@/components/XbrwSheet";
@@ -508,6 +509,7 @@ export default function BrewHistory() {
                     paddingTop={fold?.bottom ?? 0}
                     accessibilityElementsHidden={screenCovered}
                     importantForAccessibility={screenCovered ? "no-hide-descendants" : "auto"}>
+                <LowerPanel fold={fold}/>
                 <HistoryHeader recipeName={recipeName} count={filtered.length} />
                 <BrewHistoryControls query={historyQuery.query}
                     onToggleHideUnsuccessful={() => handleQueryChange(historyQuery.toggleHideUnsuccessful)}

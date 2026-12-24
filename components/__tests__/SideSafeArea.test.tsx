@@ -1,5 +1,5 @@
 import React from "react";
-import {screen} from "@testing-library/react-native";
+import {act, screen} from "@testing-library/react-native";
 import {Platform, StyleSheet, Text} from "react-native";
 import {
     SafeAreaFrameContext, SafeAreaInsetsContext, useSafeAreaFrame, useSafeAreaInsets
@@ -9,6 +9,15 @@ import ScreenHeader from "@/components/ScreenHeader";
 import SideSafeArea from "@/components/SideSafeArea";
 import {FOLDED, restoreWindow, setWindow, UNFOLDED} from "@/test-utils/foldable";
 import {renderWithProviders} from "@/test-utils/render";
+
+type Report = (event: {nativeEvent: {width: number; height: number}}) => void;
+let mockReport: Report = () => {};
+jest.mock("@/modules/window-controls", () => ({
+    WindowControlsView: ({onControls}: {onControls: Report}) => {
+        mockReport = onControls;
+        return null;
+    }
+}));
 
 const OWN = ["index", "editRecipe", "brewHistory", "brewRecord", "brew"];
 const LANDSCAPE = {width: 956, height: 440};
@@ -39,6 +48,42 @@ const header = () => StyleSheet.flatten(screen.getByTestId("screen-header").prop
 
 describe("SideSafeArea", () => {
     afterEach(restoreWindow);
+
+    describe("in a window with the system's buttons in its corner", () => {
+        const WINDOW = {width: 700, height: 800};
+        const report = (width: number, height: number) =>
+            act(async () => mockReport({nativeEvent: {width, height}}));
+        // The next screen starts from what the last one measured.
+        afterEach(async () => {
+            await show("settings", WINDOW, {top: 10, right: 0});
+            await report(0, 0);
+        });
+
+        it("names the app beside them, and moves the header below", async () => {
+            await show("settings", WINDOW, {top: 10, right: 0});
+            expect(screen.queryByTestId("window-title-bar")).toBeNull();
+            await report(84, 40);
+            expect(screen.getByTestId("window-title-bar")).toBeTruthy();
+            expect(screen.getByLabelText("XBRW++")).toBeTruthy();
+            expect(screen.getByTestId("insets")).toHaveTextContent("40/0/700");
+        });
+
+        it("goes away in full screen", async () => {
+            await show("settings", WINDOW, {top: 10, right: 0});
+            await report(84, 40);
+            await report(0, 0);
+            expect(screen.queryByTestId("window-title-bar")).toBeNull();
+            expect(screen.getByTestId("insets")).toHaveTextContent("10/0/700");
+        });
+
+        it("lets the brew screen measure for itself, as it can start lower", async () => {
+            await show("settings", WINDOW, {top: 10, right: 0});
+            await report(84, 40);
+            await screen.unmount();
+            await show("brew", WINDOW, {top: 10, right: 0});
+            expect(screen.queryByTestId("window-title-bar")).toBeNull();
+        });
+    });
 
     it("keeps a screen clear of a side inset, and says so once", async () => {
         expect((await show("settings", LANDSCAPE, {top: 24, right: 60})).paddingRight).toBe(60);

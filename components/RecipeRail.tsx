@@ -13,6 +13,8 @@ type Props = {
     header?: React.ReactNode;
     footer?: React.ReactNode;
     covered: boolean;
+    /** Over a `LowerPanel`. */
+    raised?: boolean;
     /** With no machine saved yet, the brew screen finds and saves one. */
     onBrew: () => void;
     onTune: () => void;

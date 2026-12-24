@@ -1,11 +1,14 @@
-import React, {useMemo} from "react";
-import {Dimensions, Platform, View} from "react-native";
+import React, {useMemo, useState} from "react";
+import {Dimensions, Platform, StyleSheet, View} from "react-native";
 import {
     SafeAreaFrameContext, SafeAreaInsetsContext, useSafeAreaFrame, useSafeAreaInsets
 } from "react-native-safe-area-context";
 
+import WindowTitleBar from "@/components/WindowTitleBar";
 import {CameraCornerContext} from "@/hooks/useCameraCorner";
-import {cameraCorner, hidesStatusBar, HIDDEN_STATUS_TOP, NO_CORNER} from "@/library/foldingPhone";
+import {TitleBarContext} from "@/hooks/useTitleBar";
+import {cameraCorner, type Corner, hidesStatusBar, HIDDEN_STATUS_TOP, NO_CORNER} from "@/library/foldingPhone";
+import {WindowControlsView} from "@/modules/window-controls";
 
 /**
  * The routes that lay out their own sides: they run a rail or a header's colour
@@ -14,6 +17,15 @@ import {cameraCorner, hidesStatusBar, HIDDEN_STATUS_TOP, NO_CORNER} from "@/libr
 const OWN_SIDES: ReadonlySet<string> = new Set([
     "index", "editRecipe", "brewHistory", "brewRecord", "brew"
 ]);
+
+/** The least that holds the name, whatever the controls ask for. */
+const MIN_BAR = 32;
+
+/**
+ * What the last screen measured, for the next one to start from: a pushed
+ * screen would otherwise draw one frame under the controls and then move.
+ */
+let lastControls: Corner = NO_CORNER;
 
 type Props = {route: string; children: React.ReactNode};
 
@@ -28,6 +40,10 @@ type Props = {route: string; children: React.ReactNode};
  * On a closed iPhone Duo there is no side to clear, only the camera's corner,
  * and that is the headers' business (`useCameraCorner`).
  *
+ * In a window on an iPad the system draws its three buttons in the top left
+ * corner. A bar with the app's name takes that strip, and the top inset below
+ * it covers the bar, so every header clears it as it clears a status bar.
+ *
  * Always the same tree: a phone that folds must not remount its screen.
  */
 export default function SideSafeArea({route, children}: Props) {
@@ -39,8 +55,12 @@ export default function SideSafeArea({route, children}: Props) {
         [folding, width, height, right]
     );
 
+    // The brew screen can be a sheet that starts lower down, so it measures first.
+    const [controls, setControls] = useState(route === "brew" ? NO_CORNER : lastControls);
+    const bar = controls.width > 0 ? Math.max(controls.height, MIN_BAR) : 0;
+
     const own = OWN_SIDES.has(route);
-    const clearTop = folding ? Math.max(top, HIDDEN_STATUS_TOP) : top;
+    const clearTop = Math.max(top, bar, folding ? HIDDEN_STATUS_TOP : 0);
     // What the screen is left to clear, and what is cleared around it.
     const insetLeft = own ? left : 0;
     const insetRight = own && corner.width === 0 ? right : 0;
@@ -61,10 +81,21 @@ export default function SideSafeArea({route, children}: Props) {
             <SafeAreaInsetsContext.Provider value={inner}>
                 <SafeAreaFrameContext.Provider value={innerFrame}>
                     <CameraCornerContext.Provider value={corner}>
-                        {children}
+                        <TitleBarContext.Provider value={bar > 0}>
+                            {children}
+                        </TitleBarContext.Provider>
                     </CameraCornerContext.Provider>
                 </SafeAreaFrameContext.Provider>
             </SafeAreaInsetsContext.Provider>
+            {bar > 0 && <WindowTitleBar height={bar} clear={controls.width}/>}
+            {WindowControlsView !== null && (
+                <WindowControlsView style={StyleSheet.absoluteFill} pointerEvents="none"
+                                    onControls={({nativeEvent: {width: w, height: h}}) => {
+                                        const next = {width: w, height: h};
+                                        if (route !== "brew") lastControls = next;
+                                        setControls(next);
+                                    }}/>
+            )}
         </View>
     );
 }

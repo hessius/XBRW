@@ -9,6 +9,7 @@ import MachineDot from "@/components/MachineDot";
 import {TITLE_FONT_SIZE, TITLE_FONT_SIZE_COMPACT} from "@/components/ScreenTitle";
 import type {MachineColour} from "@/constants/colors";
 import {useAppearance} from "@/hooks/useAppearance";
+import {useTitleBar} from "@/hooks/useTitleBar";
 import {useCameraCorner} from "@/hooks/useCameraCorner";
 import type {DotIconName} from "@/constants/dotIcons";
 import {DURATION, EASING, useReducedMotion} from "@/constants/motion";
@@ -183,6 +184,7 @@ export default function HomeHeader({
 }: Props) {
     const insets = useSafeAreaInsets();
     const corner = useCameraCorner();
+    const named = useTitleBar();
 
     const reduced = useReducedMotion();
     const arrivingWidth = slideWidth(onScan === undefined ? 2 : 3);
@@ -235,8 +237,11 @@ export default function HomeHeader({
                     alignItems="center" justifyContent="space-between" gap="$2"
                     paddingLeft="$3" paddingRight={12 + corner.width} paddingBottom="$2"
                     minHeight={Math.max(0, corner.height - insets.top - 8)}>
-                <HomeTitle count={count} collapsed={collapsed}
-                           fontSize={collapsed ? TITLE_FONT_SIZE_COMPACT : TITLE_FONT_SIZE}/>
+                {/* In a window the bar at its top has the name. */}
+                {named ? <YStack/> : (
+                    <HomeTitle count={count} collapsed={collapsed}
+                               fontSize={collapsed ? TITLE_FONT_SIZE_COMPACT : TITLE_FONT_SIZE}/>
+                )}
 
                 <XStack alignItems="center">
                     {/* The arriving glyphs go at the left edge of the group. The

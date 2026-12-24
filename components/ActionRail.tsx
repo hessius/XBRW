@@ -16,7 +16,7 @@ export type RailAction = {
     label: string;
     /** What a screen reader says, when the word on the button is too short. */
     accessibilityLabel?: string;
-    /** Filled with the recipe's accent. One per rail. */
+    /** Filled with the recipe's accent, where the others are drawn in it. One per rail. */
     primary?: boolean;
     disabled?: boolean;
     /** Kept under More where the rail is too short to show it. */
@@ -79,6 +79,8 @@ type Props = {
     /** What stands above the actions, and at the foot: the screen's own buttons. */
     header?: React.ReactNode;
     footer?: React.ReactNode;
+    /** Over a `LowerPanel`, whose ground it then shows. */
+    raised?: boolean;
     /** Lower boxes, for a rail that also carries a screen's worth of buttons. */
     dense?: boolean;
     /** A sheet or the NFC ceremony is over the screen. */
@@ -89,7 +91,7 @@ type Props = {
 /**
  * What can be done, down the trailing side of a wide screen.
  *
- * The recipe's actions are boxes; the screen's own buttons, which a narrow
+ * The recipe's actions are boxes in its own colour; the screen's own buttons, which a narrow
  * screen keeps in its header, are bare icons above and below them.
  *
  * The bottom bar's job on a screen whose height is the scarce dimension. It
@@ -97,14 +99,14 @@ type Props = {
  * action must never be out of reach.
  */
 export default function ActionRail({
-    actions, more, accent, insetRight, top = 0, header, footer, dense = false,
+    actions, more, accent, insetRight, top = 0, header, footer, dense = false, raised = false,
     covered = false, testID = "action-rail"
 }: Props) {
     const appearance = useAppearance();
     const {palette} = appearance;
     const insets = useSafeAreaInsets();
     const bottomInset = useBottomInset();
-    const {fill, onAccent} = appearance.recipe(accent);
+    const {fill, onAccent, ink: recipeInk, edge} = appearance.recipe(accent);
     const {fontScale} = useWindowDimensions();
     // Unknown until the first layout, which then has More and nothing extra.
     const [height, setHeight] = useState(0);
@@ -125,7 +127,7 @@ export default function ActionRail({
         <YStack testID={testID} collapsable={false}
                 onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
                 position="absolute" top={top} bottom={0} right={insetRight} width={RAIL_WIDTH}
-                backgroundColor={palette.base}
+                backgroundColor={raised ? palette.none : palette.base}
                 borderLeftWidth={1} borderLeftColor={palette.line}
                 accessibilityElementsHidden={covered}
                 importantForAccessibility={covered ? "no-hide-descendants" : "auto"}>
@@ -144,7 +146,7 @@ export default function ActionRail({
                     const disabled = action.disabled ?? false;
                     const filled = (action.primary ?? false) && !disabled;
                     const ink = disabled ? palette.muted : filled ? onAccent.text
-                        : action.danger ? palette.danger : palette.text;
+                        : action.danger ? palette.danger : recipeInk;
                     return (
                         <Pressable key={action.key} testID={`action-${action.key}`}
                                    accessibilityRole="button"
@@ -158,7 +160,7 @@ export default function ActionRail({
                                     paddingVertical={roomy ? "$2" : "$1"} borderRadius="$4"
                                     borderWidth={1}
                                     borderColor={filled ? fill
-                                        : action.expanded ? palette.text : palette.line}
+                                        : disabled ? palette.line : action.expanded ? recipeInk : edge}
                                     backgroundColor={filled ? fill : palette.none}>
                                 <DotIcon name={action.icon} size={20} color={ink}/>
                                 <DotMatrixText fontSize={11} weight="bold"

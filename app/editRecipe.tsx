@@ -26,6 +26,7 @@ import DotMatrixText from "@/components/DotMatrixText";
 import FillLabel from "@/components/FillLabel";
 import FieldRow from "@/components/FieldRow";
 import HelpSheet from "@/components/HelpSheet";
+import LowerPanel from "@/components/LowerPanel";
 import LeaveEditorSheet, {type LeaveIntent} from "@/components/LeaveEditorSheet";
 import NfcOverlay from "@/components/NfcOverlay";
 import RecipeHero, {heroFoldAway} from "@/components/RecipeHero";
@@ -1688,6 +1689,7 @@ export default function EditRecipe(
             )}
             </YStack>
 
+            <LowerPanel fold={fold}/>
             {fold !== null && heroHeight > 0 && (
                 <YStack testID="editor-upper-half" height={fold.bottom - heroHeight}
                         paddingHorizontal={16}>
@@ -1856,7 +1858,8 @@ export default function EditRecipe(
                        onHeight={setActionBarHeight}/>
             ) : (
                 <ActionRail testID="editor-rail" accent={accent} insetRight={sideInsets.right}
-                            top={fold?.bottom} actions={railActions}
+                            top={fold?.bottom} raised={fold?.bent === false}
+                            actions={railActions}
                             more={{key: "more", icon: "overflow", label: "More",
                                 accessibilityLabel: "More", onPress: () => setOverflowOpen(true)}}
                             {...(wide === null ? {} : {

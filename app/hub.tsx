@@ -9,6 +9,7 @@ import HubFilterSheet from "@/components/HubFilterSheet";
 import HubRecipeDetail from "@/components/HubRecipeDetail";
 import HubRow from "@/components/HubRow";
 import HubSaveBar from "@/components/HubSaveBar";
+import LowerPanel from "@/components/LowerPanel";
 import RailChip from "@/components/RailChip";
 import {RailSearchChip, RailSearchField} from "@/components/RailSearch";
 import ScreenHeader from "@/components/ScreenHeader";
@@ -534,6 +535,7 @@ export default function HubScreen() {
                             onSave={saveChosen}/>
                     )}
                 </YStack>
+                <LowerPanel fold={fold} over/>
                 {paired && (
                     <YStack testID="hub-recipe-pane" flex={1}
                             marginTop={fold === null ? 0 : fold.bottom - fold.top}

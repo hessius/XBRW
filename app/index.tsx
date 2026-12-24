@@ -27,6 +27,7 @@ import HomeHeader, {HomeKeys} from "@/components/HomeHeader";
 import HomeTitle from "@/components/HomeTitle";
 import ImportSheet from "@/components/ImportSheet";
 import RoasterOfferSheet from "@/components/RoasterOfferSheet";
+import LowerPanel from "@/components/LowerPanel";
 import ImportTile from "@/components/ImportTile";
 import BrewMindBrowser from "@/components/BrewMindBrowser";
 import LibraryRail, {type RailFilter} from "@/components/LibraryRail";
@@ -64,6 +65,7 @@ import {useRoasterOffer} from "@/hooks/useRoasterOffer";
 import {useRecipeLibrary, type RecipeStore, type ShelfWriteOutcome}
     from "@/hooks/useRecipeLibrary";
 import {useSetting} from "@/hooks/useSetting";
+import {useTitleBar} from "@/hooks/useTitleBar";
 import {useWideLayout} from "@/hooks/useWideLayout";
 import {useDrawerHint} from "@/hooks/useDrawerHint";
 import {forgetLastMove, useSteadyRouter} from "@/hooks/steadyRouter";
@@ -341,6 +343,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     const {palette} = appearance;
     const bottomInset = useBottomInset();
     const router = useSteadyRouter();
+    const titleBar = useTitleBar();
     const navigation = useNavigation();
 
     const libraryQuery = useLibraryQuery(settings);
@@ -1861,12 +1864,13 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
 
             {hasOverview && (
                 <>
+                    <LowerPanel fold={halves} over/>
                     <YStack {...STABLE_HOST} testID="home-overview" position="absolute"
                             top={halves?.bottom ?? 0} bottom={0}
                             right={sideInsets.right + (hasRail ? RAIL_WIDTH : 0)}
                             {...(panes === null
                                 ? {left: sideInsets.left} : {width: panes.detail})}
-                            backgroundColor={palette.base}
+                            backgroundColor={halves?.bent === false ? palette.none : palette.base}
                             borderLeftWidth={panes === null ? 0 : 1} borderLeftColor={palette.line}
                             accessibilityElementsHidden={screenCovered}
                             importantForAccessibility={screenCovered
@@ -1901,13 +1905,14 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                     </YStack>
                     {hasRail && <RecipeRail recipe={overview} insetRight={sideInsets.right}
                                 covered={screenCovered} top={halves?.bottom}
+                                raised={halves?.bent === false}
                                 // Standing half folded, the library's own header
                                 // is in the upper half and keeps them.
                                 header={panes === null ? undefined : (
                                     <YStack>
-                                        <YStack alignItems="center" paddingTop="$1">
+                                        {!titleBar && <YStack alignItems="center" paddingTop="$1">
                                             <HomeTitle count={0} collapsed fontSize={RAIL_TITLE}/>
-                                        </YStack>
+                                        </YStack>}
                                         {cards && (
                                             <RailKey icon="scan" label="Read a card"
                                                      onPress={readCard}/>

@@ -25,6 +25,7 @@ import {AppearanceScope, useAppearance} from "@/hooks/useAppearance";
 import DotIcon from "@/components/DotIcon";
 import OverflowStatus from "@/components/OverflowStatus";
 import DotMatrixText from "@/components/DotMatrixText";
+import LowerPanel from "@/components/LowerPanel";
 import HeaderChip from "@/components/HeaderChip";
 import WidenKey from "@/components/WidenKey";
 import MachineDot from "@/components/MachineDot";
@@ -80,6 +81,7 @@ import Recipe from "@/library/Recipe";
 import RecipeDatabase from "@/library/RecipeDatabase";
 import {SCREEN_PADDING} from "@/constants/layout";
 import {useCameraCorner} from "@/hooks/useCameraCorner";
+import {useTitleBar} from "@/hooks/useTitleBar";
 import {useWideLayout} from "@/hooks/useWideLayout";
 import {ladderPane, type Box} from "@/library/wideLayout";
 import {STABLE_HOST} from "@/constants/views";
@@ -257,6 +259,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     // The finished brew's chart, asked to take the whole width.
     const [widened, setWidened] = useState(false);
     const corner = useCameraCorner();
+    const titleBar = useTitleBar();
 
     // A local recipe from the route params. Used for the first render (before
     // RunOwner in the provider has its first tick) and for `total` below.
@@ -603,7 +606,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     const bottomPadding = SCREEN_PADDING + insets.bottom;
     const fillsWindow = Platform.OS === "android"
         || (box === null ? wide !== null : box.height >= windowHeight - 1);
-    const topPadding = SCREEN_PADDING + (fillsWindow ? insets.top : 0);
+    const topPadding = SCREEN_PADDING + (fillsWindow || titleBar ? insets.top : 0);
     const columnTop = fold?.bottom ?? topPadding;
 
     // Under the trace, or beside it.
@@ -693,6 +696,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                 importantForAccessibility={namingBean || ratingNoteOpen
                     ? "no-hide-descendants"
                     : "auto"}>
+            <LowerPanel fold={fold}/>
             {running && <BrewWakeLock />}
             {/* The nav row the mockup drew. `brew` is declared in the navigator
                 with `headerShown: false`, so this is the only bar. */}
