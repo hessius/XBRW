@@ -36,7 +36,8 @@ export type RoomRecipeActions = {
     onLongPress: () => void;
     onBrew?: () => void;
     onShare: () => void;
-    onWrite: () => void;
+    /** Absent on a device that writes no cards. */
+    onWrite?: () => void;
     onDuplicate: () => void;
     onDelete: () => void;
     onToggleFavourite?: () => void;

@@ -14,6 +14,7 @@ import {
 } from "@/constants/brewCopy";
 import {Providers, renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
 import {FOLDED, fold, halfFold, restoreWindow, setWindow, UNFOLDED, UPRIGHT} from "@/test-utils/foldable";
+import {PAD_UPRIGHT} from "@/test-utils/ipad";
 import {resolveAppearance} from "@/constants/colors";
 import {resolveAccent} from "@/library/accent";
 import type {BrewPhase} from "@/library/machine/Machine";
@@ -2175,4 +2176,56 @@ describe("on an unfolded phone", () => {
             .not.toBe("absolute");
         expect(screen.getAllByTestId("brew-headline")).toHaveLength(1);
     });
+});
+
+describe("in the lowest window of an iPad", () => {
+    const layOut = (id: string, height: number) => fireEvent(screen.getByTestId(id), "layout",
+        {nativeEvent: {layout: {x: 0, y: 0, width: 560, height}}});
+    const chart = () => screen.queryByLabelText(/^Brew trace/);
+    const figures = () => screen.queryByTestId("brew-figures-slot");
+
+    it("shows the figures or the chart, never one over the other", async () => {
+        await renderWithProviders(<Brew/>);
+        await layOut("brew-figures-slot", 70);
+        await layOut("brew-band-region", 40);
+        expect(figures()).toBeTruthy();
+        expect(chart()).toBeNull();
+
+        await fireEvent.press(screen.getByLabelText("Show the chart instead of the figures"));
+        // Without the figures the region grows, and the choice has to stand.
+        await layOut("brew-band-region", 123);
+        expect(chart()).toBeTruthy();
+        expect(figures()).toBeNull();
+
+        await fireEvent.press(screen.getByLabelText("Show the figures instead of the chart"));
+        await layOut("brew-band-region", 40);
+        expect(figures()).toBeTruthy();
+        expect(chart()).toBeNull();
+    });
+
+    it("shows both again once there is room", async () => {
+        await renderWithProviders(<Brew/>);
+        await layOut("brew-figures-slot", 70);
+        await layOut("brew-band-region", 40);
+        await layOut("brew-band-region", 400);
+        expect(figures()).toBeTruthy();
+        expect(chart()).toBeTruthy();
+        expect(screen.queryByLabelText(/instead of the/)).toBeNull();
+    });
+});
+
+it("keeps a finished brew on an upright iPad as one page", async () => {
+    setWindow(PAD_UPRIGHT);
+    try {
+        mockPhase = {name: "pouring", pour: 1, pours: 2} as BrewPhase;
+        const {rerender} = await renderWithProviders(<Brew/>);
+        expect(screen.getByTestId("brew-ladder-pane")).toBeTruthy();
+        mockPhase = {name: "done"} as BrewPhase;
+        await rerender(<Brew/>);
+        expect(screen.getByTestId("done-scroll")).toBeTruthy();
+        expect(StyleSheet.flatten(screen.getByTestId("brew-screen").props.style).paddingBottom)
+            .toBeLessThan(100);
+    } finally {
+        restoreWindow();
+    }
 });

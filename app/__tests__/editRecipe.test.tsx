@@ -4,6 +4,7 @@ import {SafeAreaProvider} from "react-native-safe-area-context";
 import {act, fireEvent, screen, waitFor, within} from "@testing-library/react-native";
 
 import EditRecipe, {PROFILE_HEIGHT, stageScrollTarget} from "@/app/editRecipe";
+import {beAnIPad, PAD_LANDSCAPE, PAD_UPRIGHT, restorePlatform} from "@/test-utils/ipad";
 import {renderWithProviders, SHEET_PRESS_TIMEOUT, THREE_BUTTON_METRICS} from "@/test-utils/render";
 import {FOLDED, fold, halfFold, restoreWindow, setWindow, UNFOLDED, UPRIGHT} from "@/test-utils/foldable";
 import {sharedSlotDatabase} from "@/hooks/useEasyModeSlots";
@@ -2375,4 +2376,63 @@ it("draws the recipe on the upper half and edits it on the lower", async () => {
     } finally {
         restoreWindow();
     }
+});
+
+describe("on an iPad", () => {
+    beforeEach(() => {
+        beAnIPad();
+        mockSettings = {machineDeviceId: "WORK"};
+    });
+    afterEach(() => {
+        restorePlatform();
+        restoreWindow();
+    });
+
+    it("has the graph, the settings, the stages and About on one page on its side", async () => {
+        setWindow(PAD_LANDSCAPE);
+        await renderEditor();
+        const settings = within(screen.getByTestId("editor-scroll"));
+        expect(settings.getByTestId("stage-profile")).toBeTruthy();
+        expect(settings.getByTestId("brew-deck")).toBeTruthy();
+        expect(screen.getByTestId("editor-stages-scroll")).toBeTruthy();
+        expect(within(screen.getByTestId("editor-about-scroll")).getByLabelText("Recipe ID"))
+            .toBeTruthy();
+        expect(screen.queryByLabelText("About this recipe")).toBeNull();
+    });
+
+    it("keeps what was typed in About when it is turned upright", async () => {
+        setWindow(PAD_LANDSCAPE);
+        await renderEditor();
+        await fireEvent.changeText(screen.getByLabelText("Note"), "Typed on the side");
+        await fold(PAD_UPRIGHT);
+        await fireEvent.press(screen.getByLabelText("About this recipe"));
+        expect(screen.getByLabelText("Note").props.defaultValue).toBe("Typed on the side");
+    });
+
+    it("puts the graph above the settings and the stages when upright", async () => {
+        setWindow(PAD_UPRIGHT);
+        await renderEditor();
+        await fireEvent(screen.getByTestId("recipe-hero").parent!, "layout",
+            {nativeEvent: {layout: {x: 0, y: 0, width: 834, height: 120}}});
+        expect(within(screen.getByTestId("editor-upper-half")).getByTestId("stage-profile"))
+            .toBeTruthy();
+        expect(screen.getByTestId("editor-stages-scroll")).toBeTruthy();
+    });
+
+    it("says what a card would refuse without asking for a change", async () => {
+        await renderEditor({grindSize: 12});
+        expect(within(screen.getByTestId("grind-too-fine")).getByText(/brewed from this iPad/))
+            .toBeTruthy();
+        expect(screen.queryByLabelText("Set grind size to 40")).toBeNull();
+    });
+
+    it("writes only to Easy Mode, and so not at all without a machine", async () => {
+        setWindow(PAD_LANDSCAPE);
+        await renderEditor();
+        expect(screen.getByLabelText("Write to Easy Mode")).toBeTruthy();
+        await screen.unmount();
+        mockSettings = {};
+        await renderEditor();
+        expect(screen.queryByTestId("action-write")).toBeNull();
+    });
 });

@@ -33,6 +33,7 @@ import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {useScrollEndPadding} from "@/hooks/useBottomInset";
 import {type BackupPayload} from "@/library/backup";
 import {appDatabase} from "@/library/appDatabase";
+import {takesCards} from "@/library/cardDevice";
 import CoffeeBagDatabase, {bagTablesExist} from "@/library/CoffeeBagDatabase";
 import {BagAttributionError} from "@/library/BrewDatabase";
 import {legacyBagTableExists} from "@/library/bagMigration";
@@ -833,7 +834,7 @@ export default function SettingsScreen({settings}: Props) {
                                        detail="Anything you switched on here stays on."
                                        onPress={() => setLabsUnlocked(false)}/>
                 </SettingsSection>
-                <CardReadDiagnostic settings={settings}/>
+                {takesCards() && <CardReadDiagnostic settings={settings}/>}
                 </>}
 
                 <SettingsSection>

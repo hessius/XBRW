@@ -9,7 +9,10 @@ import type {ProfileField} from "@/library/beanProfile";
 import type {LibraryQuery} from "@/library/libraryQuery";
 import type {SettingsStorage} from "@/library/Settings";
 import {Settings} from "@/library/Settings";
+import {beAnIPad, PAD_LANDSCAPE, PAD_UPRIGHT, restorePlatform} from "@/test-utils/ipad";
 import {renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
+import type {StoredBrew} from "@/library/BrewDatabase";
+import {brewRecordFixture} from "@/test-utils/brewRecordMocks";
 import {FOLDED, halfFold, UPRIGHT, fold, restoreWindow, setWindow, UNFOLDED} from "@/test-utils/foldable";
 
 const mockPush = jest.fn();
@@ -110,6 +113,7 @@ let mockBeanVocabulary = [
 ];
 
 const mockVocabularyRead = jest.fn();
+let mockBrews: StoredBrew[] = [];
 
 jest.mock("@/library/BrewDatabase", () => ({
     __esModule: true,
@@ -117,7 +121,8 @@ jest.mock("@/library/BrewDatabase", () => ({
         beanVocabulary: () => {
             mockVocabularyRead();
             return mockBeanVocabulary;
-        }
+        },
+        brewsFor: () => mockBrews
     }))
 }));
 
@@ -458,5 +463,65 @@ describe("the library on an unfolded phone", () => {
             .toBeGreaterThan(UPRIGHT.height / 2);
         expect(StyleSheet.flatten(screen.getByTestId("home-content").props.style).paddingBottom)
             .toBeGreaterThan(UPRIGHT.height / 2);
+    });
+});
+
+describe("the library on an iPad", () => {
+    let recipe: Recipe;
+    beforeEach(() => {
+        mockPush.mockClear();
+        mockShareIntentState = {
+            hasShareIntent: false, shareIntent: {}, resetShareIntent: jest.fn()
+        };
+        beAnIPad();
+        recipe = named("Guji Washed");
+        recipe.uuid = "recipe-0";
+    });
+    afterEach(() => {
+        mockBrews = [];
+        restorePlatform();
+        restoreWindow();
+    });
+    const open = async (window: {width: number; height: number}) => {
+        setWindow(window);
+        await renderWithProviders(
+            <HomeScreen db={store([recipe]) as never} settings={new Settings(memoryStorage())}/>);
+    };
+
+    it.each([
+        ["on its side", PAD_LANDSCAPE], ["upright", PAD_UPRIGHT], ["in a narrow window", FOLDED]
+    ])("offers no card anywhere %s", async (_name, window) => {
+        await open(window);
+        expect(screen.queryByLabelText("Read a card", {includeHiddenElements: true})).toBeNull();
+        expect(screen.getAllByLabelText("Import a recipe", {includeHiddenElements: true}))
+            .not.toHaveLength(0);
+        if (window === FOLDED) return;
+        await fireEvent.press(screen.getByLabelText(/^Guji Washed,/));
+        expect(screen.getByTestId("overview-name")).toHaveTextContent("Guji Washed");
+        expect(screen.queryByTestId("action-write")).toBeNull();
+    });
+
+    it("shows what is known about the recipe under its graph, and opens a brew", async () => {
+        recipe.description = "Cooler last pour.";
+        recipe.tags = ["Filter"];
+        recipe.source = "import";
+        recipe.sharedBy = "A friend";
+        mockBrews = [{...brewRecordFixture, id: "brew-7"}];
+        await open(PAD_LANDSCAPE);
+        await fireEvent.press(screen.getByLabelText(/^Guji Washed,/));
+        const more = within(screen.getByTestId("overview-more"));
+        expect(more.getByText("Cooler last pour.")).toBeTruthy();
+        expect(more.getByText("Filter")).toBeTruthy();
+        expect(more.getByText("Arrived from A friend")).toBeTruthy();
+        const brews = within(screen.getByTestId("overview-brews"));
+        await fireEvent.press(brews.getAllByRole("button")[0]);
+        expect(mockPush).toHaveBeenCalledWith("/brewRecord?id=brew-7");
+    });
+
+    it("draws no empty headings for a recipe that says nothing", async () => {
+        await open(PAD_LANDSCAPE);
+        await fireEvent.press(screen.getByLabelText(/^Guji Washed,/));
+        expect(screen.queryByTestId("overview-details")).toBeNull();
+        expect(screen.queryByTestId("overview-brews")).toBeNull();
     });
 });

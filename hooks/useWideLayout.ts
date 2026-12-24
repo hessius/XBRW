@@ -13,7 +13,10 @@ export type WideLayout = {
      * never assumed equal.
      */
     insets: SideInsets;
-    /** The two halves of a phone standing half folded, or null. Never with `wide`. */
+    /**
+     * The two halves of a phone standing half folded, or of an upright screen the
+     * size of an iPad's, or null. Never with `wide`.
+     */
     fold: Fold | null;
 };
 
@@ -31,6 +34,6 @@ export function useWideLayout(box?: Box): WideLayout {
     const space = box ?? {width, height};
     return {
         wide: wideWidth(space, insets, fontScale), insets,
-        fold: foldOf(space, height, halfFolded)
+        fold: foldOf(space, height, halfFolded, fontScale)
     };
 }
