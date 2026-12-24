@@ -33,6 +33,12 @@ export function roasterOf(recipe: Recipe): string | undefined {
     return roaster === "" ? undefined : roaster;
 }
 
+/** Whether there is anything to say about where a recipe arrived from. */
+export function hasSource(recipe: Recipe): boolean {
+    return (recipe.sharedBy?.trim() ?? "").length > 0 || recipe.xid.trim().length > 0
+        || (recipe.recipeUrl ?? "").length > 0 || roasterOf(recipe) !== undefined;
+}
+
 /**
  * Where a recipe arrived from, when it arrived from somewhere.
  *
@@ -65,7 +71,6 @@ export default function FromSection({recipe, accent, showAvatar}: {
     const [failed, setFailed] = useState(false);
 
     const sharedBy = recipe.sharedBy?.trim() ?? "";
-    const fromXbloom = recipe.xid.trim().length > 0;
     const roaster = roasterOf(recipe);
     const avatar = roaster !== undefined
         ? recipe.coffee?.imageUrl ?? ""
@@ -73,9 +78,7 @@ export default function FromSection({recipe, accent, showAvatar}: {
     const drawAvatar = showAvatar && avatar.length > 0 && !failed;
     const recipeUrl = recipe.recipeUrl ?? "";
 
-    if (sharedBy.length === 0 && !fromXbloom && recipeUrl.length === 0 && roaster === undefined) {
-        return null;
-    }
+    if (!hasSource(recipe)) return null;
 
     return (
         <DeckSection title="FROM" testID="about-from">

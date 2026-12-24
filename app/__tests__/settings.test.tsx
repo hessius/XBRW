@@ -8,6 +8,7 @@ import type {ReactTestRendererJSON} from "react-test-renderer";
 import SettingsScreen from "@/app/settings";
 import {AppearanceProvider} from "@/hooks/useAppearance";
 import {createTestDatabase} from "@/test-utils/sqlite";
+import {beAnIPad, restorePlatform} from "@/test-utils/ipad";
 import * as databaseModule from "@/library/appDatabase";
 import {SUPPORT_TITLE} from "@/components/SupportTile";
 import {palette} from "@/constants/colors";
@@ -624,6 +625,17 @@ describe("SettingsScreen", () => {
     it("says what the unit changes and what it does not", async () => {
         await renderWithProviders(<SettingsScreen settings={new Settings(memoryStorage())}/>);
         expect(screen.getByText(/card always stores/i)).toBeTruthy();
+    });
+
+    it("leaves cards out of it on an iPad", async () => {
+        beAnIPad();
+        try {
+            await renderWithProviders(<SettingsScreen settings={new Settings(memoryStorage())}/>);
+            expect(screen.queryByText(/card always stores/i)).toBeNull();
+            expect(screen.getByText(/always kept in Celsius/)).toBeTruthy();
+        } finally {
+            restorePlatform();
+        }
     });
 
     it("keeps roaster feeds reachable before the first subscription", async () => {

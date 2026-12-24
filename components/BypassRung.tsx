@@ -1,4 +1,6 @@
+import {BYPASS_NOT_ON_CARD, BYPASS_NOT_ON_CARD_PAD} from "@/constants/copy";
 import {useAppearance} from "@/hooks/useAppearance";
+import {takesCards} from "@/library/cardDevice";
 import React from "react";
 import {Pressable, View} from "react-native";
 import {Pressable as GesturePressable} from "react-native-gesture-handler";
@@ -129,8 +131,7 @@ export default function BypassRung({
                 to stop being told that. */}
             <XStack testID="bypass-card-note" gap="$2" paddingTop="$2.5">
                 <Text fontSize={11} lineHeight={15} color={palette.dim}>
-                    A card cannot store bypass water. Writing this recipe to a card
-                    leaves it out.
+                    {takesCards() ? BYPASS_NOT_ON_CARD : BYPASS_NOT_ON_CARD_PAD}
                 </Text>
             </XStack>
 

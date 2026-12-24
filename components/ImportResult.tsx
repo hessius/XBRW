@@ -6,7 +6,8 @@ import DotMatrixText from "@/components/DotMatrixText";
 import PourProfile, {PROFILE_STROKE_WIDTH} from "@/components/PourProfile";
 import {useAppearance} from "@/hooks/useAppearance";
 import {ALREADY_IN_LIBRARY, alreadyInLibraryAs, alreadyInLibraryAsSpoken,
-        grindTooFine} from "@/constants/copy";
+        cardLimitOnPad, grindTooFine} from "@/constants/copy";
+import {takesCards} from "@/library/cardDevice";
 import type {ImportPreview} from "@/hooks/useRecipeImport";
 import {CARD_GRIND_MIN, grindBand} from "@/library/grindBands";
 import {CUP_TYPE} from "@/library/Recipe";
@@ -164,7 +165,8 @@ export default function ImportResult({preview, onOpen}: Props) {
 
             {fineBand !== undefined && (
                 <Text testID="import-grind-notice" color={palette.info} fontSize={13}>
-                    {`Ground for ${fineBand.longLabel}. ${grindTooFine(CARD_GRIND_MIN)}`}
+                    {`Ground for ${fineBand.longLabel}. ${takesCards() ? grindTooFine(CARD_GRIND_MIN)
+                        : cardLimitOnPad(`a card cannot store a grind below ${CARD_GRIND_MIN}`)}`}
                 </Text>
             )}
 

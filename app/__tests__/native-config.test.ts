@@ -95,3 +95,10 @@ describe("native release configuration", () => {
         expect(entry?.[1]).not.toHaveProperty("modes");
     });
 });
+
+it("runs on an iPad at its own size, in a window of any shape", () => {
+    expect(appConfig.expo.ios.supportsTablet).toBe(true);
+    // Either would letterbox the app, or keep it out of Split View.
+    expect(appConfig.expo.ios).not.toHaveProperty("requireFullScreen");
+    expect(appConfig.expo.ios.infoPlist).not.toHaveProperty("UISupportedInterfaceOrientations~ipad");
+});

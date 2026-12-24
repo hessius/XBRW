@@ -13,7 +13,7 @@
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#000000",
     "ios": {
-      "supportsTablet": false,
+      "supportsTablet": true,
       "userInterfaceStyle": "automatic",
       "bundleIdentifier": "com.hessius.xbrwplusplus",
       "associatedDomains": [

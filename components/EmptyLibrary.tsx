@@ -5,6 +5,7 @@ import {Text, YStack} from "tamagui";
 
 import DotBloom from "@/components/DotBloom";
 import DotMatrixText from "@/components/DotMatrixText";
+import {takesCards} from "@/library/cardDevice";
 
 
 const MARK_SIZE = 96;
@@ -40,8 +41,9 @@ export default function EmptyLibrary() {
                     NO RECIPES YET
                 </DotMatrixText>
                 <Text fontSize={13} textAlign="center" color={palette.muted}>
-                    Read a card, import a recipe, or write one from scratch using
-                    the buttons above.
+                    {takesCards()
+                        ? "Read a card, import a recipe, or write one from scratch using the buttons above."
+                        : "Import a recipe, or write one from scratch using the buttons above."}
                 </Text>
             </YStack>
         </YStack>

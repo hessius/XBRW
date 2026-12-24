@@ -23,7 +23,7 @@ export function brewPresentation(key: string): BrewPresentation {
     const {width, height, fontScale} = Dimensions.get("window");
     const wide = Platform.OS === "ios"
         && (wideWidth({width, height}, {left: 0, right: 0}, fontScale) !== null
-            || foldOf({width, height}, height, isHalfFolded()) !== null);
+            || foldOf({width, height}, height, isHalfFolded(), fontScale) !== null);
     const presentation = wide ? "fullScreenModal" : "modal";
     chosen.set(key, presentation);
     return presentation;

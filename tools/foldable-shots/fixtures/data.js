@@ -42,6 +42,19 @@ export const recipes = LIBRARY.map(([name, stages, note], index) => {
     return recipe;
 });
 
+// One recipe with everything a recipe can say about itself, one with a little.
+Object.assign(recipes[0], {
+    source: "import", sharedBy: "Demo Roastery", recipeUrl: "https://example.com/guji",
+    xbloomName: "Guji Uraga", tags: ["Filter", "Morning", "Light roast"],
+    createdAt: NOW - 40 * DAY,
+    coffee: {
+        name: "Guji Uraga", roaster: "Demo Roastery", country: "Ethiopia", region: "Guji",
+        processing: "Washed", variety: "Heirloom", roast: "Light", elevation: 2100,
+        flavours: ["Jasmine", "Peach"]
+    }
+});
+recipes[2].tags = ["Decaf"];
+
 /** A trace that follows the recipe: each pour, then its rest. */
 export function samplesFor(recipe, until = Infinity) {
     const samples = [];

@@ -19,6 +19,8 @@ type Props = {
     onEdit: () => void;
     /** Absent when no card would take the recipe. */
     onWrite?: () => void;
+    /** Whether this device writes cards at all. */
+    cards?: boolean;
     onMore: () => void;
 };
 
@@ -29,7 +31,7 @@ type Props = {
  * none, and WRITE is then the primary act, as it is in the editor.
  */
 export default function RecipeRail({
-    recipe, onBrew, onTune, onEdit, onWrite, onMore, ...rail
+    recipe, onBrew, onTune, onEdit, onWrite, onMore, cards = true, ...rail
 }: Props) {
     const {palette} = useAppearance();
     const name = recipe?.displayName() ?? "";
@@ -42,9 +44,11 @@ export default function RecipeRail({
             accessibilityLabel: `Tune ${name} for one brew`, onPress: onTune},
         {key: "edit", icon: "edit", label: "Edit",
             accessibilityLabel: `Edit ${name}`, onPress: onEdit},
-        {key: "write", icon: "write", label: "Write", primary: onBrew === undefined,
+        ...(cards ? [{
+            key: "write", icon: "write" as const, label: "Write", primary: onBrew === undefined,
             accessibilityLabel: `Write ${name} to a card`,
-            disabled: onWrite === undefined, onPress: () => onWrite?.()},
+            disabled: onWrite === undefined, onPress: () => onWrite?.()
+        }] : []),
         {key: "more", icon: "overflow", label: "More",
             accessibilityLabel: `More actions for ${name}`, onPress: onMore}
     ];

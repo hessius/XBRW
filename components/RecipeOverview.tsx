@@ -1,5 +1,5 @@
 import React, {useState} from "react";
-import {Pressable, ScrollView} from "react-native";
+import {Pressable, ScrollView, useWindowDimensions} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {Text, XStack, YStack} from "tamagui";
 
@@ -16,12 +16,16 @@ import {evidenceLine, spokenEvidence} from "@/library/recipeEvidence";
 
 const PADDING = 20;
 const HERO_PADDING = 16;
-/** The profile takes the height the pane has left, between these. */
+/** The profile's share of the pane, between these, so what is below it shows too. */
 const HERO_MIN = 110;
-const HERO_MAX = 340;
-/** What stands around it: the name, the figures, a note and the brews. */
-const AROUND_HERO = 330;
+const HERO_MAX = 260;
+const HERO_SHARE = 0.28;
 const STAR = 24;
+/** The least pane that holds the brews and the details beside each other. */
+const TWO_COLUMNS = 740;
+const COLUMN_GAP = 24;
+/** The least the table of brews needs to show a whole date and time. */
+const BREWS_MIN = 420;
 
 function Figure({label, value}: {label: string; value: string}) {
     const {palette} = useAppearance();
@@ -44,6 +48,10 @@ type Props = {
     dottedProfile?: boolean;
     onToggleFavourite: () => void;
     onHistory: () => void;
+    /** Its latest brews, below the figures. */
+    brews?: React.ReactNode;
+    /** Its note, coffee, source and tags: beside its brews, or below them. */
+    details?: React.ReactNode;
     /** Whether the pane starts at the top of the screen, and so clears its inset. */
     clearTop?: boolean;
 };
@@ -56,18 +64,27 @@ type Props = {
  * time divided evenly between pours, exactly as its card draws it.
  */
 export default function RecipeOverview({
-    recipe, evidence, dottedProfile = false, onToggleFavourite, onHistory, clearTop = true
+    recipe, evidence, dottedProfile = false, onToggleFavourite, onHistory, brews, details,
+    clearTop = true
 }: Props) {
     const appearance = useAppearance();
     const {palette} = appearance;
     const insets = useSafeAreaInsets();
+    const {fontScale} = useWindowDimensions();
     const bottomInset = useBottomInset();
     const accent = resolveAccent(recipe);
     const {fill, ink, onAccent} = appearance.recipe(accent);
     // The profile is an SVG of a fixed size, so it waits for one layout.
     const [heroWidth, setHeroWidth] = useState(0);
-    const [paneHeight, setPaneHeight] = useState(0);
-    const heroHeight = Math.min(HERO_MAX, Math.max(HERO_MIN, paneHeight - AROUND_HERO));
+    const [pane, setPane] = useState({width: 0, height: 0});
+    // The brews have the whole width when there is nothing to put beside them.
+    const beside = pane.width >= TWO_COLUMNS * Math.max(1, fontScale)
+        && details !== undefined && evidence !== undefined;
+    // In points, not shares: a share is a wish, and long text in one column
+    // pushed the other one narrower than its table can be read at.
+    const both = pane.width - PADDING * 2 - COLUMN_GAP;
+    const brewsWidth = Math.max(BREWS_MIN * Math.max(1, fontScale), Math.round(both * 4 / 7));
+    const heroHeight = Math.min(HERO_MAX, Math.max(HERO_MIN, Math.round(pane.height * HERO_SHARE)));
 
     const isTea = recipe.isTea();
     const stages = recipe.pours.length;
@@ -77,7 +94,10 @@ export default function RecipeOverview({
 
     return (
         <ScrollView testID="recipe-overview" showsVerticalScrollIndicator={false}
-                    onLayout={(event) => setPaneHeight(event.nativeEvent.layout.height)}
+                    onLayout={(event) => {
+                        const {width, height} = event.nativeEvent.layout;
+                        setPane({width, height});
+                    }}
                     contentContainerStyle={{
                         paddingHorizontal: PADDING, paddingTop: clearTop ? insets.top + 16 : 0,
                         paddingBottom: bottomInset + 16, gap: 14
@@ -150,11 +170,16 @@ export default function RecipeOverview({
                     </XStack>
                 </Pressable>
             )}
-            {recipe.description.length > 0 && (
-                <Text testID="overview-note" fontSize={14} lineHeight={20} color={palette.dim}>
-                    {recipe.description}
-                </Text>
-            )}
+            {/* One tree either way, so turning the screen remounts neither. */}
+            <YStack testID="overview-more" flexDirection={beside ? "row" : "column"}
+                    columnGap={COLUMN_GAP}>
+                <YStack {...(beside ? {width: brewsWidth} : {})}>
+                    {brews}
+                </YStack>
+                <YStack {...(beside ? {width: both - brewsWidth} : {})}>
+                    {details}
+                </YStack>
+            </YStack>
         </ScrollView>
     );
 }
