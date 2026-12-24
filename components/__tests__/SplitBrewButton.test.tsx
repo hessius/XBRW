@@ -51,4 +51,20 @@ describe("SplitBrewButton", () => {
         const divider = flattenStyle("split-brew-divider");
         expect(divider.borderLeftColor).not.toBe(divider.backgroundColor);
     });
+
+    it("says which machine it brews on, and only when told one", async () => {
+        const {rerender} = await renderWithProviders(
+            <SplitBrewButton enabled accent={ACCENT} flex={2} quickEditOpen={false}
+                             onBrew={jest.fn()} onToggleQuickEdit={jest.fn()}/>
+        );
+        expect(screen.getByLabelText("Brew")).toBeTruthy();
+        expect(screen.queryByTestId("split-brew-machine")).toBeNull();
+
+        await rerender(
+            <SplitBrewButton enabled accent={ACCENT} flex={2} quickEditOpen={false} machine="Kitchen"
+                             onBrew={jest.fn()} onToggleQuickEdit={jest.fn()}/>
+        );
+        expect(screen.getByLabelText("Brew on Kitchen")).toBeTruthy();
+        expect(screen.getByTestId("split-brew-machine")).toHaveTextContent("ON KITCHEN");
+    });
 });

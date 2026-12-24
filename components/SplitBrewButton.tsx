@@ -2,6 +2,7 @@ import React from "react";
 import {Pressable} from "react-native";
 import {XStack, YStack} from "tamagui";
 
+import DotMatrixText from "@/components/DotMatrixText";
 import FillLabel from "@/components/FillLabel";
 import {useAppearance} from "@/hooks/useAppearance";
 
@@ -9,6 +10,8 @@ export type SplitBrewButtonProps = {
     enabled: boolean;
     accent: string;
     flex: number;
+    /** The machine it brews on, with two or more saved. */
+    machine?: string;
     /** Whether the quick edit panel this button opens is showing. */
     quickEditOpen: boolean;
     onBrew: () => void;
@@ -24,7 +27,7 @@ export type SplitBrewButtonProps = {
  * on screen and it always brews what the panel currently says.
  */
 export default function SplitBrewButton({
-    enabled, accent, flex, quickEditOpen, onBrew, onToggleQuickEdit
+    enabled, accent, flex, machine, quickEditOpen, onBrew, onToggleQuickEdit
 }: SplitBrewButtonProps) {
     const appearance = useAppearance();
     const {palette} = appearance;
@@ -34,16 +37,25 @@ export default function SplitBrewButton({
     return (
         <XStack flex={flex} borderRadius="$4" overflow="hidden"
                 borderWidth={1} borderColor={displayFill} backgroundColor={palette.none}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Brew"
+            <Pressable accessibilityRole="button" accessibilityLabel={machine === undefined ? "Brew" : `Brew on ${machine}`}
                        accessibilityState={{disabled: !enabled}}
                        onPress={() => enabled && onBrew()}
                        style={{flex: 1.55}}>
                 <YStack flex={1} alignItems="center" justifyContent="center"
-                        paddingVertical="$3.5" backgroundColor={brewFill}>
+                        // Less with two lines, so the bar keeps nearly its height.
+                        paddingVertical={machine === undefined ? "$3.5" : "$2"} paddingHorizontal="$2"
+                        backgroundColor={brewFill}>
                     <FillLabel filled={enabled} fontSize={12} letterSpacing={2}
                                color={enabled ? onAccent.text : palette.muted}>
                         BREW
                     </FillLabel>
+                    {machine !== undefined && (
+                        <DotMatrixText testID="split-brew-machine" fontSize={11} weight="bold"
+                                       letterSpacing={0.5} numberOfLines={1}
+                                       color={enabled ? onAccent.text : palette.muted}>
+                            {`ON ${machine.toUpperCase()}`}
+                        </DotMatrixText>
+                    )}
                 </YStack>
             </Pressable>
             <Pressable accessibilityRole="button"

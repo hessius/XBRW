@@ -28,6 +28,8 @@ import DotMatrixText from "@/components/DotMatrixText";
 import HeaderChip from "@/components/HeaderChip";
 import WidenKey from "@/components/WidenKey";
 import MachineDot from "@/components/MachineDot";
+import MachineTag from "@/components/MachineTag";
+import {useMachineTag} from "@/hooks/useMachineTag";
 import {notify} from "@/components/XbrwToast";
 import {parseBagRunRequest} from "@/library/bagRun";
 import {BLOCKED_HEADLINE, BLOCKED_WATER_HEADLINE, blockedWaterCopy,
@@ -271,6 +273,8 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
 
     const {run, start, startInPro, startBrew, pauseBrew, resumeBrew, cancelBrew,
            canOfferProMode, error, watch, ratingNoteOpen} = useLiveBrew();
+
+    const onMachine = useMachineTag(run === null ? undefined : run.machineId ?? "");
 
     // Tell the provider to start a run for this recipe. `start` is idempotent:
     // if RunOwner is already mounted it replaces `start` with a no-op, so
@@ -707,11 +711,13 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                 {/* Two lines, so a roaster's long name still says which
                     coffee this is. The row centres on it, and the chart below
                     measures what is left rather than assuming a height. */}
-                <DotMatrixText testID="brew-recipe-title" fontSize={13}
-                               color={palette.dim} numberOfLines={2}
-                               style={{flex: 1}}>
-                    {recipe.displayName()}
-                </DotMatrixText>
+                <YStack flex={1} gap="$1">
+                    {onMachine !== undefined && <MachineTag machine={onMachine}/>}
+                    <DotMatrixText testID="brew-recipe-title" fontSize={13}
+                                   color={palette.dim} numberOfLines={2}>
+                        {recipe.displayName()}
+                    </DotMatrixText>
+                </YStack>
                 {phase.name === "pouring" && (
                     <DotMatrixText testID="brew-stage-counter" fontSize={12}
                                    weight="bold" letterSpacing={1.4} color={palette.dim}>

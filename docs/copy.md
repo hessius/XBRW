@@ -411,6 +411,8 @@ Neither host adds a save action, and closing discards the adjustment.
 |----|--------|-----------------------------------|--------------|
 | `editor.action.brew.a11y` | `app/editRecipe.tsx:610` (a11y) | (a11y) Brew button in the editor action bar. | `Brew` |
 | `editor.action.brew.label` | `app/editRecipe.tsx:616` | Doto label on the Brew button. | `BREW` |
+| `editor.action.brew.machine` | `components/SplitBrewButton.tsx` | Doto line under BREW with two or more machines saved. The screen reader label becomes `Brew on {name}`. | `ON {NAME}` |
+| `home.quickEdit.brew.machine` | `app/index.tsx` | The quick edit sheet's button with two or more machines saved. `BREW THIS` with one. | `BREW ON {NAME}` |
 | `editor.action.write.a11y` | `app/editRecipe.tsx` (a11y) | (a11y) Write button with no machine remembered; writes a card. | `Write card` |
 | `editor.action.write.chooser.a11y` | `app/editRecipe.tsx` (a11y) | (a11y) Write button with a machine remembered; opens the write chooser. | `Write to Easy Mode or card` |
 | `editor.action.write.label` | `app/editRecipe.tsx:635` | Doto label on the Write button. | `WRITE` |
@@ -788,6 +790,8 @@ The persistent live brew bar (`components/LiveBrewBar.tsx` →
 | ID | Source | Context — when the user sees this | Current text |
 |----|--------|-----------------------------------|--------------|
 | `brew.mini.open.a11y` | `components/BrewMiniBar.tsx:130` (a11y) | (a11y) Tap target that opens the full brew screen. | `Open the brew` |
+| `brew.mini.open.machine.a11y` | `components/BrewMiniBar.tsx` (a11y) | (a11y) The same with two or more machines saved. | `Open the brew on {name}` |
+| `brew.machine.tag` | `components/MachineTag.tsx` | The machine's name, in Doto capitals beside its colour, on the brew screen and the mini bar with two or more saved. Spoken as shown here. | `On {name}` |
 | `brew.mini.dismiss.a11y` | `components/BrewMiniBar.tsx:163` (a11y) | (a11y) Dismiss button on the mini bar. | `Dismiss` |
 | `brew.mini.didNotStart.title` | `components/BrewMiniBar.tsx:50` | Mini-bar title when nothing was sent. | `Did not start` |
 | `brew.mini.didNotStart.detail` | `components/BrewMiniBar.tsx:51` | Doto detail when nothing was sent. | `NOTHING WAS SENT · TAP TO SEE WHY` |

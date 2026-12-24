@@ -279,6 +279,7 @@ function HomeQuickEditSheet({
     onChange,
     onBrew,
     temperatureUnit,
+    machine,
     bagManager
 }: {
     state: HomeQuickEditState | null;
@@ -286,6 +287,8 @@ function HomeQuickEditSheet({
     onChange: (adjustments: QuickEditAdjustments) => void;
     onBrew: () => void;
     temperatureUnit: TemperatureUnit;
+    /** The machine it brews on, with two or more saved. */
+    machine?: string;
     bagManager: BagManager;
 }) {
     const appearance = useAppearance();
@@ -319,7 +322,8 @@ function HomeQuickEditSheet({
                             <Button
                                 testID="home-quick-edit-brew"
                                 accessibilityRole="button"
-                                accessibilityLabel="Brew with quick edits"
+                                accessibilityLabel={machine === undefined ? "Brew with quick edits"
+                                    : `Brew with quick edits on ${machine}`}
                                 accessibilityState={{disabled: !brewability.brewable}}
                                 disabled={!brewability.brewable}
                                 opacity={brewability.brewable ? 1 : 0.45}
@@ -327,7 +331,7 @@ function HomeQuickEditSheet({
                                 color={brewability.brewable ? colour.onAccent.text : palette.dim}
                                 borderRadius="$5"
                                 onPress={onBrew}>
-                                BREW THIS
+                                {machine === undefined ? "BREW THIS" : `BREW ON ${machine.toUpperCase()}`}
                             </Button>
                         )}/>
                 </ScrollView>
@@ -2121,6 +2125,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                 }}
                 onChange={onQuickEditChange}
                 onBrew={brewQuickEdit}
+                machine={machinePicker.available ? machinePicker.label : undefined}
                 temperatureUnit={temperatureUnit}/>
 
             <BagManagementSheets manager={bagManager} recipe={quickEdit?.recipe ?? null}/>

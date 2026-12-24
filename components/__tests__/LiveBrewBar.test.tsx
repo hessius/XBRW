@@ -2,6 +2,8 @@ import {fireEvent, screen, waitFor} from "@testing-library/react-native";
 import React from "react";
 
 import LiveBrewBar from "@/components/LiveBrewBar";
+import {sharedSettings} from "@/hooks/useSetting";
+import {serialiseSavedMachines} from "@/library/machine/savedMachines";
 import {accents} from "@/constants/colors";
 import {
     COFFEE_JUDGEMENT_PLACEHOLDER, OVERFLOW_PAUSED_HEADLINE, TEA_JUDGEMENT_PLACEHOLDER
@@ -51,6 +53,9 @@ jest.mock("expo-router", () => ({
     router:      {push: mockPush, back: jest.fn(), replace: jest.fn()},
     useRouter:   () => ({push: mockPush, back: jest.fn(), replace: jest.fn()})
 }));
+
+jest.mock("@/hooks/useSetting", () =>
+    jest.requireActual("@/test-utils/settingsMock").settingsMock());
 
 jest.mock("@/hooks/useLiveBrew", () => ({
     useLiveBrew: () => ({run: mockRun, dismiss: jest.fn(), setRatingNoteOpen: jest.fn()})
@@ -134,6 +139,19 @@ describe("LiveBrewBar", () => {
         expect(Number(band.props.height)).toBe(34);
         expect(getByText(OVERFLOW_PAUSED_HEADLINE)).toBeTruthy();
         expect(queryByText("Grinding")).toBeNull();
+    });
+
+    it("names the machine the run is on, not the one in use now", async () => {
+        const settings = sharedSettings();
+        settings.set("savedMachines", serialiseSavedMachines(["Kitchen", "Bar"].map((id) => ({
+            id, label: id, model: "studio", modelString: "", advertisedName: "", serial: ""
+        }))));
+        settings.set("machineDeviceId", "Bar");
+        mockRun = {...mockRun, machineId: "Kitchen"};
+        await renderWithProviders(<LiveBrewBar/>);
+        expect(screen.getByLabelText("Open the brew on Kitchen")).toBeTruthy();
+        settings.set("savedMachines", "");
+        settings.set("machineDeviceId", "");
     });
 
     it("shows the running brew on any other screen", async () => {

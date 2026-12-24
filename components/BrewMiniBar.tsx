@@ -8,8 +8,10 @@ import BrewTrace from "@/components/BrewTrace";
 import DotIcon from "@/components/DotIcon";
 import DotMatrixText from "@/components/DotMatrixText";
 import {MINI_FAILURE_WHY, OVER, OVERFLOW_PAUSED_HEADLINE} from "@/constants/brewCopy";
+import MachineTag from "@/components/MachineTag";
 import type {Palette} from "@/constants/colors";
 import {useAppearance} from "@/hooks/useAppearance";
+import type {MachineTagValue} from "@/hooks/useMachineTag";
 import {DURATION} from "@/constants/motion";
 import type {BeverageKind, BrewSample} from "@/library/brew/BrewRecord";
 import type {BypassView} from "@/library/brew/bypassState";
@@ -21,6 +23,8 @@ import type Pour from "@/library/Pour";
 import {useTakesBottomInset} from "@/hooks/useBottomInset";
 
 type Props = {
+    /** The machine it is on, with two or more saved. */
+    machine?: MachineTagValue;
     recipeName: string;
     dose: number;
     pours: Pour[];
@@ -157,7 +161,7 @@ function say(props: Props, palette: Palette): {title: string; detail: string; li
  * record and the bar is the way into it.
  */
 export default function BrewMiniBar(props: Props) {
-    const {pours, samples, beverageKind, pauseIntervals, bypass, phase, holding, onOpen, onDismiss} = props;
+    const {pours, samples, beverageKind, pauseIntervals, bypass, phase, holding, machine, onOpen, onDismiss} = props;
     const {palette} = useAppearance();
     const {title, detail, line} = say(props, palette);
     const over = OVER.has(phase.name);
@@ -191,7 +195,7 @@ export default function BrewMiniBar(props: Props) {
                     chevron did nothing the bar did not already do. */}
                 <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Open the brew"
+                    accessibilityLabel={machine === undefined ? "Open the brew" : `Open the brew on ${machine.name}`}
                     onPress={onOpen}
                     style={{flexDirection: "row", alignItems: "center", flex: 1, gap: 12}}
                 >
@@ -209,6 +213,7 @@ export default function BrewMiniBar(props: Props) {
                         compact
                     />
                     <YStack flex={1} gap="$1">
+                        {machine !== undefined && <MachineTag machine={machine}/>}
                         <DotMatrixText fontSize={12} weight="bold" color={palette.text}>
                             {title}
                         </DotMatrixText>

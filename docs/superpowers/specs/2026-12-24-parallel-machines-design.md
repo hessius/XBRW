@@ -41,6 +41,22 @@ machines but kept one link and one brew.
 - During a brew a tap says why it cannot switch. A ring for a machine that is
   brewing waits for one session per machine.
 
+## Naming the machine where a brew is about it, as built
+
+Only with two or more machines saved.
+
+- BREW in the editor says `ON KITCHEN` under it, and Home's quick edit button
+  says `BREW ON KITCHEN`. The editor's machine chip has the machine's dot. On
+  a rail the button keeps one word; the chip or the name on Home is above it.
+- The live brew and the bar at the bottom show the machine's dot and name.
+- The name belongs to the run, not to the machine in use: `machineId` is
+  stamped when the run starts, so a finished brew keeps its machine after a
+  switch. One session per machine can build on the same field.
+
+Merging with the iPad branch (`claude/project-thread-u8wi1o`), which names the
+app in a window's title bar: that hides the wordmark on Home, and must not hide
+the machine tabs.
+
 ## The unit: a machine pane
 
 One pane is one machine with its own link, live brew, theme and navigation

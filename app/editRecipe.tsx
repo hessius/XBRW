@@ -665,6 +665,8 @@ type ActionBarProps = {
     /** Only true once a machine has been remembered. */
     canBrewAtAll: boolean;
     canBrew: boolean;
+    /** The machine BREW reaches, with two or more saved. */
+    machine?: string;
     quickEditOpen: boolean;
     onBrew: () => void;
     onQuickEdit: () => void;
@@ -755,7 +757,7 @@ function readKnownTags(database: RecipeDatabase): string[] {
 }
 
 function ActionBar({
-    accent, canBrewAtAll, canBrew, quickEditOpen, onBrew, onQuickEdit, canWrite, canSave,
+    accent, canBrewAtAll, canBrew, machine, quickEditOpen, onBrew, onQuickEdit, canWrite, canSave,
     onWrite, writeLabel, onSave, onHeight, bagChoice
 }: ActionBarProps) {
     const appearance = useAppearance();
@@ -785,7 +787,7 @@ function ActionBar({
                 machine there is nothing to run it on, so WRITE inherits it:
                 putting a recipe on a card is then the primary act. */}
             {canBrewAtAll && (
-                <SplitBrewButton enabled={canBrew} accent={accent} flex={2}
+                <SplitBrewButton enabled={canBrew} accent={accent} flex={2} machine={machine}
                                  quickEditOpen={quickEditOpen}
                                  onBrew={onBrew}
                                  onToggleQuickEdit={onQuickEdit}/>
@@ -1533,6 +1535,7 @@ export default function EditRecipe(
             onPress: () => void onSavePress()},
         ...(machineKnown ? [
             {key: "brew", icon: "brew" as const, label: "Brew", disabled: !canBrewNow,
+                accessibilityLabel: machinePicker.available ? `Brew on ${machinePicker.label}` : "Brew",
                 onPress: () => void (quickEditOpen ? onQuickEditBrewPress() : onBrewPress())},
             {key: "tune", icon: "settings" as const, label: "Tune", expanded: quickEditOpen,
                 accessibilityLabel: quickEditOpen ? "Close quick edit" : "Quick edit brew",
@@ -1649,7 +1652,8 @@ export default function EditRecipe(
                         onRename={() => setRenameOpen(true)}/>
 
             {machinePicker.available && (
-                <MachineChip label={machinePicker.label} onPress={machinePicker.show}/>
+                <MachineChip label={machinePicker.label} colour={machinePicker.colour.ink}
+                             onPress={machinePicker.show}/>
             )}
             </YStack>
 
@@ -1812,6 +1816,7 @@ export default function EditRecipe(
                        bagChoice={<BagChoice manager={bagManager}/>}
                        canBrewAtAll={rememberedMachine !== ""}
                        canBrew={canBrewNow}
+                       machine={machinePicker.available ? machinePicker.label : undefined}
                        quickEditOpen={quickEditOpen}
                        onBrew={quickEditOpen ? onQuickEditBrewPress : onBrewPress}
                        onQuickEdit={quickEditOpen ? closeQuickEdit : onQuickEditOpen}

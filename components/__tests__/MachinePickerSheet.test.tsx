@@ -158,7 +158,7 @@ describe("the machine picker", () => {
 describe("the machine chip", () => {
     it("names the machine and opens the picker", async () => {
         const onPress = jest.fn();
-        await renderWithProviders(<MachineChip label="Work" onPress={onPress}/>);
+        await renderWithProviders(<MachineChip label="Work" colour="#123456" onPress={onPress}/>);
 
         expect(screen.getByTestId("machine-chip-label").props.children).toBe("WORK");
         await fireEvent.press(screen.getByLabelText("Machine, Work"));
