@@ -1,6 +1,8 @@
 import {useEffect, useRef, useState} from "react";
 
 import {mergeRecipes, type BackupPayload} from "@/library/backup";
+import {usePane} from "@/hooks/usePane";
+import {subscribeBagChanges} from "@/library/CoffeeBagDatabase";
 import {MARK_MEMBERS} from "@/components/ShelfMark";
 import {
     COVER_MEMBERS, hasMixedPhotoCover, hasStockPhotoCover, roasterPhotoCover, type ShelfCoverMember
@@ -304,6 +306,13 @@ export function useRecipeLibrary(
     function reload() {
         setRevision((r) => r + 1);
     }
+
+    // Beside another machine's column the library is changed while this one is
+    // looked at, so coming back to the screen is no longer when to read it again.
+    // Every recipe write is heard here: they all end in `publishBagChanges`.
+    const besideOthers = usePane() !== null;
+    useEffect(() => besideOthers ? subscribeBagChanges(() => setRevision((r) => r + 1)) : undefined,
+        [besideOthers]);
 
     /**
      * The whole table, not the current view.

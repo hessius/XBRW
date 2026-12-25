@@ -1,4 +1,4 @@
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import React from "react";
 import {Pressable, ScrollView} from "react-native";
 import {Text, XStack, YStack} from "tamagui";
@@ -82,6 +82,7 @@ export default function RecipeOverflowSheet({
     onShare, onDuplicate, onRefreshName, onRevert, onDelete,
     onBrew, onWrite, onToggleFavourite, favourite = false, onEasyMode
 }: Props) {
+    const router = useScreenRouter();
     const {palette} = useAppearance();
     function pick(action: () => void) {
         onOpenChange(false);

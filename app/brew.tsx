@@ -1,6 +1,5 @@
 import * as Clipboard from "expo-clipboard";
-import {useLocalSearchParams} from "expo-router";
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import React, {useEffect, useState} from "react";
 import {KeyboardAvoidingView, PixelRatio, Platform, Pressable, ScrollView, StyleSheet,
         useWindowDimensions, View}
@@ -88,6 +87,9 @@ import {SCREEN_PADDING} from "@/constants/layout";
 import {useCameraCorner} from "@/hooks/useCameraCorner";
 import {useTitleBar} from "@/hooks/useTitleBar";
 import {useWideLayout} from "@/hooks/useWideLayout";
+import {usePane} from "@/hooks/usePane";
+import {useScreenSize} from "@/hooks/useScreenSize";
+import {useRouteParams} from "@/hooks/useRouteParams";
 import {ladderPane, type Box} from "@/library/wideLayout";
 import {STABLE_HOST} from "@/constants/views";
 
@@ -244,10 +246,11 @@ function DiagnosticLogButton({label, onPress}: {label: string; onPress: () => vo
 }
 
 export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) {
+    const router = useScreenRouter();
     const appearance = useAppearance();
     const {palette} = appearance;
     const {recipeJSON, view, quickEditAdjustments, bagSelection, machineId} =
-        useLocalSearchParams<{
+        useRouteParams<{
             recipeJSON: string; view: string; quickEditAdjustments?: string; bagSelection?: string;
             machineId?: string
         }>();
@@ -256,7 +259,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     // made would make it again: `start` replaces a finished run, and this
     // screen would hand it a freshly deserialised recipe on every mount.
     const viewing = view === "1";
-    const {width: windowWidth, height: windowHeight} = useWindowDimensions();
+    const {width: windowWidth, height: windowHeight} = useScreenSize();
     const insets = useSafeAreaInsets();
     // What this screen really has. iOS can put it up as a sheet narrower than
     // the window, so the window is only the guess until it has been laid out.
@@ -281,7 +284,8 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     // One machine for the life of the screen: the one whose bar was tapped, or
     // the one in use when BREW was pressed. Picking another afterwards must not
     // turn this STOP button into the other machine's.
-    const [pinned] = useState(() => savedMachineLink(machineId));
+    const pane = usePane();
+    const [pinned] = useState(() => savedMachineLink(machineId ?? pane?.machineId));
     const {run: liveRun, start, startInPro, startBrew, pauseBrew, resumeBrew, cancelBrew,
            canOfferProMode, error, watch, ratingNoteOpen} = useLiveBrew(pinned);
 

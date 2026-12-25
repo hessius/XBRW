@@ -1,5 +1,5 @@
 import {useAppearance} from "@/hooks/useAppearance";
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import React from "react";
 import {useCatalogueNow} from "@/hooks/useCatalogueNow";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
@@ -40,6 +40,7 @@ export default function SubscriptionsScreen({settings, fetchBody, now: clock, bu
     now?: () => number;
     builtInFeeds?: readonly BuiltInFeed[];
 } = {}) {
+    const router = useScreenRouter();
     const appearance = useAppearance();
     const {palette} = appearance;
     const {ratingNoteOpen} = useLiveBrew();

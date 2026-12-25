@@ -2,13 +2,13 @@ import {useAppearance} from "@/hooks/useAppearance";
 import {useBagManager} from "@/hooks/useBagManager";
 import {BagAbout, BagChoice, BagManagementSheets} from "@/components/BagManagement";
 import {resolveBagTracker} from "@/library/coffeeBag";
-import {useLocalSearchParams, useNavigation} from "expo-router";
-import router from "@/hooks/steadyRouter";
+import {useNavigation} from "expo-router";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import {openEasyModeRecipe} from "@/hooks/useEasyModeSlots";
 import {libraryRecipeForSlot, slotRecipeProblem} from "@/library/slots/slotSource";
 import React, {useEffect, useRef, useState} from "react";
 import {
-    Dimensions, Keyboard, Platform, Pressable, ScrollView, Share, View, useWindowDimensions
+    Dimensions, Keyboard, Platform, Pressable, ScrollView, Share, View
 } from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import Animated, {FadeIn, FadeOut, SlideInDown, SlideOutDown} from "react-native-reanimated";
@@ -64,6 +64,9 @@ import {
 } from "@/hooks/useBrewHistory";
 import {useSetting} from "@/hooks/useSetting";
 import {useWideLayout} from "@/hooks/useWideLayout";
+import {usePane} from "@/hooks/usePane";
+import {useScreenSize} from "@/hooks/useScreenSize";
+import {useRouteParams} from "@/hooks/useRouteParams";
 import {clockStyleOver} from "@/constants/colors";
 import {resolveAccent} from "@/library/accent";
 import {takesCards} from "@/library/cardDevice";
@@ -929,6 +932,7 @@ export default function EditRecipe(
      */
     {historyStore}: {historyStore?: RecipeRatingStore & BeanProfileStore} = {}
 ) {
+    const router = useScreenRouter();
     "use no memo";
     const appearance = useAppearance();
     const {palette} = appearance;
@@ -942,7 +946,7 @@ export default function EditRecipe(
     // regression here; see `babel-preset-expo` and `app.json`'s experiments.
 
     const {recipeJSON, conversionChecks} =
-        useLocalSearchParams<{recipeJSON: string; conversionChecks?: string}>();
+        useRouteParams<{recipeJSON: string; conversionChecks?: string}>();
     const navigation = useNavigation();
 
     const [showHint, setShowHint] = useSetting("showHints");
@@ -950,6 +954,7 @@ export default function EditRecipe(
     const [bagExperimentEnabled] = useSetting("bagExperimentEnabled");
     const [bagTracker] = useSetting("bagTracker");
     const [easyModeOneTapWrite] = useSetting("easyModeOneTapWrite");
+    const pane = usePane();
     const [rememberedMachine] = useSetting("machineDeviceId");
     const [rawTemperatureUnit] = useSetting("temperatureUnit");
     const [lastCardRead] = useSetting("lastCardRead");
@@ -981,7 +986,7 @@ export default function EditRecipe(
     // and the actions move from the bottom bar to a rail. A landscape iPad has
     // room for ABOUT as well, and then there is nothing left to switch between.
     // `deck` still remembers which was open, so a smaller screen returns to it.
-    const {width: windowWidth, height: windowHeight, fontScale} = useWindowDimensions();
+    const {width: windowWidth, height: windowHeight, fontScale} = useScreenSize();
     // In two halves, the recipe is drawn on the upper one and edited on the
     // lower, where a half folded phone has the decks as tabs again.
     const {wide, insets: sideInsets, fold} = useWideLayout();
@@ -1527,7 +1532,7 @@ export default function EditRecipe(
             notify({tone: "error", message: "Could not save the recipe."});
             return;
         }
-        openEasyModeRecipe(target, rememberedMachine, {place});
+        openEasyModeRecipe(target, rememberedMachine, {place, pane});
     }
 
     async function deleteRecipe() {

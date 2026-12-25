@@ -1,5 +1,7 @@
 import {useGlobalSearchParams} from "expo-router";
 
+import {usePane} from "@/hooks/usePane";
+
 import {brews, recipes, samplesFor} from "./data";
 
 export const STOPPED_BAR_MS = 8000;
@@ -56,10 +58,12 @@ export function useLiveBrews() {
         .map((run) => ({key: run.machineId, run, dismiss: nothing}));
 }
 
-export function useLiveBrew() {
+export function useLiveBrew(machine) {
     const {shot, which} = useGlobalSearchParams();
+    const id = machine?.linkedDeviceId ?? usePane()?.machineId ?? "DEMO";
+    const listed = useLiveBrews().find(({run}) => run.machineId === id);
     return {
-        run: runFor(shot, which), error: null, ratingNoteOpen: false,
+        run: id === "DEMO" ? runFor(shot, which) : listed?.run ?? null, error: null, ratingNoteOpen: false,
         start: nothing, startInPro: nothing, dismiss: nothing, setRatingNoteOpen: nothing,
         watch: () => nothing, brew: nothing, startBrew: nothing, cancelBrew: nothing,
         pauseBrew: nothing, resumeBrew: nothing, switchToProAndRetry: nothing,

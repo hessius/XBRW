@@ -6,6 +6,7 @@ import {OVER, RECOVERED_RUN_COPY, RECOVERED_RUNS_COPY} from "@/constants/brewCop
 import {BREW_OVERRUN_MS} from "@/constants/machine";
 import {useBrewRun, type BrewStore, type BagRunStore} from "@/hooks/useBrewRun";
 import {machineIdOf, sharedMachine, useMachineLinks} from "@/hooks/useMachine";
+import {usePane, usePaneNow} from "@/hooks/usePane";
 import {sharedSettings} from "@/hooks/useSetting";
 import {notify} from "@/components/XbrwToast";
 import {sharedBagDatabase, type BagFactsStore} from "@/library/CoffeeBagDatabase";
@@ -493,12 +494,22 @@ function RunOwner({id, machine, board, store, bagStore}: {
     return null;
 }
 
-/** One machine's run, and the way to command it. The machine in use when left out. */
+/**
+ * One machine's run, and the way to command it.
+ *
+ * Left out, it is the machine in use, or the one whose column this is in.
+ */
 export function useLiveBrew(machine?: Machine): LiveBrew {
     const {board, ratingNoteOpen, setRatingNoteOpen} = useContext(Context);
-    const read = () => board.read(machine);
+    const pane = usePane();
+    const now = usePaneNow();
+    const read = () => board.read(machine ?? (pane === null ? undefined : sharedMachine(pane.machineId)));
     const owned = useSyncExternalStore(board.subscribe, read, read);
-    return {...owned, ratingNoteOpen, setRatingNoteOpen};
+    return {
+        ...owned,
+        ratingNoteOpen: now?.ratingNoteOpen ?? ratingNoteOpen,
+        setRatingNoteOpen: now?.setRatingNoteOpen ?? setRatingNoteOpen
+    };
 }
 
 /** Every machine that has a run to show, the machine in use first. */

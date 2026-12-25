@@ -2,6 +2,8 @@ import {useLayoutEffect, useSyncExternalStore} from "react";
 import {Platform} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 
+import {usePane} from "@/hooks/usePane";
+
 /**
  * The bottom of the app, and who has to clear what is under it.
  *
@@ -20,7 +22,8 @@ import {useSafeAreaInsets} from "react-native-safe-area-context";
  * Read through `useBottomInset` and a screen gets that right without knowing
  * the bar exists: the inset while nothing is under it, zero while the bar is.
  */
-let takers = 0;
+/** How many bars each machine's column has. The app's own are under "". */
+const takers = new Map<string, number>();
 const listeners = new Set<() => void>();
 
 function publish(): void {
@@ -32,8 +35,6 @@ function subscribe(listener: () => void): () => void {
     return () => { listeners.delete(listener); };
 }
 
-const taken = () => takers > 0;
-
 /**
  * Declares that the caller is a bar beside the navigator padding itself by the
  * bottom inset, so the screens above it have none left to clear.
@@ -42,14 +43,15 @@ const taken = () => takers > 0;
  * rather than drawing one frame with the gap doubled.
  */
 export function useTakesBottomInset(): void {
+    const where = usePane()?.machineId ?? "";
     useLayoutEffect(() => {
-        takers += 1;
+        takers.set(where, (takers.get(where) ?? 0) + 1);
         publish();
         return () => {
-            takers -= 1;
+            takers.set(where, (takers.get(where) ?? 1) - 1);
             publish();
         };
-    }, []);
+    }, [where]);
 }
 
 /**
@@ -60,6 +62,8 @@ export function useTakesBottomInset(): void {
  */
 export function useBottomInset(): number {
     const {bottom} = useSafeAreaInsets();
+    const where = usePane()?.machineId ?? "";
+    const taken = () => (takers.get(where) ?? 0) > 0;
     const isTaken = useSyncExternalStore(subscribe, taken, taken);
     return isTaken ? 0 : bottom;
 }

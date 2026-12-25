@@ -137,6 +137,29 @@ As built, 2026-12-25, from develop 65003abd, tested only with simulated radios:
   the `router` singleton (43 pushes). A pane needs its own small stack behind
   `hooks/steadyRouter.ts`. This is the largest unknown in this part.
 
+As built, 2026-12-25. Seen in a browser at iPad and Duo sizes, never on a device:
+
+- `components/MachineColumns.tsx` stands around the app's first screen and puts
+  the columns in Home's place. `machinesSideBySide` (a key on Home, and
+  Settings, Machines) asks for them. It is off until asked for, and the key is
+  only there with two machines saved and room for two (`machineColumns`).
+- Once open the columns stay mounted, be it one at a time, so a narrower window
+  or asking for one machine loses no edit and no live brew.
+- With more machines than columns, picking one that has none puts it in the
+  column it was picked in (`library/panes/arrangement.ts`).
+- `components/MachinePane.tsx` gives a column its own native stack inside
+  `NavigationIndependentTree`. `useScreenRouter`, `useRouteParams` and
+  `useScreenSize` answer for the column, or for the app outside one. A new
+  screen must use those three, and be listed in `library/panes/screens.ts`,
+  which a test checks against `app/`.
+- `PaneSettings` answers `machineDeviceId` and the three keys beside it for the
+  column's machine. "The machine in use" is the column touched last. Import
+  links, shared pages and notices go there.
+- The brew screen is not a modal in a column: that would cover the others.
+- What is around the columns, and the status bar, keep the app's own theme.
+- To check on an iPad: native stacks side by side, the back swipe in a column
+  that is not leftmost, the keyboard over a sheet, and VoiceOver's order.
+
 ### 4. Separate windows
 
 - The scene lifecycle is already on (`enableSceneSupport`), with

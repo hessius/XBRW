@@ -1,5 +1,5 @@
-import React, {useEffect, useRef, useState} from "react";
-import {Keyboard, useWindowDimensions, View} from "react-native";
+import React, {useEffect, useRef, useState, useSyncExternalStore} from "react";
+import {Keyboard, View} from "react-native";
 import {usePathname} from "expo-router";
 
 import BrewMiniBar from "@/components/BrewMiniBar";
@@ -12,12 +12,15 @@ import {useLiveBrew, useLiveBrews, type ListedRun} from "@/hooks/useLiveBrew";
 import {
     performLiveBrewBarAction, requestLiveBrewBarNavigation, useLiveBrewBarCovered
 } from "@/hooks/useLiveBrewBarGuard";
+import {usePane, usePaneNow} from "@/hooks/usePane";
 import {useMachineTag} from "@/hooks/useMachineTag";
 import {useRatingPrompt} from "@/hooks/useRatingPrompt";
+import {useScreenSize} from "@/hooks/useScreenSize";
 import {resolveAccent} from "@/library/accent";
 import {poursFromPlan} from "@/library/brew/BrewRecord";
 import {brewFigures} from "@/library/brew/brewFigures";
 import type {StoredBrew} from "@/library/BrewDatabase";
+import {columnsState, subscribeToColumns} from "@/library/panes/columnsState";
 import {STABLE_HOST} from "@/constants/views";
 
 /** The least width a bar can say its brew in. Bars go side by side from there. */
@@ -27,6 +30,7 @@ const BAR_WIDTH = 320;
 function RunBar({listed: {run, dismiss}, stacked}: {listed: ListedRun; stacked: boolean}) {
     const machine = useMachineTag(run.machineId ?? "");
     const router = useSteadyRouter();
+    const where = usePane()?.machineId;
     // `view=1`, not the recipe: this opens the run that is already going rather
     // than asking for a new one. Named only where there is another it could be.
     const route = machine === undefined || run.machineId === undefined ? "/brew?view=1"
@@ -47,8 +51,8 @@ function RunBar({listed: {run, dismiss}, stacked}: {listed: ListedRun; stacked: 
             elapsed={run.elapsed}
             holding={run.holding}
             heldSeconds={run.heldSeconds}
-            onOpen={() => requestLiveBrewBarNavigation(() => router.push(route))}
-            onDismiss={() => performLiveBrewBarAction(dismiss)}
+            onOpen={() => requestLiveBrewBarNavigation(() => router.push(route), where)}
+            onDismiss={() => performLiveBrewBarAction(dismiss, where)}
         />
     );
 }
@@ -73,16 +77,26 @@ function RunBar({listed: {run, dismiss}, stacked}: {listed: ListedRun; stacked: 
  */
 const SILENT = new Set(["/brew", "/brewRecord", "/brewHistory"]);
 
+const columnsOpen = () => columnsState().open;
+
 export default function LiveBrewBar() {
     const {setRatingNoteOpen} = useLiveBrew();
-    const runs = useLiveBrews();
+    // A machine's column says its own brew. The app's bar says them all, and
+    // nothing while the columns are up, for each of them has one.
+    const pane = usePane();
+    const now = usePaneNow();
+    const where = pane?.machineId;
+    const columns = useSyncExternalStore(subscribeToColumns, columnsOpen, columnsOpen);
+    const all = useLiveBrews();
+    const runs = pane === null ? all : all.filter(({run}) => run.machineId === pane.machineId);
     const brewing = runs.length > 0;
     const {palette} = useAppearance();
-    const {width} = useWindowDimensions();
+    const {width} = useScreenSize();
     const across = runs.length > 1 && width / runs.length >= BAR_WIDTH;
     const prompt = useRatingPrompt();
     const router = useSteadyRouter();
-    const pathname = usePathname();
+    const routed = usePathname();
+    const pathname = now?.path ?? routed;
     const covered = useLiveBrewBarCovered();
     const wasSilent = useRef(SILENT.has(pathname));
     // The brew the note sheet is about, held here rather than read from the
@@ -156,7 +170,7 @@ export default function LiveBrewBar() {
         if (closeTimer.current !== null) clearTimeout(closeTimer.current);
     }, []);
 
-    if (SILENT.has(pathname)) {
+    if (SILENT.has(pathname) || (pane === null && columns && pathname === "/")) {
         return null;
     }
 
@@ -176,7 +190,8 @@ export default function LiveBrewBar() {
         );
     }
 
-    const asking = prompt.brew;
+    // The question is about the last brew on any machine, so one column asks it.
+    const asking = now?.leads === false ? null : prompt.brew;
     if (asking === null && noting === null) return null;
 
     return (
@@ -189,13 +204,13 @@ export default function LiveBrewBar() {
                     figures={brewFigures(asking)}
                     pours={poursFromPlan(asking.plan)}
                     accent={asking.accent}
-                    onOpen={() => requestLiveBrewBarNavigation(() => router.push(`/brewRecord?id=${asking.id}`))}
+                    onOpen={() => requestLiveBrewBarNavigation(() => router.push(`/brewRecord?id=${asking.id}`), where)}
                     onRate={(rating) => performLiveBrewBarAction(() => {
                         // Written first, so dismissing the sheet loses nothing.
                         if (!prompt.rate(asking.id, rating)) return;
                         openNoteSheet(asking, rating);
-                    })}
-                    onDismiss={() => performLiveBrewBarAction(() => prompt.dismiss(asking.id))}
+                    }, where)}
+                    onDismiss={() => performLiveBrewBarAction(() => prompt.dismiss(asking.id), where)}
                 />
             )}
             {noting !== null && (

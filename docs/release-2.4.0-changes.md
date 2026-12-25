@@ -41,4 +41,8 @@ Not in RC 1: every saved machine nearby keeps its own connection, so one can
 brew while another is picked and started. Settings, Machines turns that off.
 Tested only with simulated machines so far.
 
+Not in RC 1 either: on an iPad or an open iPhone Duo, Home has a key that shows
+the machines side by side, each with the whole app in a column of its own. Off
+until pressed. Seen in a browser only so far.
+
 Design: [parallel machines](superpowers/specs/2026-12-24-parallel-machines-design.md).

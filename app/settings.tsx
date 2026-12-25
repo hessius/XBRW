@@ -241,6 +241,7 @@ export default function SettingsScreen({settings}: Props) {
     const [machineAutoStart, setMachineAutoStart] = useSetting("machineAutoStart", settings);
     // Drawn in the Machines section; read here for the backup.
     const [keepMachinesConnected, setKeepMachinesConnected] = useSetting("keepMachinesConnected", settings);
+    const [machinesSideBySide, setMachinesSideBySide] = useSetting("machinesSideBySide", settings);
     const [animateBrewChart, setAnimateBrewChart] = useSetting("animateBrewChart", settings);
     const [askForRatings, setAskForRatings] = useSetting("askForRatings", settings);
     const [brewTraceBudgetMB, setBrewTraceBudgetMB] =
@@ -316,7 +317,7 @@ export default function SettingsScreen({settings}: Props) {
             temperatureUnit,
             bypassTempEncoding,
             firstBrewDone, machineConsoleAcknowledged, machineConsoleConfirmations,
-            machineModel, machineAutoStart, keepMachinesConnected, animateBrewChart, askForRatings,
+            machineModel, machineAutoStart, keepMachinesConnected, machinesSideBySide, animateBrewChart, askForRatings,
             brewTraceBudgetMB, storyCardHidden,
             brewHistorySort, brewHistorySortDirection,
             librarySort, librarySortDirection, libraryFavouritesFirst,
@@ -452,6 +453,9 @@ export default function SettingsScreen({settings}: Props) {
         }
         if (typeof incoming.keepMachinesConnected === "boolean") {
             setKeepMachinesConnected(incoming.keepMachinesConnected);
+        }
+        if (typeof incoming.machinesSideBySide === "boolean") {
+            setMachinesSideBySide(incoming.machinesSideBySide);
         }
         if (incoming.bypassTempEncoding === "scaled" || incoming.bypassTempEncoding === "plain") {
             setBypassTempEncoding(incoming.bypassTempEncoding);

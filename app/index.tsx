@@ -7,8 +7,8 @@ import {httpsUrl} from "@/library/podCoffee";
 import {freshnessLine} from "@/library/restPeak";
 import {useBagSuggestions} from "@/hooks/useBagSuggestions";
 import ReadyToBrewCard from "@/components/ReadyToBrewCard";
-import React, {useEffect, useRef, useState} from "react";
-import {BackHandler, Platform, ScrollView, Share, useWindowDimensions} from "react-native";
+import React, {useEffect, useRef, useState, useSyncExternalStore} from "react";
+import {BackHandler, Platform, ScrollView, Share} from "react-native";
 // gesture-handler's FlatList, not React Native's: it keeps the list scroll
 // gesture and each row's swipe gesture from fighting each other on Android.
 import {FlatList} from "react-native-gesture-handler";
@@ -96,6 +96,8 @@ import {decorationFromLink, parseImportEntry, xbloomEntry} from "@/library/impor
 import {useBrewMindCreate} from "@/hooks/useBrewMindCreate";
 import {useRecipeConversion} from "@/hooks/useRecipeConversion";
 import {useImportLink} from "@/hooks/useImportLink";
+import {usePane} from "@/hooks/usePane";
+import {useScreenSize} from "@/hooks/useScreenSize";
 
 import {parseImportInput} from "@/library/importInput";
 import {
@@ -126,6 +128,7 @@ import {asTemperatureUnit, type TemperatureUnit} from "@/library/units";
 import {tagKey} from "@/library/tagKey";
 import {shareBlockReason} from "@/library/shareLink";
 import {type Settings} from "@/library/Settings";
+import {columnsState, subscribeToColumns} from "@/library/panes/columnsState";
 import {homePanes, RAIL_WIDTH} from "@/library/wideLayout";
 import {UNCLIPPED_LIST} from "@/constants/lists";
 import {STABLE_HOST} from "@/constants/views";
@@ -171,8 +174,11 @@ type Props = {
  */
 export const EDITOR_PUSH_GUARD_MS = 2000;
 
-/** When the editor was last pushed, so a second push in that window is refused. */
-let lastEditorPushAt = 0;
+/**
+ * When the editor was last pushed, so a second push in that window is refused.
+ * One for each stack: by machine for a column, and "" for the app's own.
+ */
+const editorPushes = new Map<string, number>();
 
 type RecipeListItem =
     | {kind: "heading"; id: string; label: string}
@@ -355,6 +361,12 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     const titleBar = useTitleBar();
     const navigation = useNavigation();
 
+    const pane = usePane();
+    const stack = pane?.machineId ?? "";
+    // Which columns are beside this one, and the key that puts them there.
+    const columns = useSyncExternalStore(subscribeToColumns, columnsState, columnsState);
+    const [sideBySide, setSideBySide] = useSetting("machinesSideBySide", settings);
+
     const libraryQuery = useLibraryQuery(settings);
     const [myShelves, setMyShelves] = useSetting("myShelves", settings);
     const library = useRecipeLibrary(db, libraryQuery.query, parseHidden(myShelves));
@@ -489,6 +501,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     useEffect(() => {
         if (!inShelfRoom) return;
         const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+            if (pane?.isInUse() === false) return false;
             libraryQuery.closeShelf();
             return true;
         });
@@ -519,7 +532,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     }), [machine]);
 
     const {wide, insets: sideInsets, fold} = useWideLayout();
-    const {height: windowHeight} = useWindowDimensions();
+    const {height: windowHeight} = useScreenSize();
     // An iPad has no reader, so nothing here offers it one.
     const cards = takesCards();
     const [showRecipeAvatars] = useSetting("showRecipeAvatars");
@@ -1001,7 +1014,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
 
     const roasterOffer = useRoasterOffer({
         settings,
-        canAsk: () => lastEditorPushAt === 0 && !screenCovered
+        canAsk: () => (editorPushes.get(stack) ?? 0) === 0 && !screenCovered
     });
 
     const importer = useRecipeImport({
@@ -1037,8 +1050,10 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     // redelivery of the same payload and a deliberate re-share both surface here
     // as the same string; the effect below tells them apart by *when* the URL
     // appears, not by the value.
+    // One share, one import: with a column each, the machine in use takes it.
+    const takesShares = pane === null || columns.inUse === pane.machineId;
     const liveShareUrl =
-        hasShareIntent && shareIntent.type === "weburl" && shareIntent.webUrl
+        takesShares && hasShareIntent && shareIntent.type === "weburl" && shareIntent.webUrl
             ? shareIntent.webUrl
             : null;
     // A failed shared lookup has nothing left to guard, and its intent is
@@ -1063,7 +1078,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
             beanFilters.refresh();
             // Back from the editor, so the next recipe to arrive is a new
             // journey and may open one of its own.
-            lastEditorPushAt = 0;
+            editorPushes.delete(stack);
             lastBrewPushRef.current = 0;
             // And for the same reason, the app-wide double-tap guard. It is a
             // blunt instrument that only knows how long ago a move was made,
@@ -1071,7 +1086,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
             // the move is over. Without this it would outlive the screen-level
             // guards above and refuse a second, deliberate visit that they had
             // deliberately allowed.
-            forgetLastMove();
+            forgetLastMove(pane?.guard);
             roasterOffer.ask();
             // Regaining focus is the one signal that separates a redelivery of a
             // shared link from a deliberate re-share of it: a re-share only
@@ -1181,7 +1196,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     }
 
     // Every link the system delivers, launch URL and later events alike.
-    useImportLink(openImportLink, sayLinkUnreadable);
+    useImportLink(openImportLink, sayLinkUnreadable, pane);
 
     function openImportShare(url: string) {
         const source = parseImportInput(url);
@@ -1305,14 +1320,14 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     }
 
     function canOpenRecipe(): boolean {
-        return Date.now() - lastEditorPushAt >= EDITOR_PUSH_GUARD_MS;
+        return Date.now() - (editorPushes.get(stack) ?? 0) >= EDITOR_PUSH_GUARD_MS;
     }
 
     function openRecipe(recipe: Recipe, conversionChecks?: readonly string[]): boolean {
         if (!canOpenRecipe()) {
             return false;
         }
-        lastEditorPushAt = Date.now();
+        editorPushes.set(stack, Date.now());
         // Every route into the editor comes through here: a card read, an
         // import, a tap on a row that is already saved, and a recipe written
         // from scratch. The accent is settled here rather than on save, so the
@@ -1558,11 +1573,20 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         // locks its rows during a brew, so this needs none.
         onMachineLongPress: machinePicker.available ? machinePicker.show : undefined,
         onBrewHistory: () => router.push("/brewHistory"),
-        onSettings: () => router.push("/settings")
+        onSettings: () => router.push("/settings"),
+        columns: machinePicker.available && columns.room > 1 ? {
+            open: sideBySide,
+            toggle: () => {
+                // Alone, it is this column that stays.
+                pane?.focus();
+                setSideBySide(!sideBySide);
+            }
+        } : undefined
     };
 
     const machineTabs = machinePicker.available ? {
         machines: machinePicker.machines, activeId: machinePicker.activeId,
+        beside: pane === null ? undefined : columns.shown,
         onChoose: machinePicker.choose, onOpenList: machinePicker.show
     } : undefined;
 
@@ -1589,7 +1613,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
         onDelete:          () => library.deleteRecipe(recipe),
         onToggleFavourite: () => library.toggleFavourite(recipe),
         onHistory:         () => openHistory(recipe),
-        onEasyMode:        remembered !== "" ? () => openEasyModeRecipe(recipe, remembered) : undefined,
+        onEasyMode:        remembered !== "" ? () => openEasyModeRecipe(recipe, remembered, {pane}) : undefined,
         slotMarker:        slotMarkers(slotRecord, recipe)
     });
 
@@ -1878,7 +1902,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                                 bagBadge={bagSuggestions.badges[item.recipe.uuid]}
                                 slotMarker={slotMarkers(slotRecord, item.recipe)}
                                 onEasyMode={remembered !== ""
-                                    ? () => openEasyModeRecipe(item.recipe, remembered) : undefined}
+                                    ? () => openEasyModeRecipe(item.recipe, remembered, {pane}) : undefined}
                                 hintTray={drawerHint.trayFor(item.recipeIndex)}
                                 hintDelayMs={drawerHint.delayFor(item.recipeIndex)}
                                 onManualOpen={drawerHint.noteManualOpen}
@@ -2002,7 +2026,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                                     overview && library.toggleFavourite(overview)}
                                 onHistory={() => overview && openHistory(overview)}
                                 onEasyMode={overview !== undefined && remembered !== ""
-                                    ? () => openEasyModeRecipe(overview, remembered) : undefined}
+                                    ? () => openEasyModeRecipe(overview, remembered, {pane}) : undefined}
                                 onDelete={() => overview && setDeletingRecipe(overview)}
                                 onMore={() => overview && setOverflowRecipe(overview)}/>}
                 </>
@@ -2159,7 +2183,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
                     ? () => openBrew(overflowRecipe)
                     : undefined}
                 onEasyMode={overflowRecipe !== null && remembered !== ""
-                    ? () => openEasyModeRecipe(overflowRecipe, remembered)
+                    ? () => openEasyModeRecipe(overflowRecipe, remembered, {pane})
                     : undefined}
                 // The same gate the swipe tray and both sets of accessibility
                 // actions apply. Without it the long press was the one door that

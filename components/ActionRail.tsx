@@ -1,5 +1,5 @@
 import React, {useState} from "react";
-import {Pressable, ScrollView, useWindowDimensions} from "react-native";
+import {Pressable, ScrollView} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {YStack} from "tamagui";
 
@@ -8,6 +8,7 @@ import DotMatrixText, {DOTO_MAX_FONT_SCALE} from "@/components/DotMatrixText";
 import type {DotIconName} from "@/constants/dotIcons";
 import {useAppearance} from "@/hooks/useAppearance";
 import {useBottomInset} from "@/hooks/useBottomInset";
+import {useScreenSize} from "@/hooks/useScreenSize";
 import {RAIL_WIDTH} from "@/library/wideLayout";
 
 export type RailAction = {
@@ -107,7 +108,7 @@ export default function ActionRail({
     const insets = useSafeAreaInsets();
     const bottomInset = useBottomInset();
     const {fill, onAccent, ink: recipeInk, edge} = appearance.recipe(accent);
-    const {fontScale} = useWindowDimensions();
+    const {fontScale} = useScreenSize();
     // Unknown until the first layout, which then has More and nothing extra.
     const [height, setHeight] = useState(0);
     const [aroundHeight, setAroundHeight] = useState({header: 0, footer: 0});

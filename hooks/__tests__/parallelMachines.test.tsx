@@ -8,11 +8,12 @@ import {act, renderHook} from "@testing-library/react-native";
 import {AppState, type AppStateStatus} from "react-native";
 
 import {
-    connectOtherMachines, machineChangeBlocker, machineSwitchBlocker, releaseOtherMachines,
+    connectOtherMachines, machineChangeBlocker, machineSwitchBlocker, putMachineInUse, releaseOtherMachines,
     sharedMachine, startMachineLink, useMachine, __resetSharedMachine
 } from "@/hooks/useMachine";
 import {LiveBrewProvider, useLiveBrew, useLiveBrews} from "@/hooks/useLiveBrew";
 import {useMachinePicker} from "@/hooks/useMachinePicker";
+import {PaneContext, type Pane} from "@/hooks/usePane";
 import {sharedSettings} from "@/hooks/useSetting";
 import type {BrewStore} from "@/hooks/useBrewRun";
 import type {BrewRecord, BrewSample} from "@/library/brew/BrewRecord";
@@ -21,6 +22,8 @@ import {event, float32, notification, status} from "@/library/machine/__tests__/
 import {MACHINE_STATE} from "@/library/machine/protocol";
 import {loadSavedMachines} from "@/library/machine/savedMachineSettings";
 import {serialiseSavedMachines} from "@/library/machine/savedMachines";
+import {PaneSettings} from "@/library/panes/PaneSettings";
+import type {Settings} from "@/library/Settings";
 import {coffee} from "@/library/slots/__tests__/fixtures";
 import {Providers} from "@/test-utils/render";
 
@@ -177,6 +180,48 @@ describe("a link per machine", () => {
         expect(inUse()).toBe("HOME");
         expect(result.current.machine).toBe(machine);
         expect(mockRadios).toHaveLength(1);
+    });
+});
+
+describe("a machine with a column of its own", () => {
+    const column = (machineId: string) => function Column({children}: {children: React.ReactNode}) {
+        const pane = {machineId, settings: new PaneSettings(sharedSettings() as Settings, machineId)};
+        return <PaneContext.Provider value={pane as unknown as Pane}>{children}</PaneContext.Provider>;
+    };
+
+    it("is the machine meant there, whichever is in use", async () => {
+        await launch();
+        const {result} = await renderHook(() => useMachine(), {wrapper: column("WORK")});
+        expect(inUse()).toBe("HOME");
+        expect(result.current.remembered).toBe("WORK");
+        expect(result.current.machine).toBe(sharedMachine("WORK"));
+    });
+
+    it("is what Connect connects there, and is not put to use by it", async () => {
+        sharedSettings().set("keepMachinesConnected", false);
+        await launch();
+        const {result} = await renderHook(() => useMachine(), {wrapper: column("WORK")});
+        await act(async () => {
+            const connecting = result.current.connect();
+            await jest.advanceTimersByTimeAsync(8000);
+            await connecting;
+        });
+        expect(links()).toEqual(["HOME", "WORK"]);
+        expect(radioOf("WORK")).toBeDefined();
+        expect(result.current.status).toBe("connected");
+        expect(inUse()).toBe("HOME");
+    });
+
+    it("comes into use at a touch, without a scan or a change to any link", async () => {
+        await launch();
+        const before = scans();
+        putMachineInUse("CAFE");
+        await settle();
+        expect(inUse()).toBe("CAFE");
+        expect(links()).toEqual(["CAFE", "HOME", "WORK"]);
+        expect(scans()).toBe(before);
+        putMachineInUse("GONE");
+        expect(inUse()).toBe("CAFE");
     });
 });
 

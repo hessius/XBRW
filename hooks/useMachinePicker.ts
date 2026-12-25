@@ -12,6 +12,7 @@ import {
     surveyMachines
 } from "@/hooks/useMachine";
 import {useSavedMachines} from "@/hooks/useSavedMachines";
+import {usePane} from "@/hooks/usePane";
 import {sharedSettings} from "@/hooks/useSetting";
 import type {MachineColour} from "@/constants/colors";
 import {useAppearance} from "@/hooks/useAppearance";
@@ -61,6 +62,7 @@ export type MachinePicker = {
 export function useMachinePicker(settings?: Settings): MachinePicker {
     const appearance = useAppearance();
     const {machines, activeId} = useSavedMachines(settings);
+    const pane = usePane();
     const [open, setOpen] = useState(false);
     const [pickerMachine, setPickerMachine] = useState<Machine | null>(null);
     const [connected, setConnected] = useState(false);
@@ -82,7 +84,7 @@ export function useMachinePicker(settings?: Settings): MachinePicker {
     }, [open, pickerMachine, activeId]);
 
     function look(): void {
-        const machine = sharedMachine();
+        const machine = sharedMachine(activeId);
         const reason = machineSwitchBlocker(machine, activeId);
         if (reason !== null) {
             setBlocker(reason);
@@ -111,7 +113,7 @@ export function useMachinePicker(settings?: Settings): MachinePicker {
     }
 
     function show(): void {
-        const machine = sharedMachine();
+        const machine = sharedMachine(activeId);
         setPickerMachine(machine);
         const reason = machineSwitchBlocker(machine, activeId);
         const recent = latestSurvey();
@@ -135,18 +137,21 @@ export function useMachinePicker(settings?: Settings): MachinePicker {
         // The list locks its rows while a tool is in use. A button on Home has no
         // row to lock, so the reason is said instead of a connect that will not
         // happen.
-        const reason = machineSwitchBlocker(sharedMachine(), activeId);
+        const reason = machineSwitchBlocker(sharedMachine(activeId), activeId);
         if (reason !== null) {
             notify({tone: "info", message: reason});
             return;
         }
+        // The machine picked takes the place of the one in use, which has to be
+        // the one it was picked beside. A screen reader's tap touches nothing.
+        pane?.focus();
         // Said at once, because the sheet has closed and a connect can take
         // several seconds: without it the tap looks like it did nothing. One
         // that has its link already needs no such warning.
         if (!connectedMachineIds().includes(id)) {
             notify({tone: "info", message: `Connecting to ${name}…`});
         }
-        chooseMachine(sharedMachine(), settings ?? sharedSettings(), id).then(
+        chooseMachine(sharedMachine(activeId), settings ?? sharedSettings(), id).then(
             () => notify({tone: "success", message: `Connected to ${name}`}),
             (error: unknown) => notify({
                 tone: "error",

@@ -1,9 +1,9 @@
 import React from "react";
-import {useWindowDimensions} from "react-native";
 import {XStack, YStack} from "tamagui";
 
 import DotMatrixText from "@/components/DotMatrixText";
 import {useAppearance} from "@/hooks/useAppearance";
+import {useScreenSize} from "@/hooks/useScreenSize";
 import {
     BREW_RECIPE_AFTER_GAP,
     BREW_RECIPE_LABEL_GAP,
@@ -70,7 +70,7 @@ function InputUnit({entry, columnWidth, textScale}: {
 }
 
 export default function BrewRecipeContext({inputs, contentWidth, textScale = 1}: Props) {
-    const {fontScale} = useWindowDimensions();
+    const {fontScale} = useScreenSize();
     const layout = brewRecipeContextLayout(inputs, contentWidth, fontScale, textScale);
     if (layout.rows.length === 0) return null;
 

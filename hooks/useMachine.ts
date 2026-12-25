@@ -8,6 +8,7 @@ import {
     SURVEY_SECONDS
 } from "@/constants/machine";
 import {sharedSettings, useSetting} from "@/hooks/useSetting";
+import {usePane} from "@/hooks/usePane";
 import {useSavedMachines} from "@/hooks/useSavedMachines";
 import {sharedSlotDatabase} from "@/hooks/useEasyModeSlots";
 import {installMachineSlotPort} from "@/library/slots/machineSlotPort";
@@ -1022,6 +1023,19 @@ export async function chooseMachine(
 }
 
 /**
+ * Make a saved machine the one in use, and nothing else.
+ *
+ * For a machine with a column of its own, when that column is touched. Its link
+ * is already its own business, so nothing is connected or let go, and no other
+ * machine's tool or brew is a reason to refuse.
+ */
+export function putMachineInUse(id: string): void {
+    const settings = sharedSettings();
+    if (settings.get("machineDeviceId") !== id && !activateSavedMachine(settings, id)) return;
+    chosenThisSession = id;
+}
+
+/**
  * Every xBloom in range that is not saved yet, for the user to pick one to add.
  *
  * A full scan with no early stop, `ADD_SCAN_SECONDS` long, because with
@@ -1213,8 +1227,10 @@ export function useMachine(injected?: Machine, options: MachineOptions = {}): Ma
     const {machines, activeId} = useSavedMachines(options.settings);
     const machine = injected ?? sharedMachine(activeId);
     // The link of one saved machine, whichever is in use. A brew has to go on
-    // meaning the machine it was started on.
-    const own = injected === undefined || machines.length < 2 ? "" : machineIdOf(injected);
+    // meaning the machine it was started on, and a column the machine it is for.
+    const pane = usePane();
+    const own = machines.length < 2 ? ""
+        : injected === undefined ? pane?.machineId ?? "" : machineIdOf(injected);
     const remembered = own === "" ? activeId : own;
     const [machineModelSetting] = useSetting("machineModel", options.settings);
     /**

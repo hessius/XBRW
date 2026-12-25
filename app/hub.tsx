@@ -18,7 +18,7 @@ import DotMatrixText from "@/components/DotMatrixText";
 import XbrwSheet from "@/components/XbrwSheet";
 import {notify} from "@/components/XbrwToast";
 
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import {useBottomInset} from "@/hooks/useBottomInset";
 import {useHubBrowse} from "@/hooks/useHubBrowse";
 import {useHubDetail} from "@/hooks/useHubDetail";
@@ -360,6 +360,7 @@ function HubPane({id, top}: {id: number; top: number}) {
 }
 
 export default function HubScreen() {
+    const router = useScreenRouter();
     const appearance = useAppearance();
     const {palette} = appearance;
     const bottomInset = useBottomInset();

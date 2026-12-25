@@ -106,6 +106,12 @@ export const DEFAULTS = {
      */
     keepMachinesConnected: true,
     /**
+     * Whether saved machines stand side by side, a whole phone view each, in a
+     * window with room for two or more. Off until asked for, because it takes
+     * the place of the two-pane library, and Home has a key for it.
+     */
+    machinesSideBySide: false,
+    /**
      * Which xBloom this phone is driving.
      *
      * The setting is what the app acts on, and detection may only ever

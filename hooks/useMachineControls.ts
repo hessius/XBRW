@@ -1,5 +1,6 @@
 import {useSyncExternalStore} from "react";
 import {sharedMachineControls} from "@/hooks/useMachine";
+import {usePane} from "@/hooks/usePane";
 import {sharedSettings} from "@/hooks/useSetting";
 import type MachineControls from "@/library/machine/MachineControls";
 
@@ -11,7 +12,8 @@ export function useMachineControls(injected?: MachineControls) {
         (listener) => injected === undefined ? sharedSettings().subscribe(listener) : () => {},
         () => injected === undefined ? sharedSettings().get("machineDeviceId") : ""
     );
-    const controls = injected ?? sharedMachineControls(inUse);
+    const pane = usePane();
+    const controls = injected ?? sharedMachineControls(pane?.machineId ?? inUse);
     const snapshot = useSyncExternalStore(controls.subscribe, controls.getSnapshot, controls.getSnapshot);
     return {controls, snapshot};
 }

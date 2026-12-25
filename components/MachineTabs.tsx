@@ -28,6 +28,8 @@ const LONG_NAME_FONT_SIZE = 20;
 type Props = {
     machines: SavedMachine[];
     activeId: string;
+    /** Machines with a column of their own beside this one, which get no button. */
+    beside?: readonly string[];
     fontSize: number;
     /** One above the other, for the rail, whose height the caller knows. */
     vertical?: boolean;
@@ -89,7 +91,7 @@ function RoundButton({mark, label, fill, ink, ringed = false, onPress}: {
  * its own keys and only the name is left.
  */
 export default function MachineTabs({
-    machines, activeId, fontSize, vertical = false, most = Infinity, onChoose, onOpenList
+    machines, activeId, beside = [], fontSize, vertical = false, most = Infinity, onChoose, onOpenList
 }: Props) {
     const appearance = useAppearance();
     const {palette} = appearance;
@@ -104,7 +106,7 @@ export default function MachineTabs({
     const marks = machineMarks(machines);
     const all = machines.map((machine, index) => ({machine, name: machineLabel(machine, index), mark: marks[index]}));
     const active = all.find(({machine}) => machine.id === activeId);
-    const others = all.filter(({machine}) => machine.id !== activeId);
+    const others = all.filter(({machine}) => machine.id !== activeId && !beside.includes(machine.id));
     const room = Math.min(most, vertical ? Infinity : fits);
     const shown = others.length <= room ? others : others.slice(0, Math.max(0, room - 1));
     const hidden = others.length - shown.length;

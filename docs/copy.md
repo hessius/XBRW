@@ -128,6 +128,8 @@ tray, and the overflow sheet.
 | ID | Source | Context — when the user sees this | Current text |
 |----|--------|-----------------------------------|--------------|
 | `home.cta.readCard` | `app/index.tsx:474` (a11y) | (a11y) The circular "read a card" button on the home screen. | `Read a card` |
+| `home.header.columns.open` | `components/HomeHeader.tsx` (a11y) | (a11y) Two-panel glyph, with two or more machines saved and room for two. | `Show machines side by side` |
+| `home.header.columns.close` | `components/HomeHeader.tsx` (a11y) | (a11y) The same key inside a column: that machine gets the whole window. | `Show one machine` |
 | `home.header.brewHistory` | `components/HomeHeader.tsx` (a11y) | (a11y) Clock glyph beside Settings, in the slot the edit toggle left when it moved into the rail. Opens the unfiltered brew history. | `Brew history` |
 | `home.toast.alreadyInLibrary.open` | `constants/copy.ts:19` (via `app/index.tsx:247`) | Info toast when a shared/imported recipe is already saved and is simply reopened. | `Already in your library` |
 | `home.toast.linkUnsupported` | `app/index.tsx` (`sayLinkUnreadable`) | Error toast when an import link opened the app but cannot be read. Matches the web import page. | `This import link is not supported.` |
@@ -1230,6 +1232,8 @@ to the actual linked machine. Model and Forget live in the management sheet.
 | `machine.section.vital.mode` | `components/MachineSection.tsx:117` | Vital label; value is the machine mode (PRO/EASY). | `Mode` |
 | `machine.section.autostart.label` | `app/settings.tsx` | Toggle label in Brewing, once for the whole app. | `Start brewing automatically` |
 | `machine.section.autostart.desc` | `app/settings.tsx` | Toggle description. | `Off, BREW loads the recipe onto the machine and waits for you to press START. On, it starts grinding the moment the recipe lands.` |
+| `machine.section.sideBySide.label` | `components/MachineSection.tsx` | Toggle label under the machines, with two or more saved and room for two. | `Show machines side by side` |
+| `machine.section.sideBySide.desc` | `components/MachineSection.tsx` | Toggle description. | `Each machine gets the whole app in a column of its own, as many as the window has room for.` |
 | `machine.section.keepConnected.label` | `components/MachineSection.tsx` | Toggle label under the machines, with two or more saved. | `Stay connected to every machine` |
 | `machine.section.keepConnected.desc` | `components/MachineSection.tsx` | Toggle description. | `On, every saved machine nearby is connected, so switching is quick and several can brew at once. Off, only the machine you are using is connected, and the others are free for another phone.` |
 | `machine.picker.brewing` | `hooks/useMachinePicker.ts` | Note in the machine picker while any machine brews. | `Machines that are not connected are not looked for while one is brewing.` |

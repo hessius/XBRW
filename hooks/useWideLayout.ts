@@ -1,7 +1,7 @@
-import {useWindowDimensions} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 
 import {useHalfFolded} from "@/hooks/useHalfFolded";
+import {useScreenSize} from "@/hooks/useScreenSize";
 import {foldOf, wideWidth, type Box, type Fold, type SideInsets} from "@/library/wideLayout";
 
 export type WideLayout = {
@@ -27,7 +27,7 @@ export type WideLayout = {
  *            window. Absent means the window.
  */
 export function useWideLayout(box?: Box): WideLayout {
-    const {width, height, fontScale} = useWindowDimensions();
+    const {width, height, fontScale} = useScreenSize();
     const {left, right} = useSafeAreaInsets();
     const insets = {left, right};
     const halfFolded = useHalfFolded();
