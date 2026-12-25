@@ -1,12 +1,14 @@
-import React, {createContext, useContext, useEffect, useRef} from "react";
+import React, {createContext, useContext, useEffect, useRef, useSyncExternalStore} from "react";
 import {Theme} from "tamagui";
 
 import {resolveAppearance, type Appearance} from "@/constants/colors";
+import {usePane} from "@/hooks/usePane";
 import {useSavedMachines} from "@/hooks/useSavedMachines";
 import {useSetting} from "@/hooks/useSetting";
 import {readAppearanceChoice, type AppearanceChoice} from "@/library/appearance";
 import {themedMachine} from "@/library/machine/savedMachines";
 import type {Notice} from "@/library/notify";
+import {columnsState, subscribeToColumns} from "@/library/panes/columnsState";
 import type {Settings} from "@/library/Settings";
 
 type AppearanceContextValue = Appearance & {
@@ -37,6 +39,8 @@ export function useAppearance(): AppearanceContextValue {
     return appearance;
 }
 
+const severalShown = () => columnsState().shown.length > 1;
+
 export function AppearanceProvider({settings, onInvalidPreferences, children}: {
     settings?: Settings;
     onInvalidPreferences: (notice: Notice) => void;
@@ -46,7 +50,11 @@ export function AppearanceProvider({settings, onInvalidPreferences, children}: {
     const [recipeColourMode] = useSetting("recipeColourMode", settings);
     const [solidControlLabels] = useSetting("solidControlLabels", settings);
     const {machines, activeId} = useSavedMachines(settings);
-    const themed = themedMachine(machines, activeId);
+    // With several machines on screen each column has its machine's theme, and
+    // what is around them the app's own: the machine in use changes at a touch.
+    const several = useSyncExternalStore(subscribeToColumns, severalShown, severalShown);
+    const pane = usePane();
+    const themed = pane === null && several ? null : themedMachine(machines, activeId);
     const {choice, invalidKeys} = readAppearanceChoice(appearanceTheme, recipeColourMode);
     const invalidSignature = invalidKeys.length === 0
         ? null

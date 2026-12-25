@@ -1,5 +1,5 @@
 import React, {useState} from "react";
-import {Pressable, ScrollView, useWindowDimensions} from "react-native";
+import {Pressable, ScrollView} from "react-native";
 import {Text, XStack, YStack} from "tamagui";
 
 import DotIcon from "@/components/DotIcon";
@@ -8,6 +8,7 @@ import FillLabel from "@/components/FillLabel";
 import RecipePhoto from "@/components/RecipePhoto";
 import {CARD_PHOTO_SIZE, PHOTO_GAP} from "@/library/recipePictureLayout";
 import {useAppearance} from "@/hooks/useAppearance";
+import {useScreenSize} from "@/hooks/useScreenSize";
 
 function ReadyText({name, freshnessLine, bagLine, measuring = false}: {
     name: string; freshnessLine?: string | null; bagLine?: string | null; measuring?: boolean;
@@ -87,7 +88,7 @@ export default function ReadyToBrewCard<T>({
     const [failed, setFailed] = useState<string | null>(null);
     const photo = imageUri !== undefined && imageUri !== "" && failed !== imageUri
         ? imageUri : undefined;
-    const {width, fontScale} = useWindowDimensions();
+    const {width, fontScale} = useScreenSize();
     const signature = JSON.stringify([name, freshnessLine, bagLine, imageUri, width, fontScale, !!onBrew]);
     const [available, setAvailable] = useState<{key: string; width: number}>();
     const [intrinsic, setIntrinsic] = useState<{key: string; width: number}>();

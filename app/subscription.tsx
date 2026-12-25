@@ -1,5 +1,4 @@
 import {useAppearance} from "@/hooks/useAppearance";
-import {useLocalSearchParams} from "expo-router";
 import React, {useState} from "react";
 import {useCatalogueNow} from "@/hooks/useCatalogueNow";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
@@ -13,10 +12,11 @@ import SettingsSection from "@/components/SettingsSection";
 import SettingsToggleRow from "@/components/SettingsToggleRow";
 import UnsubscribeSheet from "@/components/UnsubscribeSheet";
 
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import {sharedSettings} from "@/hooks/useSetting";
 import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {useRoasterSubscriptions} from "@/hooks/useRoasterSubscriptions";
+import {useRouteParams} from "@/hooks/useRouteParams";
 import {readCatalogue, scrollEndPadding} from "@/library/roasterCatalogue";
 import type {RoasterFeed} from "@/library/roasterFeed";
 import {subscriptionFor} from "@/library/roasterSubscription";
@@ -42,9 +42,10 @@ export default function SubscriptionScreen({settings, feedUrl, fetchBody, now: c
     fetchBody?: (url: string, signal?: AbortSignal) => Promise<{feed: RoasterFeed; body: string}>;
     now?: () => number;
 } = {}) {
+    const router = useScreenRouter();
     const appearance = useAppearance();
     const {palette} = appearance;
-    const params = useLocalSearchParams<{feed: string}>();
+    const params = useRouteParams<{feed: string}>();
     const feed = feedUrl ?? params.feed ?? "";
     const {ratingNoteOpen} = useLiveBrew();
     const store = settings ?? sharedSettings();

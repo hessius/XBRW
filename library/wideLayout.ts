@@ -118,6 +118,22 @@ function share(usable: number, part: number, min: number, max: number): number {
     return Math.round(Math.min(max, Math.max(min, usable * part)));
 }
 
+/** The narrowest column that a machine's whole phone view was drawn in. */
+const MACHINE_COLUMN_MIN = 340;
+/** More than an iPad at its widest holds, and as many as a person can watch. */
+const MACHINE_COLUMNS_MAX = 4;
+
+/**
+ * How many machines fit side by side, a whole phone view each. Never less than one.
+ *
+ * A phone on its side is wide enough for two and far too short for either.
+ */
+export function machineColumns(box: Box, insets: SideInsets): number {
+    if (box.height < WIDE_MIN_HEIGHT) return 1;
+    const usable = box.width - insets.left - insets.right;
+    return Math.min(MACHINE_COLUMNS_MAX, Math.max(1, Math.floor(usable / MACHINE_COLUMN_MIN)));
+}
+
 /** The library beside the recipe selected in it. The rest is the recipe's. */
 export function homePanes(usable: number): {collection: number; detail: number} {
     const collection = share(usable, COLLECTION_SHARE, COLLECTION_MIN, COLLECTION_MAX);

@@ -1,7 +1,6 @@
-import {useLocalSearchParams} from "expo-router";
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import React, {useEffect, useState} from "react";
-import {PixelRatio, ScrollView, useWindowDimensions} from "react-native";
+import {PixelRatio, ScrollView} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {Text, XStack, YStack} from "tamagui";
 
@@ -31,6 +30,8 @@ import {sharedBrewDatabase, useBrewHistory, useBrewJudgement, type JudgementStor
     from "@/hooks/useBrewHistory";
 import {useSetting} from "@/hooks/useSetting";
 import {useWideLayout} from "@/hooks/useWideLayout";
+import {useScreenSize} from "@/hooks/useScreenSize";
+import {useRouteParams} from "@/hooks/useRouteParams";
 import {recordPanes} from "@/library/wideLayout";
 import {bypassViewFromRecord} from "@/library/brew/bypassState";
 import {formatBrewDate, formatBrewTime} from "@/library/brew/brewFormat";
@@ -212,12 +213,13 @@ const HALF_ACTION_MIN = 135;
  * a short note; figures and trace remain.
  */
 export default function BrewRecord({recipeLookup, embedded}: Props) {
+    const router = useScreenRouter();
     const {palette} = useAppearance();
-    const {id: routeId, latest, finish} = useLocalSearchParams<{
+    const {id: routeId, latest, finish} = useRouteParams<{
         id?: string; latest?: string; finish?: string;
     }>();
     const id = embedded?.id ?? routeId;
-    const {width: windowWidth} = useWindowDimensions();
+    const {width: windowWidth} = useScreenSize();
     const insets = useSafeAreaInsets();
     // The trace and the ladder beside the verdict and the actions, wherever
     // there is room, so a record looks the same opened from anywhere.

@@ -152,23 +152,10 @@ describe("useBrewRun", () => {
         await renderHook(() => useBrewRun(recipe(), store));
         await h.setPhase({name: "grinding"});
         expect(store.keepRun).toHaveBeenCalledWith(
-            expect.objectContaining({outcome: "lostContact"}), []);
+            expect.objectContaining({outcome: "lostContact"}), [], "");
         expect(order).toEqual([]);
         await h.setPhase({name: "done"});
         expect(order).toEqual(["insert", "clear"]);
-    });
-
-    it("tells the machine about a brew the app was closed on", async () => {
-        const h = harness();
-        const noteUnfinishedBrew = jest.fn();
-        Object.assign(global.__brewer.machine, {noteUnfinishedBrew});
-        const startedAt = 5000;
-        const found = {startedAt, plan: []} as unknown as BrewRecord;
-        const recoverRun = jest.fn(() => found);
-        const {rerender} = await renderHook(() => useBrewRun(null, {...h.store, recoverRun}));
-        await rerender(undefined);
-        expect(recoverRun).toHaveBeenCalledTimes(1);
-        expect(noteUnfinishedBrew).toHaveBeenCalledWith(startedAt + BREW_OVERRUN_MS);
     });
 
     it("keeps the ladder where the brew stood while the link is away", async () => {

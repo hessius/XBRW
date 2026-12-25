@@ -8,15 +8,8 @@ import WindowTitleBar from "@/components/WindowTitleBar";
 import {CameraCornerContext} from "@/hooks/useCameraCorner";
 import {TitleBarContext} from "@/hooks/useTitleBar";
 import {cameraCorner, type Corner, hidesStatusBar, HIDDEN_STATUS_TOP, NO_CORNER} from "@/library/foldingPhone";
+import {ownsSides} from "@/library/sideInsets";
 import {WindowControlsView} from "@/modules/window-controls";
-
-/**
- * The routes that lay out their own sides: they run a rail or a header's colour
- * up to the inset, so a margin around the whole screen would be wrong.
- */
-const OWN_SIDES: ReadonlySet<string> = new Set([
-    "index", "editRecipe", "brewHistory", "brewRecord", "brew"
-]);
 
 /**
  * The least width that is the window's three buttons, which take 66. In full
@@ -63,7 +56,7 @@ export default function SideSafeArea({route, children}: Props) {
     const [controls, setControls] = useState(route === "brew" ? NO_CORNER : lastControls);
     const bar = controls.width >= CONTROLS_MIN_WIDTH ? controls.height : 0;
 
-    const own = OWN_SIDES.has(route);
+    const own = ownsSides(route);
     const clearTop = Math.max(top, bar, folding ? HIDDEN_STATUS_TOP : 0);
     // What the screen is left to clear, and what is cleared around it.
     const insetLeft = own ? left : 0;

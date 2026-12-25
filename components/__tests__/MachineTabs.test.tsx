@@ -7,6 +7,10 @@ import {themeSwatch} from "@/constants/colors";
 import type {SavedMachine} from "@/library/machine/savedMachines";
 import {renderWithProviders} from "@/test-utils/render";
 
+let mockRuns: {run: {machineId: string; phase: {name: string}}}[] = [];
+jest.mock("@/hooks/useLiveBrew", () => ({useLiveBrews: () => mockRuns}));
+beforeEach(() => { mockRuns = []; });
+
 const machine = (id: string, theme?: SavedMachine["theme"]): SavedMachine => ({
     id, label: id, theme, model: "studio", modelString: "", advertisedName: "", serial: ""
 });
@@ -30,6 +34,18 @@ it("names the machine in use and switches to another in one tap", async () => {
     expect(given.onChoose).toHaveBeenCalledWith("Kitchen");
     await fireEvent.press(screen.getByLabelText("Bar, machine in use"));
     expect(given.onOpenList).toHaveBeenCalledTimes(1);
+});
+
+it("rings a machine that is brewing, and not one whose brew is over", async () => {
+    mockRuns = [{run: {machineId: "Kitchen", phase: {name: "pouring"}}},
+                {run: {machineId: "Bar", phase: {name: "done"}}}];
+    const two = machines.slice(0, 2);
+    const view = await renderWithProviders(<MachineTabs {...props({machines: two})} fontSize={28}/>);
+    expect(screen.getByLabelText("Switch to Kitchen, brewing")).toBeTruthy();
+    expect(screen.getAllByTestId("machine-tab-brewing")).toHaveLength(1);
+    await view.rerender(<MachineTabs {...props({machines: two, activeId: "Kitchen"})} fontSize={28}/>);
+    expect(screen.getByLabelText("Switch to Bar")).toBeTruthy();
+    expect(screen.queryByTestId("machine-tab-brewing")).toBeNull();
 });
 
 it("fills a button with its machine's own theme", async () => {

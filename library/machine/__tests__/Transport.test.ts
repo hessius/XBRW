@@ -960,3 +960,20 @@ describe("asking for the radio", () => {
         expect(requestMultiple).not.toHaveBeenCalled();
     });
 });
+
+it("starts the radio once for every machine, and again only after a failure", async () => {
+    // Another start on iOS replaces the central manager and drops every link.
+    await jest.isolateModulesAsync(async () => {
+        const {default: manager} = jest.requireMock("react-native-ble-manager");
+        const start = manager.start as jest.Mock;
+        start.mockReset().mockRejectedValueOnce(new Error("not ready")).mockResolvedValue(undefined);
+        const {BleTransport: Fresh} = jest.requireActual<typeof import("@/library/machine/Transport")>(
+            "@/library/machine/Transport");
+        const first = new Fresh() as unknown as {start(): Promise<void>};
+        const second = new Fresh() as unknown as {start(): Promise<void>};
+        await expect(first.start()).rejects.toThrow("not ready");
+        await Promise.all([first.start(), second.start()]);
+        await second.start();
+        expect(start).toHaveBeenCalledTimes(2);
+    });
+});

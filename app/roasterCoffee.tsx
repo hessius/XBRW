@@ -1,5 +1,4 @@
 import {useAppearance} from "@/hooks/useAppearance";
-import {useLocalSearchParams} from "expo-router";
 import React, {useEffect, useRef, useState} from "react";
 import {Pressable, ScrollView} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
@@ -18,9 +17,10 @@ import ShelfChoiceSheet from "@/components/ShelfChoiceSheet";
 import {notify} from "@/components/XbrwToast";
 
 import {SCREEN_PADDING} from "@/constants/layout";
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {sharedSettings, useSetting} from "@/hooks/useSetting";
+import {useRouteParams} from "@/hooks/useRouteParams";
 import {assignAccent, resolveAccent} from "@/library/accent";
 import {rememberPrint} from "@/library/importRefresh";
 import type Recipe from "@/library/Recipe";
@@ -117,17 +117,18 @@ export default function RoasterCoffeeScreen({settings, feedUrl, coffeeId, librar
     library?: LibraryDeps;
     shelves?: () => string[];
 } = {}) {
+    const router = useScreenRouter();
     const appearance = useAppearance();
     const {palette, selection} = appearance;
     const {ratingNoteOpen} = useLiveBrew();
-    const params = useLocalSearchParams<{feed: string; coffee: string}>();
+    const params = useRouteParams<{feed: string; coffee: string}>();
     const feed = feedUrl ?? params.feed ?? "";
     const ref = coffeeId ?? params.coffee ?? "";
     const store = settings ?? sharedSettings();
     useSetting("roasterCatalogue", store);
     // So the watch switches redraw when they are pressed.
     useSetting("roasterAlerts", store);
-    const [storedModel] = useSetting("machineModel", store);
+    const [storedModel] = useSetting("machineModel", settings);
     const machineModel = asMachineModel(storedModel);
     const insets = useSafeAreaInsets();
     const [deps] = useState(() => library ?? realLibraryDeps(store));

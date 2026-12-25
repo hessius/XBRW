@@ -6,7 +6,7 @@ import {
     clampBypassTemp, isUsableBypassTemp, describeBypassDoseScale, scaleBypassForDose,
     type BypassDoseScale
 } from "@/library/bypassLimits";
-import {sharedSettings} from "@/hooks/useSetting";
+import {useSettingsStore} from "@/hooks/useSettingsStore";
 import {brewProblems, cardWriteProblems, outOfRangeProblems} from "@/library/cardLimits";
 import {isOverflowProtection, type OverflowProtection} from "@/library/brew/overflowConfig";
 import {CARD_GRIND_MIN} from "@/library/grindBands";
@@ -68,6 +68,7 @@ type Params = {
  */
 export function useRecipeEditor({recipeJSON, temperatureUnit, onSaved}: Params) {
     "use no memo";
+    const settingsStore = useSettingsStore();
 
     // Opted out of the React Compiler, and it has to be.
     //
@@ -264,7 +265,7 @@ export function useRecipeEditor({recipeJSON, temperatureUnit, onSaved}: Params) 
         try {
             const xbRecipe = new XBloomRecipe(
                 {kind: "xid", xid: r.xid},
-                asMachineModel(sharedSettings().get("machineModel"))
+                asMachineModel(settingsStore().get("machineModel"))
             );
             await xbRecipe.fetchRecipeDetail();
 
@@ -443,7 +444,7 @@ export function useRecipeEditor({recipeJSON, temperatureUnit, onSaved}: Params) 
             case "xid": {
                 const xbRecipe = new XBloomRecipe(
                     {kind: "xid", xid: recipe.xid},
-                    asMachineModel(sharedSettings().get("machineModel"))
+                    asMachineModel(settingsStore().get("machineModel"))
                 );
                 await xbRecipe.fetchRecipeDetail();
                 const restoredRecipe = xbRecipe.getRecipe();
@@ -460,7 +461,7 @@ export function useRecipeEditor({recipeJSON, temperatureUnit, onSaved}: Params) 
             case "share": {
                 const xbRecipe = new XBloomRecipe(
                     {kind: "share", id: recipe.shareId},
-                    asMachineModel(sharedSettings().get("machineModel"))
+                    asMachineModel(settingsStore().get("machineModel"))
                 );
                 await xbRecipe.fetchRecipeDetail();
                 const restoredRecipe = xbRecipe.getRecipe();

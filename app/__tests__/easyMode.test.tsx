@@ -77,6 +77,8 @@ jest.mock("expo-router/react-navigation", () => ({
     useIsFocused: () => mockFocused
 }));
 jest.mock("@/hooks/useLiveBrew", () => ({
+    useLiveBrews: () => mockRun === null || mockRun === undefined ? []
+        : [{key: "run", run: mockRun, dismiss: mockDismiss}],
     useLiveBrew: () => ({
         ratingNoteOpen: mockRatingNoteOpen, run: mockRun,
         dismiss: mockDismiss, setRatingNoteOpen: jest.fn()

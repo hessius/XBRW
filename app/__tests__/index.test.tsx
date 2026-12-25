@@ -265,7 +265,9 @@ jest.mock("@/hooks/useMachine", () => ({
         onPhase: () => () => {}
     }),
     sharedMachineControls: () => mockDefaultControls,
-    machineChangeBlocker: () => mockChangeBlocker,
+    machineSwitchBlocker: () => mockChangeBlocker,
+    anyMachineBrewing:    () => false,
+    connectedMachineIds:  () => [],
     latestSurvey:         () => null,
     surveyMachines:       () => mockSurveyMachines(),
     chooseMachine:        (...args: unknown[]) => mockChooseMachine(...args),
@@ -305,6 +307,7 @@ function liveRun(recipe: Recipe, phase: string): Record<string, unknown> {
 
 jest.mock("@/hooks/useLiveBrew", () => ({
     __esModule:  true,
+    useLiveBrews: () => [],
     useLiveBrew: () => ({
         run:     mockLiveRun,
         ratingNoteOpen: mockRatingNoteOpen,
@@ -3933,18 +3936,18 @@ describe("switching machines from the home screen", () => {
         expect(screen.queryByTestId("machine-pick-scroll")).toBeNull();
     });
 
-    it("locks the picker opened by a hold while a brew owns the link", async () => {
-        mockChangeBlocker = "A brew is running. Stop it or let it finish before changing machines.";
+    it("locks the picker opened by a hold while a tool is in use", async () => {
+        mockChangeBlocker = "Finish or close the active machine tool first.";
         await renderWithProviders(<HomeScreen db={store([])} settings={twoMachines()}/>);
 
         await fireEvent(screen.getByLabelText("Connected to Home"), "longPress");
 
-        expect(screen.getByTestId("machine-pick-note").props.children).toMatch(/A brew is running/);
+        expect(screen.getByTestId("machine-pick-note").props.children).toMatch(/active machine tool/);
         const work = screen.getByLabelText(/^Work, Original/);
         expect(work.props.accessibilityState).toMatchObject({disabled: true});
         await fireEvent.press(work);
         expect(mockChooseMachine).not.toHaveBeenCalled();
-        // No look around alongside a live brew.
+        // No look around alongside a tool.
         expect(mockSurveyMachines).not.toHaveBeenCalled();
     });
 

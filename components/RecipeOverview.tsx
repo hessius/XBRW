@@ -1,5 +1,5 @@
 import React, {useState} from "react";
-import {Pressable, ScrollView, useWindowDimensions} from "react-native";
+import {Pressable, ScrollView} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {Text, XStack, YStack} from "tamagui";
 
@@ -8,6 +8,7 @@ import DotMatrixText from "@/components/DotMatrixText";
 import PourProfile from "@/components/PourProfile";
 import {useAppearance} from "@/hooks/useAppearance";
 import {useBottomInset} from "@/hooks/useBottomInset";
+import {useScreenSize} from "@/hooks/useScreenSize";
 import {resolveAccent} from "@/library/accent";
 import {varietyProcessLine} from "@/library/coffeeDetails";
 import type {RecipeEvidence} from "@/library/libraryQuery";
@@ -70,7 +71,7 @@ export default function RecipeOverview({
     const appearance = useAppearance();
     const {palette} = appearance;
     const insets = useSafeAreaInsets();
-    const {fontScale} = useWindowDimensions();
+    const {fontScale} = useScreenSize();
     const bottomInset = useBottomInset();
     const accent = resolveAccent(recipe);
     const {fill, ink, onAccent} = appearance.recipe(accent);

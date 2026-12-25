@@ -1,6 +1,5 @@
 import React, {useEffect, useRef, useState} from "react";
 import {Pressable} from "react-native";
-import {useLocalSearchParams} from "expo-router";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {ScrollView, Text, XStack, YStack} from "tamagui";
 import DotMatrixText from "@/components/DotMatrixText";
@@ -18,7 +17,8 @@ import {useMachineToolNavigation} from "@/hooks/useMachineToolNavigation";
 import {useMachineTool} from "@/hooks/useMachineTool";
 import {useSavedMachines} from "@/hooks/useSavedMachines";
 import {useSetting} from "@/hooks/useSetting";
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
+import {useRouteParams} from "@/hooks/useRouteParams";
 import type MachineControls from "@/library/machine/MachineControls";
 import type {ControlIdentity, ControlPhase, ToolId} from "@/library/machine/controlModel";
 
@@ -42,6 +42,7 @@ function toolSwitchBlockedReason(phase: ControlPhase, tool: ToolId): string {
 function ToolScreen({identity, routeTool, name, injected}: {
     identity: ControlIdentity; routeTool: ToolId; name: string; injected?: MachineControls;
 }) {
+    const router = useScreenRouter();
     const {palette, onBrand} = useAppearance();
     const insets = useSafeAreaInsets();
     const {controls, snapshot} = useMachineControls(injected);
@@ -276,7 +277,8 @@ function ToolScreen({identity, routeTool, name, injected}: {
 }
 
 export default function MachineToolScreen({controls}: {controls?: MachineControls}) {
-    const {machineId, tool} = useLocalSearchParams<{machineId?: string | string[]; tool?: string | string[]}>();
+    const router = useScreenRouter();
+    const {machineId, tool} = useRouteParams<{machineId?: string | string[]; tool?: string | string[]}>();
     const {machines} = useSavedMachines();
     const {palette} = useAppearance();
     const {ratingNoteOpen} = useLiveBrew();

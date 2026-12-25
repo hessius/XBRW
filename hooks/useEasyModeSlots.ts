@@ -2,6 +2,7 @@ import {useRef, useState, useSyncExternalStore} from "react";
 import {appDatabase} from "@/library/appDatabase";
 import Recipe from "@/library/Recipe";
 import {pushPrepared} from "@/hooks/steadyRouter";
+import type {Pane} from "@/hooks/usePane";
 import {notify} from "@/components/XbrwToast";
 import {SlotDatabase} from "@/library/slots/SlotDatabase";
 import {
@@ -59,10 +60,10 @@ export function prepareEasyModeEntry(
     return {pathname: "/easyMode", params: {recipeJSON: snapshot.recipeJSON}};
 }
 
-export function openEasyModeRecipe(recipe: Recipe, deviceId: string, {place = false}: {place?: boolean} = {}): void {
+export function openEasyModeRecipe(recipe: Recipe, deviceId: string, {place = false, pane = null}: {place?: boolean; pane?: Pane | null} = {}): void {
     try {
         pushPrepared(JSON.stringify(["easyMode", deviceId, recipe.uuid, place]),
-            () => prepareEasyModeEntry(sharedSlotDatabase(), deviceId, recipe, {place}));
+            () => prepareEasyModeEntry(sharedSlotDatabase(), deviceId, recipe, {place}), pane);
     } catch (error) {
         notify({tone: "error", message: error instanceof Error ? error.message : String(error)});
     }

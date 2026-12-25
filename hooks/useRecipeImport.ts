@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from "react";
 
 import {TYPING_DEBOUNCE_MS} from "@/constants/motion";
 import {sharedSettings} from "@/hooks/useSetting";
+import {useSettingsStore} from "@/hooks/useSettingsStore";
 import {resolveOnOpen} from "@/library/duplicates";
 import {
     decorateImport,
@@ -193,6 +194,7 @@ export type RecipeImport = {
 export function useRecipeImport({
     stored, onOpenRecipe, canOpenRecipe, onOpenDeclined, onSaveExisting, onFeed, onImported, onDiscard
 }: Options): RecipeImport {
+    const settingsStore = useSettingsStore();
     const [value, setValue] = useState("");
     const [state, setState] = useState<ImportState>({status: "idle"});
     const [hint, setHint] = useState(false);
@@ -327,7 +329,7 @@ export function useRecipeImport({
         setState({status: "resolving"});
 
         const xb = new XBloomRecipe(
-            source, asMachineModel(sharedSettings().get("machineModel"))
+            source, asMachineModel(settingsStore().get("machineModel"))
         );
 
         // A failed lookup always restores the field, whatever the intent: an

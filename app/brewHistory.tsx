@@ -1,7 +1,7 @@
-import {useFocusEffect, useLocalSearchParams} from "expo-router";
-import router from "@/hooks/steadyRouter";
+import {useFocusEffect} from "expo-router";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import React, {useEffect, useRef, useState} from "react";
-import {BackHandler, Keyboard, useWindowDimensions, View} from "react-native";
+import {BackHandler, Keyboard, View} from "react-native";
 import {FlatList} from "react-native-gesture-handler";
 import Swipeable, {type SwipeableMethods} from "react-native-gesture-handler/ReanimatedSwipeable";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
@@ -24,6 +24,8 @@ import {useBrewHistory} from "@/hooks/useBrewHistory";
 import {useBrewHistoryQuery} from "@/hooks/useBrewHistoryQuery";
 import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {useWideLayout} from "@/hooks/useWideLayout";
+import {useScreenSize} from "@/hooks/useScreenSize";
+import {useRouteParams} from "@/hooks/useRouteParams";
 import type {StoredBrew} from "@/library/BrewDatabase";
 import {historyPanes} from "@/library/wideLayout";
 import {canHandOff} from "@/library/brew/handoff/targets";
@@ -53,6 +55,7 @@ const TILE_GLYPH_SIZE = 24;
  * screen, is not extended here.
  */
 function HistoryHeader({recipeName, count}: {recipeName?: string; count: number}) {
+    const router = useScreenRouter();
     const {palette} = useAppearance();
     return (
         <YStack>
@@ -307,8 +310,9 @@ function SwipeableBrewRow({
  * (unfiltered).
  */
 export default function BrewHistory() {
+    const router = useScreenRouter();
     const {palette} = useAppearance();
-    const {recipeUuid} = useLocalSearchParams<{recipeUuid?: string}>();
+    const {recipeUuid} = useRouteParams<{recipeUuid?: string}>();
     const insets = useSafeAreaInsets();
     const {brews, open, remove, refresh} = useBrewHistory();
     const historyQuery = useBrewHistoryQuery(recipeUuid);
@@ -336,7 +340,7 @@ export default function BrewHistory() {
     // Standing half folded, the record's charts have the upper half, and the
     // lower one, under the hand, holds the table with the rating and exports.
     const {wide, insets: sides, fold} = useWideLayout();
-    const {width: windowWidth} = useWindowDimensions();
+    const {width: windowWidth} = useScreenSize();
     const tabled = wide !== null || fold !== null;
     const [shownId, setShownId] = useState<string | null>(null);
     const [recordCovered, setRecordCovered] = useState(false);

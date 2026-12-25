@@ -9,7 +9,7 @@ import DotIcon from "@/components/DotIcon";
 import DotMatrixText from "@/components/DotMatrixText";
 import ScreenHeader from "@/components/ScreenHeader";
 
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {useCatalogueNow} from "@/hooks/useCatalogueNow";
 import {sharedSettings, useSetting} from "@/hooks/useSetting";
@@ -30,6 +30,7 @@ export default function RoastersScreen({settings, now}: {
     settings?: Settings;
     now?: () => number;
 } = {}) {
+    const router = useScreenRouter();
     const appearance = useAppearance();
     const {palette} = appearance;
     const {ratingNoteOpen} = useLiveBrew();

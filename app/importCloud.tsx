@@ -1,5 +1,5 @@
 import {useAppearance} from "@/hooks/useAppearance";
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import React, {useState} from "react";
 import {Pressable} from "react-native";
 import {FlatList} from "react-native-gesture-handler";
@@ -55,6 +55,7 @@ const ERRORS: Record<CloudErrorKind, string> = {
 };
 
 export default function ImportCloudScreen() {
+    const router = useScreenRouter();
     const appearance = useAppearance();
     const {palette} = appearance;
     // One store for the screen's lifetime. Every `new RecipeDatabase()` opens
