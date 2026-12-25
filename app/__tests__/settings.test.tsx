@@ -139,6 +139,7 @@ jest.mock("@/hooks/useMachine", () => {
         forget:     jest.fn(),
         forgetMachine: jest.fn(async () => true),
         changeBlocker: null,
+        busy:       null,
         machines:   []
     };
     return {__esModule: true, default: () => link, useMachine: () => link};

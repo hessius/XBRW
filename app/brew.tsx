@@ -43,7 +43,7 @@ import {mix} from "@/constants/colors";
 import {useBrewExport, type BrewExportSource} from "@/hooks/useBrewExport";
 import {sharedBrewDatabase, useBrewJudgement, type HistoryStore, type JudgementStore}
     from "@/hooks/useBrewHistory";
-import {useMachine} from "@/hooks/useMachine";
+import {savedMachineLink, useMachine} from "@/hooks/useMachine";
 import {useSetting} from "@/hooks/useSetting";
 import useScrollFade from "@/hooks/useScrollFade";
 import {useBrewHandoff, type HandoffStore} from "@/hooks/useBrewHandoff";
@@ -246,9 +246,10 @@ function DiagnosticLogButton({label, onPress}: {label: string; onPress: () => vo
 export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) {
     const appearance = useAppearance();
     const {palette} = appearance;
-    const {recipeJSON, view, quickEditAdjustments, bagSelection} =
+    const {recipeJSON, view, quickEditAdjustments, bagSelection, machineId} =
         useLocalSearchParams<{
-            recipeJSON: string; view: string; quickEditAdjustments?: string; bagSelection?: string
+            recipeJSON: string; view: string; quickEditAdjustments?: string; bagSelection?: string;
+            machineId?: string
         }>();
     // Opened to look at a run that already exists, from the mini bar, rather
     // than to start one. Without this, coming back to watch the brew you just
@@ -277,10 +278,14 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     );
     const [selectedTeaStage, setSelectedTeaStage] = useState<number | null>(null);
 
+    // One machine for the life of the screen: the one whose bar was tapped, or
+    // the one in use when BREW was pressed. Picking another afterwards must not
+    // turn this STOP button into the other machine's.
+    const [pinned] = useState(() => savedMachineLink(machineId));
     const {run: liveRun, start, startInPro, startBrew, pauseBrew, resumeBrew, cancelBrew,
-           canOfferProMode, error, watch, ratingNoteOpen} = useLiveBrew();
+           canOfferProMode, error, watch, ratingNoteOpen} = useLiveBrew(pinned);
 
-    const {status, connect, machine} = useMachine();
+    const {status, connect, machine} = useMachine(pinned);
     // A brew the app lost may still be running, and starting another can stop
     // it. Read once: the question is about the press that opened this screen.
     const [askFirst, setAskFirst] = useState(() => !viewing && machine.mayStillBeBrewing());

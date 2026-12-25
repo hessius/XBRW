@@ -239,6 +239,8 @@ export default function SettingsScreen({settings}: Props) {
     // Keep the model binding here so backup and restore include it too.
     const [machineModel, setMachineModel] = useSetting("machineModel", settings);
     const [machineAutoStart, setMachineAutoStart] = useSetting("machineAutoStart", settings);
+    // Drawn in the Machines section; read here for the backup.
+    const [keepMachinesConnected, setKeepMachinesConnected] = useSetting("keepMachinesConnected", settings);
     const [animateBrewChart, setAnimateBrewChart] = useSetting("animateBrewChart", settings);
     const [askForRatings, setAskForRatings] = useSetting("askForRatings", settings);
     const [brewTraceBudgetMB, setBrewTraceBudgetMB] =
@@ -314,7 +316,7 @@ export default function SettingsScreen({settings}: Props) {
             temperatureUnit,
             bypassTempEncoding,
             firstBrewDone, machineConsoleAcknowledged, machineConsoleConfirmations,
-            machineModel, machineAutoStart, animateBrewChart, askForRatings,
+            machineModel, machineAutoStart, keepMachinesConnected, animateBrewChart, askForRatings,
             brewTraceBudgetMB, storyCardHidden,
             brewHistorySort, brewHistorySortDirection,
             librarySort, librarySortDirection, libraryFavouritesFirst,
@@ -447,6 +449,9 @@ export default function SettingsScreen({settings}: Props) {
         }
         if (typeof incoming.machineAutoStart === "boolean") {
             setMachineAutoStart(incoming.machineAutoStart);
+        }
+        if (typeof incoming.keepMachinesConnected === "boolean") {
+            setKeepMachinesConnected(incoming.keepMachinesConnected);
         }
         if (incoming.bypassTempEncoding === "scaled" || incoming.bypassTempEncoding === "plain") {
             setBypassTempEncoding(incoming.bypassTempEncoding);

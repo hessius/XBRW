@@ -1,4 +1,4 @@
-import {ControlRecoveryStore, parseControlRecovery} from "@/library/machine/controlRecovery";
+import {controlRecoveryFor, ControlRecoveryStore, parseControlRecovery} from "@/library/machine/controlRecovery";
 import {ControlOperationError} from "@/library/machine/errors";
 import {Settings, SqliteSettingsStorage} from "@/library/Settings";
 import {appDatabase} from "@/library/appDatabase";
@@ -85,4 +85,52 @@ it("survives a real SQLite settings restart, and never treats corrupt nonempty s
             [raw, "machineControlRecovery"]);
         expect(new ControlRecoveryStore(port).blocker).toBeInstanceOf(ControlOperationError);
     }
+});
+
+describe("a marker per machine", () => {
+    const one = JSON.stringify(marker);
+    const two = JSON.stringify({...marker, deviceId: "two", tool: "pour"});
+
+    function shelf(initial = "", several = true) {
+        let value = initial;
+        const storage = {read: () => value, write: (next: string) => { value = next; }};
+        return {
+            of: (id: string) => controlRecoveryFor(storage, () => id, () => several),
+            get value() { return value; }
+        };
+    }
+
+    it("stores one marker as it always was, and several as a list an older version refuses", () => {
+        const kept = shelf();
+        kept.of("one").write(one);
+        expect(kept.value).toBe(one);
+        kept.of("two").write(two);
+        expect(() => parseControlRecovery(kept.value)).toThrow(ControlOperationError);
+        expect(kept.of("one").read()).toBe(one);
+        expect(kept.of("two").read()).toBe(two);
+        expect(kept.of("three").read()).toBe("");
+        kept.of("one").write("");
+        expect(kept.value).toBe(two);
+        kept.of("two").write("");
+        expect(kept.value).toBe("");
+    });
+
+    it("does not let one machine clear another's", () => {
+        const kept = shelf(one);
+        kept.of("two").write("");
+        expect(kept.value).toBe(one);
+    });
+
+    it("answers for any marker with fewer than two machines saved", () => {
+        const kept = shelf(one, false);
+        expect(kept.of("renamed").read()).toBe(one);
+        kept.of("renamed").write("");
+        expect(kept.value).toBe("");
+    });
+
+    it.each(["[]", "[", "[null]", `[${one},{}]`, "broken"])("blocks every machine on damaged storage %s", (value) => {
+        for (const id of ["one", "two"]) {
+            expect(new ControlRecoveryStore(shelf(value).of(id)).blocker).toBeInstanceOf(ControlOperationError);
+        }
+    });
 });

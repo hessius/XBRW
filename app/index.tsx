@@ -417,12 +417,19 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     // screen mounts does not show "Not in range" while the header dot says
     // connected. The useState initialiser runs once; subsequent updates arrive
     // through onLink below.
-    const [machineVitals, setMachineVitals] = useState<MachineVitals | null>(() => {
+    const readVitals = (): MachineVitals | null => {
         const info = machine.info;
         if (info === null) return null;
         return {waterEnough: info.waterEnough, waterFeed: info.waterFeed, mode: info.mode,
                 grindSize: info.grindSize, askedAt: Date.now()};
-    });
+    };
+    const [machineVitals, setMachineVitals] = useState<MachineVitals | null>(readVitals);
+    // Another machine in use, another tank: never the last one's figures.
+    const [vitalsOf, setVitalsOf] = useState(remembered);
+    if (vitalsOf !== remembered) {
+        setVitalsOf(remembered);
+        setMachineVitals(readVitals());
+    }
 
     const [popoverOpen, setPopoverOpen] = useState(false);
     const [popoverNow, setPopoverNow] = useState(0);
@@ -1389,8 +1396,9 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
     }
 
     function openBrew(recipe: Recipe, adjustments?: QuickEditAdjustments, bagId?: string): boolean {
-        // There is one machine, and `LiveBrewProvider.start` refuses a second
-        // run while the first is still going. Without this the tap would push
+        // A brew goes to the machine in use, and `liveRun` is that machine's:
+        // its owner refuses a second run while the first is still going, and
+        // another machine's brew is no reason to refuse this one. Without this the tap would push
         // a brew screen that quietly showed the *other* recipe brewing, which
         // reads as the app having started the wrong thing.
         if (liveRun !== null
@@ -1523,7 +1531,7 @@ export default function HomeScreen({db, beanStore, settings}: Props) {
             : undefined,
         onMachinePress: () => {
             if (popoverOpen && inlineTool !== null) {
-                const controls = sharedMachineControls();
+                const controls = sharedMachineControls(remembered);
                 const snap = controls.getSnapshot();
                 const expectedSerial = homeMachine?.serial.trim() || null;
                 const sameMachine = snap.identity === null || homeMachine === undefined

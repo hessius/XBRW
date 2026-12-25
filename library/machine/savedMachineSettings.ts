@@ -1,3 +1,4 @@
+import {STUDIO_MODEL_STRINGS} from "@/constants/machine";
 import type {Settings} from "@/library/Settings";
 
 import {asMachineModel, modelFromSerial} from "./machineModel";
@@ -170,6 +171,32 @@ export function recordSerial(settings: Store, id: string, serial: string): void 
     if (kept === entry.serial && model === entry.model) return;
     saveSavedMachines(settings, machines.map((machine) =>
         machine.id === id ? {...machine, serial: kept, model} : machine));
+}
+
+/**
+ * Keep what a machine that is not in use said it was, on its own entry.
+ *
+ * The rule is `applyMachineReading`'s: a blank reading is "did not learn", and
+ * only a string read off a real Studio overrules the model. Returns whether it
+ * did.
+ */
+export function recordReading(
+    settings: Store, id: string, reading: {model: string; name: string}
+): boolean {
+    const machines = loadSavedMachines(settings);
+    const entry = machines.find((machine) => machine.id === id);
+    if (entry === undefined) return false;
+    const corrected = entry.model !== "studio" && STUDIO_MODEL_STRINGS.includes(reading.model);
+    const next: SavedMachine = {
+        ...entry,
+        modelString: reading.model || entry.modelString,
+        advertisedName: reading.name || entry.advertisedName,
+        model: corrected ? "studio" : entry.model
+    };
+    if (next.modelString !== entry.modelString || next.advertisedName !== entry.advertisedName || corrected) {
+        saveSavedMachines(settings, machines.map((machine) => machine.id === id ? next : machine));
+    }
+    return corrected;
 }
 
 /**

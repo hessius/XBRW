@@ -9,9 +9,10 @@ import {MODEL_NAMES} from "@/components/MachinePickerSheet";
 import SettingsActionRow from "@/components/SettingsActionRow";
 import SettingsChoiceRow from "@/components/SettingsChoiceRow";
 import SettingsSection, {SettingsSectionTitle} from "@/components/SettingsSection";
+import SettingsToggleRow from "@/components/SettingsToggleRow";
 import {notify} from "@/components/XbrwToast";
 import {useAppearance} from "@/hooks/useAppearance";
-import {useMachine} from "@/hooks/useMachine";
+import {connectOtherMachines, releaseOtherMachines, useMachine} from "@/hooks/useMachine";
 import {useSetting} from "@/hooks/useSetting";
 import type {Settings} from "@/library/Settings";
 import {MACHINE_MODELS, asMachineModel, isMachineModel, type MachineModel} from "@/library/machine/machineModel";
@@ -142,6 +143,7 @@ export default function MachineSection({settings, onOpenMachine, onAddMachine}: 
         = useMachine(undefined, {settings});
     const several = machines.length >= 2;
     const [machineModel, setMachineModel] = useSetting("machineModel", settings);
+    const [keepConnected, setKeepConnected] = useSetting("keepMachinesConnected", settings);
     const [taps, setTaps] = useState(0);
     const info = machine.info;
     const actionBlocker = changeBlocker
@@ -352,6 +354,19 @@ export default function MachineSection({settings, onOpenMachine, onAddMachine}: 
                     detail={actionBlocker ?? "Switch the new one on and keep it nearby. Machines already saved are skipped."}
                     onPress={() => onAddMachine?.()}/>
             </Card>
+
+            {several && (
+                <Card>
+                    <SettingsToggleRow
+                        label="Stay connected to every machine"
+                        description="On, every saved machine nearby is connected, so switching is quick and several can brew at once. Off, only the machine you are using is connected, and the others are free for another phone."
+                        value={keepConnected}
+                        onChange={(on) => {
+                            setKeepConnected(on);
+                            void (on ? connectOtherMachines() : releaseOtherMachines());
+                        }}/>
+                </Card>
+            )}
         </YStack>
     );
 }

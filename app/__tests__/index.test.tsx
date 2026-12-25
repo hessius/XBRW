@@ -305,6 +305,7 @@ function liveRun(recipe: Recipe, phase: string): Record<string, unknown> {
 
 jest.mock("@/hooks/useLiveBrew", () => ({
     __esModule:  true,
+    useLiveBrews: () => [],
     useLiveBrew: () => ({
         run:     mockLiveRun,
         ratingNoteOpen: mockRatingNoteOpen,

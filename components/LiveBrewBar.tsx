@@ -7,7 +7,7 @@ import BrewNoteSheet from "@/components/BrewNoteSheet";
 import BrewRatingBar from "@/components/BrewRatingBar";
 import {EXIT_GRACE} from "@/components/XbrwSheet";
 import {useSteadyRouter} from "@/hooks/steadyRouter";
-import {useLiveBrew} from "@/hooks/useLiveBrew";
+import {useLiveBrew, useLiveBrews, type ListedRun} from "@/hooks/useLiveBrew";
 import {
     performLiveBrewBarAction, requestLiveBrewBarNavigation, useLiveBrewBarCovered
 } from "@/hooks/useLiveBrewBarGuard";
@@ -19,6 +19,36 @@ import {brewFigures} from "@/library/brew/brewFigures";
 import type {StoredBrew} from "@/library/BrewDatabase";
 import {STABLE_HOST} from "@/constants/views";
 
+/** One machine's brew, on its own bar. */
+function RunBar({listed: {run, dismiss}, stacked}: {listed: ListedRun; stacked: boolean}) {
+    const machine = useMachineTag(run.machineId ?? "");
+    const router = useSteadyRouter();
+    // `view=1`, not the recipe: this opens the run that is already going rather
+    // than asking for a new one. Named only where there is another it could be.
+    const route = machine === undefined || run.machineId === undefined ? "/brew?view=1"
+        : `/brew?view=1&machineId=${encodeURIComponent(run.machineId)}` as const;
+    return (
+        <BrewMiniBar
+            machine={machine}
+            stacked={stacked}
+            beverageKind={run.recipe.isTea() ? "tea" : "coffee"}
+            recipeName={run.recipe.displayName()}
+            dose={run.recipe.dosage}
+            pours={run.recipe.pours}
+            samples={run.samples}
+            pauseIntervals={run.pauseIntervals}
+            bypass={run.bypass}
+            accent={resolveAccent(run.recipe)}
+            phase={run.phase}
+            elapsed={run.elapsed}
+            holding={run.holding}
+            heldSeconds={run.heldSeconds}
+            onOpen={() => requestLiveBrewBarNavigation(() => router.push(route))}
+            onDismiss={() => performLiveBrewBarAction(dismiss)}
+        />
+    );
+}
+
 /**
  * Whatever the bottom of the app has to say, wherever you are.
  *
@@ -26,7 +56,7 @@ import {STABLE_HOST} from "@/constants/views";
  * away from is still there when you are in Settings or the editor, and the
  * question about the brew you have just drunk has exactly the same shape.
  *
- * One slot, and a live run always wins it. A brew that is happening is time
+ * One slot, and live runs always win it: a bar for each machine that has one. A brew that is happening is time
  * critical and a question about an old one is not, so the question waits until
  * the new brew is over.
  */
@@ -40,8 +70,9 @@ import {STABLE_HOST} from "@/constants/views";
 const SILENT = new Set(["/brew", "/brewRecord", "/brewHistory"]);
 
 export default function LiveBrewBar() {
-    const {run, dismiss, setRatingNoteOpen} = useLiveBrew();
-    const machine = useMachineTag(run?.machineId ?? "");
+    const {setRatingNoteOpen} = useLiveBrew();
+    const runs = useLiveBrews();
+    const brewing = runs.length > 0;
     const prompt = useRatingPrompt();
     const router = useSteadyRouter();
     const pathname = usePathname();
@@ -100,7 +131,7 @@ export default function LiveBrewBar() {
     }
 
     useEffect(() => {
-        if ((SILENT.has(pathname) || run !== null) && noting !== null) {
+        if ((SILENT.has(pathname) || brewing) && noting !== null) {
             Keyboard.dismiss();
             if (noteDraft !== (noting.note ?? "")) {
                 prompt.annotate(noting.id, noteDraft);
@@ -112,7 +143,7 @@ export default function LiveBrewBar() {
             }, 0);
             return () => clearTimeout(timer);
         }
-    }, [pathname, run, noting, noteDraft, noteOpen, prompt]);
+    }, [pathname, brewing, noting, noteDraft, noteOpen, prompt]);
 
     useEffect(() => () => {
         if (closeTimer.current !== null) clearTimeout(closeTimer.current);
@@ -122,30 +153,14 @@ export default function LiveBrewBar() {
         return null;
     }
 
-    if (run !== null) {
+    if (brewing) {
         return (
             <View {...STABLE_HOST} testID="live-brew-bar-host" accessibilityElementsHidden={covered}
                 importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
                 pointerEvents={covered ? "none" : "auto"}>
-                <BrewMiniBar
-                    machine={machine}
-                    beverageKind={run.recipe.isTea() ? "tea" : "coffee"}
-                    recipeName={run.recipe.displayName()}
-                    dose={run.recipe.dosage}
-                    pours={run.recipe.pours}
-                    samples={run.samples}
-                    pauseIntervals={run.pauseIntervals}
-                    bypass={run.bypass}
-                    accent={resolveAccent(run.recipe)}
-                    phase={run.phase}
-                    elapsed={run.elapsed}
-                    holding={run.holding}
-                    heldSeconds={run.heldSeconds}
-                    // `view=1`, not the recipe: this opens the run that is already
-                    // going rather than asking for a new one.
-                    onOpen={() => requestLiveBrewBarNavigation(() => router.push("/brew?view=1"))}
-                    onDismiss={() => performLiveBrewBarAction(dismiss)}
-                />
+                {runs.map((listed, index) => (
+                    <RunBar key={listed.key} listed={listed} stacked={index < runs.length - 1}/>
+                ))}
             </View>
         );
     }

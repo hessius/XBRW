@@ -40,6 +40,7 @@ jest.mock("expo-router", () => ({
 }));
 
 jest.mock("@/hooks/useLiveBrew", () => ({
+    useLiveBrews: () => [],
     useLiveBrew: () => ({run: null, dismiss: jest.fn(), setRatingNoteOpen: mockSetRatingNoteOpen})
 }));
 

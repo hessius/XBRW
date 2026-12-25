@@ -29,6 +29,52 @@ export function parseControlRecovery(value: string): ControlRecovery | null {
     }
 }
 
+/**
+ * One machine's share of the stored markers.
+ *
+ * Each machine has its own control owner, and an uncertain start on one must
+ * neither block another nor be overwritten by it. One marker is stored exactly
+ * as it always was; several are stored as a JSON list, which a version of the
+ * app from before this refuses to read, and so blocks machine use rather than
+ * missing one.
+ *
+ * @param several With fewer than two machines saved the owner answers for any
+ *   marker, so one left by an identifier that has since changed is not lost.
+ */
+export function controlRecoveryFor(
+    storage: ControlRecoveryStorage, id: () => string, several: () => boolean
+): ControlRecoveryStorage {
+    const load = (): ControlRecovery[] => {
+        const value = storage.read();
+        if (!value.startsWith("[")) {
+            const marker = parseControlRecovery(value);
+            return marker === null ? [] : [marker];
+        }
+        let rows: unknown;
+        try { rows = JSON.parse(value); } catch { rows = null; }
+        // Through the parser one by one, so a damaged list blocks like a damaged marker.
+        return (Array.isArray(rows) && rows.length > 0 ? rows : [null])
+            .map((row) => parseControlRecovery(JSON.stringify(row)) as ControlRecovery);
+    };
+    const mine = (markers: ControlRecovery[]) =>
+        markers.find((marker) => marker.deviceId === id()) ?? (several() ? undefined : markers[0]);
+    return {
+        read: () => {
+            const marker = mine(load());
+            return marker === undefined ? "" : JSON.stringify(marker);
+        },
+        write: (value) => {
+            const markers = load();
+            const next = parseControlRecovery(value);
+            const replaced = next === null ? mine(markers)
+                : markers.find((marker) => marker.deviceId === next.deviceId);
+            const rest = markers.filter((marker) => marker !== replaced);
+            const all = next === null ? rest : [...rest, next];
+            storage.write(all.length === 0 ? "" : JSON.stringify(all.length === 1 ? all[0] : all));
+        }
+    };
+}
+
 function storageError(error: unknown): ControlOperationError {
     return new ControlOperationError(
         `Could not persist machine control recovery: ${error instanceof Error ? error.message : "storage failed"}. Machine use is blocked.`

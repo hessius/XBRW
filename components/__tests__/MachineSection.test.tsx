@@ -54,6 +54,8 @@ const mockLink: {
     machines: []
 };
 
+const mockConnectOthers = jest.fn(async () => {});
+const mockReleaseOthers = jest.fn(async () => {});
 jest.mock("@/hooks/useMachine", () => {
     const link = () => ({
         ...mockLink,
@@ -66,6 +68,8 @@ jest.mock("@/hooks/useMachine", () => {
         }
     });
     return {...jest.requireActual("@/hooks/useMachine"),
+        connectOtherMachines: () => mockConnectOthers(),
+        releaseOtherMachines: () => mockReleaseOthers(),
         __esModule: true, default: link, useMachine: link};
 });
 
@@ -494,6 +498,16 @@ describe("one card per saved machine", () => {
         await fireEvent.press(card("WORK").getByRole("button", {name: /^Manage machine/}));
 
         expect(onOpenMachine).toHaveBeenCalledWith("WORK");
+    });
+
+    it("lets go of the other machines and takes them back, with one switch", async () => {
+        await renderWithProviders(<MachineSection/>);
+        const toggle = () => screen.getByRole("switch", {name: "Stay connected to every machine"});
+        await fireEvent.press(toggle());
+        expect(mockReleaseOthers).toHaveBeenCalledTimes(1);
+        expect(mockConnectOthers).not.toHaveBeenCalled();
+        await fireEvent.press(toggle());
+        expect(mockConnectOthers).toHaveBeenCalledTimes(1);
     });
 
     it("switches to a machine that is not in use, from its card", async () => {

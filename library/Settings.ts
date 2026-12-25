@@ -99,6 +99,13 @@ export const DEFAULTS = {
      */
     savedMachines: "",
     /**
+     * Whether every saved machine nearby keeps its link, or only the one in use.
+     *
+     * On by default, so switching is instant and several can brew at once. Off
+     * leaves the others free for another phone or the xBloom app.
+     */
+    keepMachinesConnected: true,
+    /**
      * Which xBloom this phone is driving.
      *
      * The setting is what the app acts on, and detection may only ever

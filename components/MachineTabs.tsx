@@ -5,7 +5,9 @@ import {useSharedValue, withTiming} from "react-native-reanimated";
 import DotMatrixText from "@/components/DotMatrixText";
 import {themeSwatch} from "@/constants/colors";
 import {DURATION, EASING, useReducedMotion} from "@/constants/motion";
+import {OVER} from "@/constants/brewCopy";
 import {useAppearance} from "@/hooks/useAppearance";
+import {useLiveBrews} from "@/hooks/useLiveBrew";
 import {
     machineColourOf, machineLabel, machineMarks, type SavedMachine
 } from "@/library/machine/savedMachines";
@@ -13,6 +15,8 @@ import {
 /** The HIG's smallest comfortable target, as in `HomeHeader`. */
 const TOUCH_TARGET = 44;
 const BUTTON = 30;
+/** Round the button of a machine that is brewing. */
+const RING = 40;
 /** What the name keeps for itself before any other machine gets a button. */
 const NAME_ROOM = 120;
 /** A single other machine is worth a tighter name, so it keeps its button here. */
@@ -40,8 +44,8 @@ export function buttonsThatFit(width: number): number {
     return Math.max(roomy, width >= TIGHT_NAME_ROOM + TOUCH_TARGET ? 1 : 0);
 }
 
-function RoundButton({mark, label, fill, ink, onPress}: {
-    mark: string; label: string; fill: string; ink: string; onPress: () => void;
+function RoundButton({mark, label, fill, ink, ringed = false, onPress}: {
+    mark: string; label: string; fill: string; ink: string; ringed?: boolean; onPress: () => void;
 }) {
     const {palette} = useAppearance();
     return (
@@ -50,6 +54,10 @@ function RoundButton({mark, label, fill, ink, onPress}: {
                        width: TOUCH_TARGET, height: TOUCH_TARGET, alignItems: "center",
                        justifyContent: "center", transform: [{scale: pressed ? 0.94 : 1}]
                    })}>
+            {ringed && <View testID="machine-tab-brewing" style={{
+                position: "absolute", width: RING, height: RING, borderRadius: RING / 2,
+                borderWidth: 2, borderColor: palette.text
+            }}/>}
             <View style={{
                 width: BUTTON, height: BUTTON, borderRadius: BUTTON / 2, borderWidth: 1.5,
                 borderColor: palette.dim, backgroundColor: fill,
@@ -73,7 +81,8 @@ function RoundButton({mark, label, fill, ink, onPress}: {
  * back is always where the last tap was.
  *
  * A button wears its machine's theme when it has one, and its colour when not,
- * which is what the whole app will look like after the tap.
+ * which is what the whole app will look like after the tap. A ring round it
+ * says that machine is brewing.
  *
  * The name opens the full list. Machines there is no room for are only there,
  * and a last button says how many. Scrolled, the header needs the width for
@@ -88,6 +97,9 @@ export default function MachineTabs({
     // The count rather than the width, so the slide of the keys beside it does
     // not repaint this on every frame. Before the first layout, what a phone fits.
     const [fits, setFits] = useState(2);
+
+    const brewing = useLiveBrews().filter(({run}) => !OVER.has(run.phase.name))
+        .map(({run}) => run.machineId);
 
     const marks = machineMarks(machines);
     const all = machines.map((machine, index) => ({machine, name: machineLabel(machine, index), mark: marks[index]}));
@@ -124,9 +136,12 @@ export default function MachineTabs({
                 </DotMatrixText>
             </Pressable>
             {shown.map(({machine, name: label, mark}) => {
+                const busy = brewing.includes(machine.id);
                 const swatch = machine.theme === undefined ? undefined : themeSwatch(machine.theme);
                 const fill = swatch?.fill ?? appearance.machineColour(machineColourOf(machine)).ink;
-                return <RoundButton key={machine.id} mark={mark} label={`Switch to ${label}`} fill={fill}
+                return <RoundButton key={machine.id} mark={mark} fill={fill}
+                                    label={busy ? `Switch to ${label}, brewing` : `Switch to ${label}`}
+                                    ringed={busy}
                                     ink={swatch?.ink ?? appearance.onFill(fill).text}
                                     onPress={() => onChoose(machine.id)}/>;
             })}
