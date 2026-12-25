@@ -29,7 +29,9 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = resolve(HERE, "../out");
 const ORIGIN = process.env.ORIGIN ?? "http://localhost:3000";
 
-const SLIDE_IDS = ["hero", "brew", "beyond", "dial", "history", "library", "shelves", "hub", "stages", "read"];
+const SLIDE_IDS = ["hero", "brew", "beyond", "dial", "history", "library", "convert", "hub", "stages", "read"];
+/** Drawn by the iPhone page, but exported with the spares in `iphone-extra`. */
+const SPARE_IDS = ["shelves"];
 
 const IPHONE_SIZES = [
     {label: "6.9", w: 1320, h: 2868},
@@ -96,6 +98,12 @@ try {
             for (const [i, {id}] of set.slides.entries()) {
                 await capture(page, id, size, resolve(OUT, key),
                     `${String(i + 1).padStart(2, "0")}-${id}-en-${size.w}x${size.h}.png`, `/devices?set=${key}&`);
+            }
+            if (key === "iphone-extra") {
+                for (const [i, id] of SPARE_IDS.entries()) {
+                    const nth = String(set.slides.length + i + 1).padStart(2, "0");
+                    await capture(page, id, size, resolve(OUT, key), `${nth}-${id}-en-${size.w}x${size.h}.png`);
+                }
             }
         }
     }

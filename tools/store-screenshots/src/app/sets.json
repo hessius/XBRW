@@ -3,7 +3,6 @@
         "name": "iPhone, spare slides", "captures": "iphone", "frame": "phone",
         "sizes": [{"w": 1320, "h": 2868}, {"w": 1206, "h": 2622}],
         "slides": [
-            {"id": "convert", "eyebrow": "Convert a recipe", "tint": "sky", "motif": "columns", "line": ["From a web page", "to your brewer"], "shots": ["converted", "convert"]},
             {"id": "roaster", "eyebrow": "Roasters", "tint": "peach", "motif": "marks", "line": ["New coffee,", "recipe included"], "shots": ["roaster"]},
             {"id": "easy", "eyebrow": "Easy Mode", "tint": "blossom", "motif": "wall", "line": ["Three favourites,", "on the machine"], "shots": ["easy"]},
             {"id": "machines", "eyebrow": "Several machines", "tint": "brand", "motif": "marks", "line": ["One at home.", "One at work"], "shots": ["machines"]},

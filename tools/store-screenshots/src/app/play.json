@@ -5,12 +5,12 @@
         {"id": "stages", "eyebrow": "Every stage", "tint": "peach", "line": ["Change one degree.", "Or everything"], "screens": ["stages"]},
         {"id": "beyond", "eyebrow": "No card needed", "tint": "blossom", "line": ["Brew what a card", "cannot hold"], "screens": ["recipe"]},
         {"id": "library", "eyebrow": "Your library", "tint": "lilac", "line": ["Every recipe,", "in one place"], "screens": ["home"]},
-        {"id": "shelves", "eyebrow": "Shelves", "tint": "mint", "line": ["A library that", "sorts itself"], "screens": ["shelves"]},
+        {"id": "convert", "eyebrow": "Convert a recipe", "tint": "sky", "line": ["From a web page", "to your brewer"], "screens": ["converted"]},
         {"id": "compare", "eyebrow": "Compare", "tint": "sky", "line": ["See what changed", "between brews"], "screens": ["compare"]},
         {"id": "history", "eyebrow": "History", "tint": "oolong", "line": ["Every brew,", "kept"], "screens": ["record"]}
     ],
     "spare": [
-        {"id": "convert", "eyebrow": "Convert a recipe", "tint": "sky", "line": ["From a web page", "to your brewer"], "screens": ["converted"]},
+        {"id": "shelves", "eyebrow": "Shelves", "tint": "mint", "line": ["A library that", "sorts itself"], "screens": ["shelves"]},
         {"id": "roaster", "eyebrow": "Roasters", "tint": "peach", "line": ["New coffee,", "recipe included"], "screens": ["roaster"]},
         {"id": "easy", "eyebrow": "Easy Mode", "tint": "blossom", "line": ["Three favourites,", "on the machine"], "screens": ["easy"]},
         {"id": "machines", "eyebrow": "Several machines", "tint": "brand", "line": ["One at home.", "One at work"], "screens": ["machines"]},

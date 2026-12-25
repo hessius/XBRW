@@ -63,7 +63,10 @@ type Shot = (typeof SHOTS)[number];
 
 const shot = (name: Shot) => `/screenshots/en/${name}.png`;
 
-const IMAGE_PATHS = ["/mockup.png", "/app-icon.png", ...SHOTS.map(shot)];
+/** From `capture/`, not a phone: this screen is newer than the device captures. */
+const CONVERTED = "/screenshots/iphone/converted.png";
+
+const IMAGE_PATHS = ["/mockup.png", "/app-icon.png", CONVERTED, ...SHOTS.map(shot)];
 
 /* ------------------------------------------------------------------- slides */
 
@@ -598,7 +601,9 @@ const slideHistory: SlideDef = {
 };
 
 /**
- * 7 - Shelves. The other half of the library, and the reason it has two slides.
+ * Spare - Shelves. The other half of the library. It was slide 7 until 2.4.0,
+ * when Convert a recipe took its place: Apple takes ten slides, and the library
+ * already has one.
  *
  * The privacy slide used to sit here. It said "No cloud. No account." and
  * credited the app's About ticker, and both halves went stale in 2.0: the
@@ -649,6 +654,49 @@ const slideShelves: SlideDef = {
     )
 };
 
+/**
+ * 7 - Convert a recipe, new in 2.4.0.
+ *
+ * The screen is the converted recipe and not the text it came from, because the
+ * list of what to check is the honest part: the app says what it had to guess.
+ * The motif is the fading trace, words settling into a pour. The bars of slide
+ * 8 would suit a web page too, but the two slides sit side by side.
+ */
+const slideConvert: SlideDef = {
+    id: "convert",
+    component: ({cW, cH}) => (
+        <div style={frame}>
+            <Glow cW={cW} colour={ACCENT.sky} x="50%" y="70%" size={1.5} opacity={0.3} />
+            <DotScreen cW={cW} colour="rgba(255,255,255,0.09)" />
+            <GhostTraces cW={cW} cH={cH} colour={ACCENT.sky} />
+            <Caption
+                cW={cW}
+                eyebrow="Convert a recipe"
+                eyebrowColour={ACCENT.sky}
+                scale={0.9}
+                headline={
+                    <>
+                        From a web page
+                        <br />
+                        <span style={{color: ACCENT.sky}}>to your brewer</span>.
+                    </>
+                }
+            />
+            <Phone
+                src={img(CONVERTED)}
+                alt="A converted recipe"
+                style={{
+                    position: "absolute",
+                    bottom: 0,
+                    width: "82%",
+                    left: "50%",
+                    transform: "translateX(-50%) translateY(10%)"
+                }}
+            />
+        </div>
+    )
+};
+
 const SLIDES: SlideDef[] = [
     slideHero,
     slideBrew,
@@ -656,11 +704,14 @@ const SLIDES: SlideDef[] = [
     slideDial,
     slideHistory,
     slideLibrary,
-    slideShelves,
+    slideConvert,
     slideHub,
     slideStages,
     slideRead
 ];
+
+/** Not in the set, but still drawn by `?only=` and exported with `iphone-extra`. */
+const SPARE_SLIDES: SlideDef[] = [slideShelves];
 
 /* -------------------------------------------------------------- promo image */
 
@@ -922,7 +973,7 @@ export default function ScreenshotsPage() {
     if (!ready) return <p style={{padding: 32, fontFamily: "monospace"}}>Loading images...</p>;
 
     if (only) {
-        const found = [...SLIDES, promoSlide].find((s) => s.id === only.id);
+        const found = [...SLIDES, ...SPARE_SLIDES, promoSlide].find((s) => s.id === only.id);
         if (!found) return <p style={{padding: 32, fontFamily: "monospace"}}>No slide named {only.id}</p>;
         return (
             <div id="shot" style={{width: only.w, height: only.h, overflow: "hidden"}}>

@@ -59,8 +59,8 @@ slide is added in one place. The drawing shared by all pages is in
 `src/app/parts.tsx`.
 
 The iPhone and Play phone sets are already full. Slides for features they do not
-show (Convert a recipe, roasters, Easy Mode, several machines, sharing) are
-therefore spares: `iphone-extra`, and `out/play/spare/`. Using one means taking
+show (roasters, Easy Mode, several machines, sharing, shelves) are therefore
+spares: `iphone-extra`, and `out/play/spare/`. Using one means taking
 another out, which is a decision for the maintainer.
 
 Play has its own rules, and the page follows them: no device frames, no mention
@@ -142,9 +142,10 @@ thing only existing owners already know they want.
    and a single record cannot.
 6. **library** - centred phone on a wall of tinted cards. The library outgrows
    the cards it started from.
-7. **shelves** - the same library sorted, over a grid of shelf marks. Paired
-   with 6 on purpose: two views of one library, which is why it does not reuse
-   the card wall.
+7. **convert** - a recipe converted from text, over fading traces. New in 2.4.0,
+   and drawn from `capture/` because the device captures are older. It took the
+   place of **shelves** on 2026-12-25, which is now a spare: the library already
+   has slide 6.
 8. **hub** - ragged bars in columns, a catalogue seen edge on. Deliberately not
    the card wall, so the hub and the library do not read as the same idea.
 9. **stages** - two layered phones, the editor behind the stage deck.
