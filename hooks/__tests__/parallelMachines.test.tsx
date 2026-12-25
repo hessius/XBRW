@@ -12,6 +12,7 @@ import {
     sharedMachine, startMachineLink, useMachine, __resetSharedMachine
 } from "@/hooks/useMachine";
 import {LiveBrewProvider, useLiveBrew, useLiveBrews} from "@/hooks/useLiveBrew";
+import {useMachinePicker} from "@/hooks/useMachinePicker";
 import {sharedSettings} from "@/hooks/useSetting";
 import type {BrewStore} from "@/hooks/useBrewRun";
 import type {BrewRecord, BrewSample} from "@/library/brew/BrewRecord";
@@ -21,6 +22,7 @@ import {MACHINE_STATE} from "@/library/machine/protocol";
 import {loadSavedMachines} from "@/library/machine/savedMachineSettings";
 import {serialiseSavedMachines} from "@/library/machine/savedMachines";
 import {coffee} from "@/library/slots/__tests__/fixtures";
+import {Providers} from "@/test-utils/render";
 
 jest.mock("react-native-ble-manager", () => ({__esModule: true, default: {}}));
 jest.mock("@/components/XbrwToast", () => ({notify: jest.fn()}));
@@ -279,6 +281,21 @@ describe("a brew per machine", () => {
         await connectOtherMachines();
         expect(scans()).toBe(before);
         expect(links()).toEqual(["HOME", "WORK"]);
+    });
+
+    it("offers the linked machines during a brew without looking around", async () => {
+        const {result} = await brewers();
+        await start(result, "First");
+        const before = scans();
+        const picker = (await renderHook(() => useMachinePicker(), {wrapper: Providers})).result;
+        await act(async () => { picker.current.show(); });
+        expect(picker.current.blocker).toBeNull();
+        expect([...picker.current.survey.linked!].sort()).toEqual(["CAFE", "HOME", "WORK"]);
+        expect(picker.current.survey.error).toMatch(/while one is brewing/);
+        await act(async () => { picker.current.choose("WORK"); });
+        await settle();
+        expect(inUse()).toBe("WORK");
+        expect(scans()).toBe(before);
     });
 
     it("keeps only the brewing machine's link in the background", async () => {

@@ -16,7 +16,7 @@ import {
 const TOUCH_TARGET = 44;
 const BUTTON = 30;
 /** Round the button of a machine that is brewing. */
-const RING = 40;
+const RING = 38;
 /** What the name keeps for itself before any other machine gets a button. */
 const NAME_ROOM = 120;
 /** A single other machine is worth a tighter name, so it keeps its button here. */

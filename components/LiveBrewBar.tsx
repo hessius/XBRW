@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from "react";
-import {Keyboard, View} from "react-native";
+import {Keyboard, useWindowDimensions, View} from "react-native";
 import {usePathname} from "expo-router";
 
 import BrewMiniBar from "@/components/BrewMiniBar";
@@ -7,6 +7,7 @@ import BrewNoteSheet from "@/components/BrewNoteSheet";
 import BrewRatingBar from "@/components/BrewRatingBar";
 import {EXIT_GRACE} from "@/components/XbrwSheet";
 import {useSteadyRouter} from "@/hooks/steadyRouter";
+import {useAppearance} from "@/hooks/useAppearance";
 import {useLiveBrew, useLiveBrews, type ListedRun} from "@/hooks/useLiveBrew";
 import {
     performLiveBrewBarAction, requestLiveBrewBarNavigation, useLiveBrewBarCovered
@@ -18,6 +19,9 @@ import {poursFromPlan} from "@/library/brew/BrewRecord";
 import {brewFigures} from "@/library/brew/brewFigures";
 import type {StoredBrew} from "@/library/BrewDatabase";
 import {STABLE_HOST} from "@/constants/views";
+
+/** The least width a bar can say its brew in. Bars go side by side from there. */
+const BAR_WIDTH = 320;
 
 /** One machine's brew, on its own bar. */
 function RunBar({listed: {run, dismiss}, stacked}: {listed: ListedRun; stacked: boolean}) {
@@ -73,6 +77,9 @@ export default function LiveBrewBar() {
     const {setRatingNoteOpen} = useLiveBrew();
     const runs = useLiveBrews();
     const brewing = runs.length > 0;
+    const {palette} = useAppearance();
+    const {width} = useWindowDimensions();
+    const across = runs.length > 1 && width / runs.length >= BAR_WIDTH;
     const prompt = useRatingPrompt();
     const router = useSteadyRouter();
     const pathname = usePathname();
@@ -158,9 +165,13 @@ export default function LiveBrewBar() {
             <View {...STABLE_HOST} testID="live-brew-bar-host" accessibilityElementsHidden={covered}
                 importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
                 pointerEvents={covered ? "none" : "auto"}>
-                {runs.map((listed, index) => (
-                    <RunBar key={listed.key} listed={listed} stacked={index < runs.length - 1}/>
-                ))}
+                <View testID="live-brew-bars" style={across ? {flexDirection: "row", backgroundColor: palette.surface} : undefined}>
+                    {runs.map((listed, index) => (
+                        <View key={listed.key} style={across ? {flex: 1, minWidth: 0} : undefined}>
+                            <RunBar listed={listed} stacked={!across && index < runs.length - 1}/>
+                        </View>
+                    ))}
+                </View>
             </View>
         );
     }

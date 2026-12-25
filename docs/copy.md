@@ -843,6 +843,7 @@ The persistent live brew bar (`components/LiveBrewBar.tsx` →
 | `brew.miniWhy.doseMismatch` | `constants/brewCopy.ts:122` (`doseMismatch`) | Short "why". | `the dose was refused` |
 | `brew.miniWhy.idling` | `constants/brewCopy.ts:123` (`idling`) | Short "why". | `it went idle` |
 | `brew.miniWhy.rejected` | `constants/brewCopy.ts:124` (`rejected`) | Short "why". | `the recipe was refused` |
+| `brew.recovered.toast` | `constants/brewCopy.ts` (`RECOVERED_RUNS_COPY`) | Said at launch when the app was closed during several brews. | `The app closed during your last brews. Open them in your history to say if they finished.` |
 | `brew.mini.ready.title` | `components/BrewMiniBar.tsx:73` | Mini-bar title when the brew is done and ready. | `Ready` |
 | `brew.mini.ready.detail` | `components/BrewMiniBar.tsx:74` | Doto detail when ready. `${...}` are cup grams and clock. | `${cup} G · ${clock(elapsed)} · TAP TO SEE IT` |
 | `brew.mini.waiting.title` | `components/BrewMiniBar.tsx:81` | Mini-bar title while waiting for the cup. | `Waiting for the cup` |
@@ -1229,6 +1230,10 @@ to the actual linked machine. Model and Forget live in the management sheet.
 | `machine.section.vital.mode` | `components/MachineSection.tsx:117` | Vital label; value is the machine mode (PRO/EASY). | `Mode` |
 | `machine.section.autostart.label` | `app/settings.tsx` | Toggle label in Brewing, once for the whole app. | `Start brewing automatically` |
 | `machine.section.autostart.desc` | `app/settings.tsx` | Toggle description. | `Off, BREW loads the recipe onto the machine and waits for you to press START. On, it starts grinding the moment the recipe lands.` |
+| `machine.section.keepConnected.label` | `components/MachineSection.tsx` | Toggle label under the machines, with two or more saved. | `Stay connected to every machine` |
+| `machine.section.keepConnected.desc` | `components/MachineSection.tsx` | Toggle description. | `On, every saved machine nearby is connected, so switching is quick and several can brew at once. Off, only the machine you are using is connected, and the others are free for another phone.` |
+| `machine.picker.brewing` | `hooks/useMachinePicker.ts` | Note in the machine picker while any machine brews. | `Machines that are not connected are not looked for while one is brewing.` |
+| `machine.connect.notFound` | `hooks/useMachine.ts` | BREW on a machine that no scan hears, with two or more saved. | `Could not find ${name}. Check it is switched on and nearby, then try again.` |
 | `settings.brewing.title` | `app/settings.tsx` | App brewing preferences, separate from Machine. | `Brewing` |
 | `settings.brewing.animate.label` | `app/settings.tsx` | Toggle label. | `Animate the brew chart` |
 | `settings.brewing.animate.desc` | `app/settings.tsx` | Toggle description. | `When off, each phase change holds its end state immediately. The system Reduced Motion switch also disables animation independently.` |
@@ -1282,6 +1287,7 @@ machine commands; the console retains its own acknowledgement gate.
 | `machine.tabs.none` | `components/MachineTabs.tsx` | Drawn there when none of the saved machines is in use. | `No machine` |
 | `machine.tabs.hint` | `components/MachineTabs.tsx` (a11y hint) | (a11y) Tapping the name opens the machine picker. | `Shows all your machines` |
 | `machine.tabs.switch` | `components/MachineTabs.tsx` (a11y) | (a11y) A round button that switches to another machine. Drawn as one or two characters of its name. | `Switch to {name}` |
+| `machine.tabs.switch.brewing` | `components/MachineTabs.tsx` (a11y) | (a11y) The same for a machine that is brewing. Drawn with a ring round the button. | `Switch to {name}, brewing` |
 | `machine.tabs.more` | `components/MachineTabs.tsx` (a11y) | (a11y) Last button, for machines there is no room for. Drawn as `+{n}`; opens the machine picker. | `{n} more machine(s)` |
 
 ### Saved machines (`components/MachinePanel.tsx`, `MachinePickerSheet.tsx`, `MachineSection.tsx`, `MachineDetailSheet.tsx`)

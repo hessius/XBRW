@@ -28,7 +28,7 @@ function runFor(shot, which) {
         recipe,
         phase: shot === "pouring"
             ? {...phase, pour: activeIndex + 1, pours: recipe.pours.length} : phase,
-        samples, pauseIntervals: [], startedAt: 0,
+        samples, pauseIntervals: [], startedAt: 0, machineId: "DEMO",
         elapsed: (last?.at ?? 0) / 1000, stageElapsed: 12, activeIndex,
         holding: false, heldSeconds: 0, pauseElapsed: 0,
         stageWater: recipe.pours.map((pour, index) => activeIndex === null ? 0
@@ -40,6 +40,21 @@ function runFor(shot, which) {
 }
 
 const nothing = () => {};
+
+/**
+ * Runs on other machines, for the bars: `others=B:pouring:1,C:done:2`, each a
+ * saved machine's id, a `shot` and a `which`.
+ */
+export function useLiveBrews() {
+    const {shot, which, others} = useGlobalSearchParams();
+    const first = runFor(shot, which);
+    const rest = (others ?? "").split(",").filter(Boolean).map((entry) => {
+        const [machineId, phase, recipe] = entry.split(":");
+        return {...runFor(phase, recipe), machineId};
+    });
+    return [...(first === null ? [] : [first]), ...rest]
+        .map((run) => ({key: run.machineId, run, dismiss: nothing}));
+}
 
 export function useLiveBrew() {
     const {shot, which} = useGlobalSearchParams();

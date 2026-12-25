@@ -1,4 +1,5 @@
-import {fireEvent, screen, waitFor} from "@testing-library/react-native";
+import {act, fireEvent, screen, waitFor} from "@testing-library/react-native";
+import {Dimensions} from "react-native";
 import React from "react";
 
 import LiveBrewBar from "@/components/LiveBrewBar";
@@ -168,6 +169,7 @@ describe("LiveBrewBar", () => {
         }))));
         settings.set("machineDeviceId", "Bar");
         mockRun = {...mockRun, machineId: "Bar"};
+        const before = Dimensions.get("window");
         const finished = {...mockRun, machineId: "Kitchen", phase: {name: "done"}};
         mockOthers = [finished];
         await renderWithProviders(<LiveBrewBar/>);
@@ -175,6 +177,11 @@ describe("LiveBrewBar", () => {
         expect(screen.getAllByRole("button", {name: /^Open the brew/}).map(
             (bar) => bar.props.accessibilityLabel
         )).toEqual(["Open the brew on Bar", "Open the brew on Kitchen"]);
+        const bars = () => screen.getByTestId("live-brew-bars").props.style?.flexDirection;
+        await act(async () => Dimensions.set({window: {width: 393, height: 852, scale: 3, fontScale: 1}}));
+        expect(bars()).toBeUndefined();
+        await act(async () => Dimensions.set({window: {width: 834, height: 1210, scale: 2, fontScale: 1}}));
+        expect(bars()).toBe("row");
         await fireEvent.press(screen.getByLabelText("Open the brew on Kitchen"));
         expect(mockPush).toHaveBeenCalledWith("/brew?view=1&machineId=Kitchen");
         await fireEvent.press(screen.getByLabelText("Dismiss"));
@@ -183,6 +190,7 @@ describe("LiveBrewBar", () => {
 
         settings.set("savedMachines", "");
         settings.set("machineDeviceId", "");
+        Dimensions.set({window: before});
     });
 
     it("shows the running brew on any other screen", async () => {

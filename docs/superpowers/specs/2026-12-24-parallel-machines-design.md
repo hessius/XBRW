@@ -105,9 +105,28 @@ and held together at 344 pt. The editor, sheets and large text were not tried.
   brew keeps its own session. Forgetting a brewing machine stays blocked.
 - The rule that a brew goes to the machine on screen or nowhere is unchanged.
 
-PR 318 changes `Machine.ts`, `Transport.ts`, `useMachine.ts`, `useBrewRun.ts`,
-`useLiveBrew.tsx` and the saved running brew. Start this part after it is
-tested on a machine and merged.
+As built, 2026-12-25, from develop 65003abd, tested only with simulated radios:
+
+- `library/machine/machineSessions.ts` holds one session (machine, controls,
+  slot port, lifecycle) per saved machine. With fewer than two saved there is
+  one session whatever the id in use says, so nothing changes for most people.
+- At launch the machine in use is looked for as before. Then one more scan
+  finds the others and connects them one at a time. Never while a brew runs.
+  `keepMachinesConnected` (Settings, Machines) turns this off.
+- A connect for a machine that is not the one in use is bound to that machine
+  (`ownStore`): it neither follows a switch nor files its readings elsewhere.
+- `BleManager.start` runs once for the app. On iOS a second start replaces the
+  central manager and would drop every link.
+- `controlRecoveryFor` keeps a marker per machine. One is stored exactly as
+  before; several are a JSON list, which an older version refuses and so
+  blocks machine use rather than missing one.
+- `LiveBrewProvider` mounts one `RunOwner` per machine beside the navigator.
+  `useLiveBrew(machine?)` reads one run, `useLiveBrews()` all of them.
+- `app/brew.tsx` is pinned to one machine for its whole life, so STOP never
+  moves to another machine.
+- `brew_running` has a row per brew, with its machine.
+- Tools and slot writes still block a switch, because their screens follow the
+  machine in use.
 
 ### 3. Panes side by side
 
