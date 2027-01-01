@@ -1,6 +1,6 @@
 import {useAppearance} from "@/hooks/useAppearance";
+import {useScreenSize} from "@/hooks/useScreenSize";
 import React from "react";
-import {useWindowDimensions} from "react-native";
 import {YStack} from "tamagui";
 
 import DotIcon from "@/components/DotIcon";
@@ -47,7 +47,7 @@ export default function CtaTile({
 }: Props) {
     const appearance = useAppearance();
     const {palette} = appearance;
-    const {width: windowWidth} = useWindowDimensions();
+    const {width: windowWidth} = useScreenSize();
     return (
         <YStack
             flex={1}

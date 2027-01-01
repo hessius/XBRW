@@ -1,5 +1,5 @@
 import {useFonts} from 'expo-font';
-import {DarkTheme, DefaultTheme, SplashScreen, Stack, ThemeProvider} from 'expo-router';
+import {SplashScreen, Stack, ThemeProvider} from 'expo-router';
 import React, {useEffect, useRef, useState} from 'react';
 import {Dimensions, Platform, View} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
@@ -13,6 +13,7 @@ import {ShareIntentProvider} from 'expo-share-intent';
 import SplashOverlay from '@/components/SplashOverlay';
 import {startMachineLink} from '@/hooks/useMachine';
 import LiveBrewBar from '@/components/LiveBrewBar';
+import MachineColumns from '@/components/MachineColumns';
 import RouteWatcher from '@/components/RouteWatcher';
 import SideSafeArea from '@/components/SideSafeArea';
 import {LiveBrewProvider} from '@/hooks/useLiveBrew';
@@ -20,6 +21,7 @@ import {sharedBrewDatabase, sweepOnLaunch} from '@/hooks/useBrewHistory';
 import {useSetting} from '@/hooks/useSetting';
 import {useRoasterForegroundSync} from '@/hooks/useRoasterForegroundSync';
 import {AppearanceProvider, useAppearance} from '@/hooks/useAppearance';
+import {useNavigationTheme} from '@/hooks/useNavigationTheme';
 import {useNativeAppearance} from '@/hooks/useNativeAppearance';
 import {notify} from '@/components/XbrwToast';
 import {brewPresentation} from '@/library/brewPresentation';
@@ -95,19 +97,7 @@ function AppFrame() {
     const statusBar = Platform.OS !== "ios" ? {} : {
         statusBarStyle, statusBarHidden: hidesStatusBar(Platform.OS, Dimensions.get("screen"))
     };
-    const navigationBase = scheme === "light" ? DefaultTheme : DarkTheme;
-    const navigationTheme = {
-        ...navigationBase,
-        colors: {
-            ...navigationBase.colors,
-            background: palette.base,
-            card: palette.base,
-            text: palette.text,
-            border: palette.line,
-            primary: palette.text,
-            notification: palette.danger
-        }
-    };
+    const navigationTheme = useNavigationTheme();
 
     // This frame mounts only after fonts and synchronous preferences are ready.
     useEffect(() => {
@@ -130,7 +120,10 @@ function AppFrame() {
                     <LiveBrewProvider>
                         <Stack
                             screenLayout={({route, children}) => (
-                                <SideSafeArea route={route.name}>{children}</SideSafeArea>
+                                <SideSafeArea route={route.name}>
+                                    {route.name === "index"
+                                        ? <MachineColumns>{children}</MachineColumns> : children}
+                                </SideSafeArea>
                             )}
                             screenOptions={{
                                 ...statusBar,
@@ -142,7 +135,7 @@ function AppFrame() {
                                     fontWeight: 'bold'
                                 }
                             }}>
-                            <Stack.Screen name="index" options={{}}/>
+                            <Stack.Screen name="index" options={{headerShown: false}}/>
                             {/* The editor draws its own header,
                                 on the accent, inside RecipeHero.
                                 Declared here rather than turned

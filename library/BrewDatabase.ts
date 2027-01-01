@@ -262,7 +262,9 @@ export function ensureBrewTables(db: SQLite.SQLiteDatabase): void {
             CREATE TABLE IF NOT EXISTS brew_running (
                 id INTEGER PRIMARY KEY NOT NULL,
                 record TEXT NOT NULL,
-                stream TEXT NOT NULL
+                stream TEXT NOT NULL,
+                brewId TEXT NOT NULL DEFAULT '',
+                machineId TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE IF NOT EXISTS brew_tags (
                 brewId TEXT NOT NULL,
@@ -273,6 +275,15 @@ export function ensureBrewTables(db: SQLite.SQLiteDatabase): void {
             CREATE INDEX IF NOT EXISTS idx_brew_tags_key ON brew_tags(tagKey);
             CREATE INDEX IF NOT EXISTS idx_brews_recipeUuid ON brews(recipeUuid);
             CREATE INDEX IF NOT EXISTS idx_brews_recipe_started ON brews(recipeUuid, startedAt);`);
+    // One row per brew. The table held a single row, of an unnamed brew, before
+    // several machines could brew at once.
+    const running = db.getAllSync<{name: string}>("PRAGMA table_info(brew_running);");
+    for (const column of ["brewId", "machineId"]) {
+        if (!running.some(({name}) => name === column)) {
+            db.execSync(`ALTER TABLE brew_running ADD COLUMN ${column} TEXT NOT NULL DEFAULT '';`);
+        }
+    }
+    db.execSync("CREATE UNIQUE INDEX IF NOT EXISTS idx_brew_running_brew ON brew_running(brewId);");
     // Rows written before `pouringAt` existed keep the 0 default, which
     // reads as "no first drop recorded" and falls back to `startedAt`.
     // `IF NOT EXISTS` on ADD COLUMN is not portable across the SQLite
@@ -537,6 +548,9 @@ const UNTAGGED_SQL = `(b.origin = '' AND b.roast = '' AND b.process = ''
     AND b.fermentation = ''
     AND NOT EXISTS (SELECT 1 FROM brew_tags t WHERE t.brewId = b.id))`;
 
+/** A brew the app was closed on, and the saved machine it was on, or "". */
+export type RecoveredRun = {record: BrewRecord; machineId: string};
+
 /**
  * Brew history, in two tables because they have two lifetimes.
  *
@@ -670,41 +684,43 @@ class BrewDatabase {
     /**
      * Keep the brew that is running, in case the app is closed during it.
      *
-     * One row, apart from the history: a brew is not history until it ends.
+     * One row per brew, apart from the history: a brew is not history until it
+     * ends.
      */
-    public keepRun(record: BrewRecord, samples: BrewSample[]): void {
+    public keepRun(record: BrewRecord, samples: BrewSample[], machineId = ""): void {
         this.db.runSync(
-            "INSERT OR REPLACE INTO brew_running (id, record, stream) VALUES (1, ?, ?);",
-            [JSON.stringify(record), encodeSamples(samples)]
+            "INSERT OR REPLACE INTO brew_running (brewId, machineId, record, stream) VALUES (?, ?, ?, ?);",
+            [record.id, machineId, JSON.stringify(record), encodeSamples(samples)]
         );
     }
 
-    /** The running brew has ended and is in the history. */
-    public clearRun(): void {
-        this.db.runSync("DELETE FROM brew_running;");
+    /** A running brew has ended and is in the history. */
+    public clearRun(id: string): void {
+        this.db.runSync("DELETE FROM brew_running WHERE brewId = ?;", [id]);
     }
 
     /**
-     * Put a brew the app was closed on into the history, and return it.
+     * Put the brews the app was closed on into the history, and return them.
      *
-     * Only at launch, before anything brews. Null when there was none, or when
-     * its row had been written already.
+     * Only at launch, before anything brews. One whose ending had been written
+     * already is left out. `machineId` is "" for a brew kept without one.
      */
-    public recoverRun(): BrewRecord | null {
-        const row = this.db.getFirstSync<{record: string; stream: string}>(
-            "SELECT record, stream FROM brew_running WHERE id = 1;");
-        if (row === null || row === undefined) return null;
-        let found: BrewRecord | null = null;
-        try {
-            const record = JSON.parse(row.record) as BrewRecord;
-            if (this.get(record.id) === null) {
-                this.insert(record, decodeSamples(row.stream));
-                found = record;
+    public recoverRuns(): RecoveredRun[] {
+        const rows = this.db.getAllSync<{record: string; stream: string; machineId: string}>(
+            "SELECT record, stream, machineId FROM brew_running ORDER BY id;");
+        const found: RecoveredRun[] = [];
+        for (const row of rows) {
+            try {
+                const record = JSON.parse(row.record) as BrewRecord;
+                if (this.get(record.id) === null) {
+                    this.insert(record, decodeSamples(row.stream));
+                    found.push({record, machineId: row.machineId});
+                }
+            } catch (error) {
+                console.warn("BrewDatabase: could not recover the brew the app was closed on", error);
             }
-        } catch (error) {
-            console.warn("BrewDatabase: could not recover the brew the app was closed on", error);
         }
-        this.clearRun();
+        if (rows.length > 0) this.db.runSync("DELETE FROM brew_running;");
         return found;
     }
 

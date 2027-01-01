@@ -3,13 +3,16 @@ import {useEffect, useState} from "react";
 import {MODEL_NAMES, type MachineSurveyState} from "@/components/MachinePickerSheet";
 import {notify} from "@/components/XbrwToast";
 import {
+    anyMachineBrewing,
     chooseMachine,
+    connectedMachineIds,
     latestSurvey,
-    machineChangeBlocker,
+    machineSwitchBlocker,
     sharedMachine,
     surveyMachines
 } from "@/hooks/useMachine";
 import {useSavedMachines} from "@/hooks/useSavedMachines";
+import {usePane} from "@/hooks/usePane";
 import {sharedSettings} from "@/hooks/useSetting";
 import type {MachineColour} from "@/constants/colors";
 import {useAppearance} from "@/hooks/useAppearance";
@@ -51,14 +54,15 @@ export type MachinePicker = {
  * reason `startMachineLink` gives.
  *
  * Opening looks around: a short scan (`SURVEY_SECONDS`) to mark which saved
- * machines are nearby right now. Not while a brew owns the link, because the
- * rows are locked then anyway and a scan alongside a live brew is radio
- * traffic nobody asked for. A survey from the last minute is shown while the
+ * machines are nearby right now. Not while any machine brews: what a scan costs
+ * a live brew is not known. Machines that have their link are listed either
+ * way, and can be picked. A survey from the last minute is shown while the
  * new one runs, so the sheet does not open empty.
  */
 export function useMachinePicker(settings?: Settings): MachinePicker {
     const appearance = useAppearance();
     const {machines, activeId} = useSavedMachines(settings);
+    const pane = usePane();
     const [open, setOpen] = useState(false);
     const [pickerMachine, setPickerMachine] = useState<Machine | null>(null);
     const [connected, setConnected] = useState(false);
@@ -72,7 +76,7 @@ export function useMachinePicker(settings?: Settings): MachinePicker {
         if (!open || pickerMachine === null) return;
         const update = () => {
             setConnected(pickerMachine.isConnected());
-            setBlocker(machineChangeBlocker(pickerMachine, activeId));
+            setBlocker(machineSwitchBlocker(pickerMachine, activeId));
         };
         const offLink = pickerMachine.onLink(update);
         const offPhase = pickerMachine.onPhase(update);
@@ -80,15 +84,26 @@ export function useMachinePicker(settings?: Settings): MachinePicker {
     }, [open, pickerMachine, activeId]);
 
     function look(): void {
-        const machine = sharedMachine();
-        const reason = machineChangeBlocker(machine, activeId);
+        const machine = sharedMachine(activeId);
+        const reason = machineSwitchBlocker(machine, activeId);
         if (reason !== null) {
             setBlocker(reason);
             return;
         }
-        setSurvey((previous) => ({...previous, looking: true, error: null}));
+        const linked = connectedMachineIds();
+        if (anyMachineBrewing()) {
+            setSurvey((previous) => ({
+                ...previous, linked, looking: false,
+                error: "Machines that are not connected are not looked for while one is brewing."
+            }));
+            return;
+        }
+        setSurvey((previous) => ({...previous, linked, looking: true, error: null}));
         surveyMachines(machine).then(
-            (found) => setSurvey({heard: found.map((entry) => entry.id), looking: false, error: null}),
+            (found) => setSurvey({
+                heard: found.map((entry) => entry.id), linked: connectedMachineIds(),
+                looking: false, error: null
+            }),
             (error: unknown) => setSurvey((previous) => ({
                 ...previous,
                 looking: false,
@@ -98,9 +113,9 @@ export function useMachinePicker(settings?: Settings): MachinePicker {
     }
 
     function show(): void {
-        const machine = sharedMachine();
+        const machine = sharedMachine(activeId);
         setPickerMachine(machine);
-        const reason = machineChangeBlocker(machine, activeId);
+        const reason = machineSwitchBlocker(machine, activeId);
         const recent = latestSurvey();
         setConnected(machine.isConnected());
         setBlocker(reason);
@@ -108,6 +123,7 @@ export function useMachinePicker(settings?: Settings): MachinePicker {
             heard: recent !== null && Date.now() - recent.at < SURVEY_SHOWN_MS
                 ? recent.heard.map((entry) => entry.id)
                 : null,
+            linked: connectedMachineIds(),
             looking: false,
             error: null
         });
@@ -118,17 +134,24 @@ export function useMachinePicker(settings?: Settings): MachinePicker {
     function choose(id: string): void {
         const index = machines.findIndex((machine) => machine.id === id);
         const name = index < 0 ? "the machine" : machineLabel(machines[index], index);
-        // The list locks its rows during a brew. A button on Home has no row to
-        // lock, so the reason is said instead of a connect that will not happen.
-        const reason = machineChangeBlocker(sharedMachine(), activeId);
+        // The list locks its rows while a tool is in use. A button on Home has no
+        // row to lock, so the reason is said instead of a connect that will not
+        // happen.
+        const reason = machineSwitchBlocker(sharedMachine(activeId), activeId);
         if (reason !== null) {
             notify({tone: "info", message: reason});
             return;
         }
+        // The machine picked takes the place of the one in use, which has to be
+        // the one it was picked beside. A screen reader's tap touches nothing.
+        pane?.focus();
         // Said at once, because the sheet has closed and a connect can take
-        // several seconds: without it the tap looks like it did nothing.
-        notify({tone: "info", message: `Connecting to ${name}…`});
-        chooseMachine(sharedMachine(), settings ?? sharedSettings(), id).then(
+        // several seconds: without it the tap looks like it did nothing. One
+        // that has its link already needs no such warning.
+        if (!connectedMachineIds().includes(id)) {
+            notify({tone: "info", message: `Connecting to ${name}…`});
+        }
+        chooseMachine(sharedMachine(activeId), settings ?? sharedSettings(), id).then(
             () => notify({tone: "success", message: `Connected to ${name}`}),
             (error: unknown) => notify({
                 tone: "error",

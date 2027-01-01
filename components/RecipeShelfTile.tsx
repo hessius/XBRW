@@ -1,5 +1,5 @@
 import React from "react";
-import {Pressable, ScrollView, View, useWindowDimensions} from "react-native";
+import {Pressable, ScrollView, View} from "react-native";
 import {Text, XStack, YStack} from "tamagui";
 
 import DotIcon from "@/components/DotIcon";
@@ -17,6 +17,7 @@ import type {BagBadge} from "@/library/readyToBrew";
 import type {SlotMarkerValue} from "@/library/slots/slotModel";
 import {evidenceLine, isSet, spokenEvidence} from "@/library/recipeEvidence";
 import {useAppearance} from "@/hooks/useAppearance";
+import {useScreenSize} from "@/hooks/useScreenSize";
 
 /**
  * How far past the tile's corner the pour profile is pushed, matching the card.
@@ -237,7 +238,7 @@ export default function RecipeShelfTile({
     // screen reader as the accent colour alone.
     const figures = figuresLine(recipe, isTea);
     const shownEvidence = [evidenceLine(evidence), bagBadge?.label].filter(Boolean).join(" · ") || null;
-    const {width, fontScale} = useWindowDimensions();
+    const {width, fontScale} = useScreenSize();
     const metadata = {
         evidence: shownEvidence,
         slot: slotMarker?.slots.join(" "), marker: showMarker ? marker : undefined,

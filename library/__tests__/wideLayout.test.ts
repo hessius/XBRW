@@ -1,5 +1,5 @@
 import {
-    editorColumns, foldOf, historyPanes, homePanes, ladderPane, RAIL_WIDTH, recordPanes, wideWidth
+    editorColumns, foldOf, historyPanes, homePanes, ladderPane, machineColumns, RAIL_WIDTH, recordPanes, wideWidth
 } from "@/library/wideLayout";
 
 const none = {left: 0, right: 0};
@@ -101,4 +101,22 @@ it.each([
     ["a narrow window", 605, 1, 1]
 ])("gives the editor its columns on %s", (_name, width, fontScale, columns) => {
     expect(editorColumns(width, fontScale)).toBe(columns);
+});
+
+describe("machineColumns", () => {
+    const none = {left: 0, right: 0};
+    it.each([
+        ["13-inch iPad on its side", 1376, 1032, 4], ["13-inch iPad upright", 1032, 1376, 3],
+        ["11-inch iPad on its side", 1210, 834, 3], ["11-inch iPad upright", 834, 1210, 2],
+        ["iPad mini on its side", 1133, 744, 3], ["iPad mini upright", 744, 1133, 2],
+        ["open iPhone Duo on its side", 890, 626, 2], ["half an iPad", 600, 1032, 1],
+        ["phone upright", 393, 852, 1], ["largest phone on its side", 956, 440, 1],
+        ["very wide window", 2560, 1440, 4]
+    ])("%s", (_, width, height, columns) => {
+        expect(machineColumns({width, height}, none)).toBe(columns);
+    });
+
+    it("counts only the width between the side insets", () => {
+        expect(machineColumns({width: 700, height: 700}, {left: 0, right: 40})).toBe(1);
+    });
 });

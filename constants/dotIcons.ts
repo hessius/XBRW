@@ -579,6 +579,18 @@ export const DOT_ICONS = {
         "####.####",
         "####.####"
     ],
+    /** Two tall panels: the machines side by side, a column each. */
+    columns: [
+        "###...###",
+        "###...###",
+        "###...###",
+        "###...###",
+        "###...###",
+        "###...###",
+        "###...###",
+        "###...###",
+        "###...###"
+    ],
     /**
      * A funnel: narrow the library to a shelf.
      *

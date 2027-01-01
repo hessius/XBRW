@@ -399,7 +399,9 @@ it.each([
 it("wires the real route to the installed shared port, actual identity and atomic completion", async () => {
     const store = draft();
     await connect();
-    // The remembered setting is not authority for the already connected peripheral.
+    // The remembered setting is not authority for the already connected peripheral,
+    // with one machine saved. With more, each has a link of its own.
+    sharedSettings().set("savedMachines", "");
     sharedSettings().set("machineDeviceId", "unrelated");
     await renderWithProviders(<EasyModeScreen/>);
     expect(screen.getAllByText("REMOVED FROM LIBRARY")).toHaveLength(3);

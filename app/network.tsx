@@ -1,5 +1,5 @@
 import {useAppearance} from "@/hooks/useAppearance";
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import React from "react";
 import {ScrollView, Text, XStack, YStack} from "tamagui";
 
@@ -42,6 +42,7 @@ const PRIVACY_URL = `${REPO_URL}/blob/main/PRIVACY.md`;
  * carries the name instead, where it has room.
  */
 export default function NetworkScreen() {
+    const router = useScreenRouter();
     const appearance = useAppearance();
     const {palette} = appearance;
     // The end of the scroll clears whatever is under the screen: the

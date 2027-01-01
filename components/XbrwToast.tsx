@@ -12,6 +12,7 @@ import {
     type Notice,
     type NoticeTone
 } from "@/library/notify";
+import {columnsState} from "@/library/panes/columnsState";
 
 const GLYPH_SIZE = 22;
 
@@ -94,6 +95,22 @@ export function XbrwToast({type, message, width = FALLBACK_WIDTH}: Props) {
     );
 }
 
+/** What a toast keeps free on each side, as the library does in a window. */
+const TOAST_MARGIN = 16;
+
+/**
+ * Where a notice belongs when machines stand side by side: in the column of the
+ * machine in use, which is the one touched last. Nowhere in particular otherwise.
+ */
+function toastPlace(): {providerKey?: string; width?: number} {
+    const {shown, inUse, width} = columnsState();
+    if (shown.length < 2) return {};
+    return {
+        providerKey: shown.includes(inUse) ? inUse : shown[0],
+        width: width - 2 * TOAST_MARGIN
+    };
+}
+
 /**
  * Show a notice.
  *
@@ -115,6 +132,7 @@ export function notify(notice: Notice): void {
     const type = toneToLibType(notice.tone);
     const options = {
         duration,
+        ...toastPlace(),
         customToast: (queued: {width?: number}) => (
             // The library hands each `customToast` the width it measured for
             // that toast, accounting for the screen and the safe-area insets.

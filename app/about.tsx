@@ -1,6 +1,6 @@
 import {useAppearance} from "@/hooks/useAppearance";
 import * as Application from "expo-application";
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import React, {useState} from "react";
 import {Pressable} from "react-native";
 import {ScrollView, Text, YStack} from "tamagui";
@@ -99,6 +99,7 @@ const BUILD = Application.nativeBuildVersion ?? "unknown";
  * anywhere.
  */
 export default function AboutScreen({settings}: Props = {}) {
+    const router = useScreenRouter();
     const appearance = useAppearance();
     const {palette} = appearance;
     // The end of the scroll clears whatever is under the screen: the

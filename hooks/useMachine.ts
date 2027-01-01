@@ -8,6 +8,7 @@ import {
     SURVEY_SECONDS
 } from "@/constants/machine";
 import {sharedSettings, useSetting} from "@/hooks/useSetting";
+import {usePane} from "@/hooks/usePane";
 import {useSavedMachines} from "@/hooks/useSavedMachines";
 import {sharedSlotDatabase} from "@/hooks/useEasyModeSlots";
 import {installMachineSlotPort} from "@/library/slots/machineSlotPort";
@@ -19,9 +20,10 @@ import Machine, {
 } from "@/library/machine/Machine";
 import {asMachineModel, type MachineModel} from "@/library/machine/machineModel";
 import type {Settings} from "@/library/Settings";
-import {ControlRecoveryStore} from "@/library/machine/controlRecovery";
+import {controlRecoveryFor, ControlRecoveryStore} from "@/library/machine/controlRecovery";
 import type {ControlRecoverySnapshot} from "@/library/machine/controlRecovery";
 import MachineControls from "@/library/machine/MachineControls";
+import {MachineSessions, type MachineSession} from "@/library/machine/machineSessions";
 import {
     BluetoothPermissionError,
     ControlOperationError,
@@ -42,6 +44,7 @@ import {
     addAndActivateMachine,
     forgetSavedMachine,
     loadSavedMachines,
+    recordReading,
     recordSerial,
     rememberMachine,
     restoreMachineInUse
@@ -56,65 +59,115 @@ import {
 
 export type LinkStatus = "idle" | "disconnected" | "connecting" | "connected" | "failed";
 
-/**
- * One machine for the whole app.
- *
- * Shared rather than per-hook: the machine permits a single BLE link, so two
- * `Machine` instances would fight over it. Built lazily, because constructing
- * the transport touches the native module and importing a screen must not.
- */
-let shared: Machine | undefined;
-let sharedPort: SlotPort = unavailableSlotPort;
-let sharedControls: MachineControls | undefined;
-let stopSharedLifecycle: (() => void) | undefined;
-let stopSharedControl: (() => void) | undefined;
-let stopSharedReadings: (() => void) | undefined;
-
-export function sharedMachine(): Machine {
-    if (shared === undefined) {
-        const machine = new Machine(new BleTransport());
-        const settings = sharedSettings();
-        stopSharedControl = machine.installControlRecovery(new ControlRecoveryStore({
+function buildSession(id: () => string): Omit<MachineSession, "id"> {
+    const machine = new Machine(new BleTransport());
+    const settings = sharedSettings();
+    const stopControl = machine.installControlRecovery(new ControlRecoveryStore(
+        controlRecoveryFor({
             read: () => settings.get("machineControlRecovery"),
             write: (value) => settings.set("machineControlRecovery", value)
-        }));
-        sharedPort = installMachineSlotPort(machine, sharedSlotDatabase());
-        sharedControls = new MachineControls(machine, {
-            reconnect: (target, check) => openLink(machine, settingsStore(), undefined, {target, check, delays: [0]})
-        });
-        stopSharedLifecycle = holdLinkAcrossAppState(machine,
-            (target) => openLink(machine, settingsStore(), undefined, {target}), {controls: sharedControls});
-        // Whenever the machine describes itself, keep its serial against the
-        // saved entry it belongs to. By `slotIdentity`, which names the
-        // peripheral actually connected, never by `machineDeviceId`: during a
-        // switch that already names the next machine while the old link is
-        // still being let go.
-        //
-        // Link events are frequent (every console note is one), so the pair
-        // last kept is remembered and the store is only read when it changes.
-        let kept = "";
-        stopSharedReadings = machine.onLink(() => {
-            const identity = machine.slotIdentity;
-            if (identity?.serial == null) return;
-            const reserved = machine.controlRecovery?.marker;
-            if (reserved && (reserved.deviceId !== identity.deviceId || reserved.serial !== identity.serial)) return;
-            const pair = `${identity.deviceId}|${identity.serial}`;
-            if (pair === kept) return;
-            kept = pair;
-            try {
-                recordSerial(sharedSettings(), identity.deviceId, identity.serial);
-            } catch (error) {
-                machine.note(`could not keep the serial — ${(error as Error).message}`);
-            }
-        });
-        shared = machine;
-    }
-    return shared;
+        }, id, () => loadSavedMachines(settings).length >= 2)));
+    const slotPort = installMachineSlotPort(machine, sharedSlotDatabase());
+    const controls = new MachineControls(machine, {
+        reconnect: (target, check) => openLink(machine, settingsStore(), undefined, {target, check, delays: [0]})
+    });
+    const stopLifecycle = holdLinkAcrossAppState(machine,
+        (target) => target === undefined ? regainLinks()
+            : openLink(machine, linkStoreFor(settings, id()), undefined, {target}), {controls});
+    // Whenever the machine describes itself, keep its serial against the
+    // saved entry it belongs to. By `slotIdentity`, which names the
+    // peripheral actually connected, never by `machineDeviceId`: that names
+    // the machine in use, which may be another one.
+    //
+    // Link events are frequent (every console note is one), so the pair
+    // last kept is remembered and the store is only read when it changes.
+    let kept = "";
+    const stopReadings = machine.onLink(() => {
+        const identity = machine.slotIdentity;
+        if (identity?.serial == null) return;
+        const reserved = machine.controlRecovery?.marker;
+        if (reserved && (reserved.deviceId !== identity.deviceId || reserved.serial !== identity.serial)) return;
+        const pair = `${identity.deviceId}|${identity.serial}`;
+        if (pair === kept) return;
+        kept = pair;
+        try {
+            recordSerial(sharedSettings(), identity.deviceId, identity.serial);
+        } catch (error) {
+            machine.note(`could not keep the serial — ${(error as Error).message}`);
+        }
+    });
+    return {
+        machine, controls, slotPort,
+        dispose: () => {
+            stopLifecycle();
+            controls.dispose();
+            stopControl();
+            stopReadings();
+        }
+    };
 }
 
-export function sharedMachineControls(): MachineControls {
-    sharedMachine();
-    return sharedControls!;
+/**
+ * Every machine the app holds a link for, or could.
+ *
+ * Each xBloom permits a single BLE link, so there is exactly one `Machine` per
+ * machine and everybody who wants it asks here. Built lazily, because
+ * constructing the transport touches the native module and importing a screen
+ * must not.
+ */
+const sessions = new MachineSessions(buildSession);
+
+/**
+ * With fewer than two machines saved there is one link, whatever the id in use
+ * says: the peripheral it is connected to outranks the setting, as it did when
+ * the app only ever had one.
+ */
+function sessionFor(id: string): MachineSession {
+    const settings = sharedSettings();
+    if (sessions.all.length === 1 && sessions.find(id) === undefined
+        && id === settings.get("machineDeviceId") && loadSavedMachines(settings).length < 2) {
+        return sessions.all[0];
+    }
+    return sessions.for(id);
+}
+
+/** The machine in use, or the one named. */
+export function sharedMachine(id: string = sharedSettings().get("machineDeviceId")): Machine {
+    return sessionFor(id).machine;
+}
+
+export function sharedMachineControls(
+    id: string = sharedSettings().get("machineDeviceId")
+): MachineControls {
+    return sessionFor(id).controls;
+}
+
+/** The link of a saved machine named from outside, or of the one in use. Never makes a link for a stranger. */
+export function savedMachineLink(id: string | undefined): Machine {
+    return id !== undefined && loadSavedMachines(sharedSettings()).some((entry) => entry.id === id)
+        ? sharedMachine(id) : sharedMachine();
+}
+
+/** The saved machine a link is for, or "" when it has none or is not the app's own. */
+export function machineIdOf(machine: Machine): string {
+    return sessions.of(machine)?.id ?? "";
+}
+
+/**
+ * The link of every saved machine, the one in use first.
+ *
+ * As objects rather than ids, because the object is what stays the same while
+ * a machine is being paired. See `MachineSessions`.
+ */
+export function useMachineLinks(): Machine[] {
+    const {machines, activeId} = useSavedMachines();
+    return [activeId, ...machines.map((entry) => entry.id).filter((id) => id !== activeId)]
+        .map((id) => sharedMachine(id));
+}
+
+/** Whether a machine has a brew under way, or one the link lost in the middle of. */
+function holdsBrew(machine: Machine): boolean {
+    return isActiveBrewPhase(machine.phase) || machine.phase.name === "lostContact";
 }
 
 /**
@@ -139,6 +192,42 @@ export function settingsStore(settings: Settings = sharedSettings()): LinkStore 
         chosenId: () => chosenThisSession,
         recordSerial: (id, serial) => recordSerial(settings, id, serial)
     };
+}
+
+/**
+ * The same, for a link that may roam: a phone looking for whichever saved
+ * machine is here. What it finds is connected on that machine's own link.
+ */
+function roamingStore(settings: Settings): LinkStore {
+    return {...settingsStore(settings), linkFor: sharedMachine};
+}
+
+/**
+ * The store for one saved machine's own link.
+ *
+ * Bound to that machine rather than to the one in use, so picking another
+ * neither cancels the connect nor files this machine's readings under it.
+ */
+function ownStore(settings: Settings, id: string): LinkStore {
+    return {
+        rememberedId: () => loadSavedMachines(settings).some((entry) => entry.id === id) ? id : "",
+        rememberId: () => false,
+        recordMachine: (reading) => settings.get("machineDeviceId") === id
+            ? applyMachineReading(settings, reading) : recordReading(settings, id, reading),
+        savedMachines: () => loadSavedMachines(settings),
+        chosenId: () => id,
+        recordSerial: (deviceId, serial) => recordSerial(settings, deviceId, serial)
+    };
+}
+
+/**
+ * One machine saved keeps the link it always had, stale-id rescan included.
+ * With several, each link is for its own machine and no other.
+ */
+function linkStoreFor(settings: Settings, id: string): LinkStore {
+    const saved = loadSavedMachines(settings);
+    return saved.length >= 2 && saved.some((entry) => entry.id === id)
+        ? ownStore(settings, id) : settingsStore(settings);
 }
 
 /** What the radio heard about the machine itself, as opposed to the link. */
@@ -171,6 +260,8 @@ export type LinkStore = {
     chosenId?: () => string;
     /** Keep the serial a machine reported against its saved entry. */
     recordSerial?: (id: string, serial: string) => void;
+    /** The link that belongs to a machine a scan picked. Absent, the asking one takes it. */
+    linkFor?: (id: string) => Machine;
 };
 
 /** How a caller overrides the retrying, which is only ever a test. */
@@ -458,7 +549,68 @@ export function startMachineLink(): void {
             // Construct the owner so its recovery-store error stays visible.
         }
     }
-    void connectRememberedMachine(sharedMachine(), store);
+    void connectRememberedMachine(sharedMachine(), roamingStore(sharedSettings())).then(connectOtherMachines);
+}
+
+let regaining: Promise<void> | null = null;
+
+/**
+ * Take the links back after the app was away.
+ *
+ * Every link that was given up asks, and they share one answer: the phone may
+ * have moved, so the machine in use is looked for the way it is at launch.
+ */
+function regainLinks(): Promise<void> {
+    regaining ??= openLink(sharedMachine(), roamingStore(sharedSettings()))
+        .then(() => { void connectOtherMachines(); })
+        .finally(() => { regaining = null; });
+    return regaining;
+}
+
+/** Links being made that nobody pressed anything for. See `openLink`. */
+const background = new WeakMap<Machine, Promise<void>>();
+
+/**
+ * Connect to the saved machines that are nearby and not in use.
+ *
+ * Silent about failure, like the launch connect. One scan and then one machine
+ * at a time, and only once the machine in use has its link, so that one is
+ * never kept waiting. Not while anything brews: what a scan beside a live
+ * brew costs it is not known.
+ */
+export async function connectOtherMachines(): Promise<void> {
+    const settings = sharedSettings();
+    const idle = () => settings.get("keepMachinesConnected")
+        && AppState.currentState !== "background" && !sessions.all.some(({machine}) => holdsBrew(machine));
+    const inUse = settings.get("machineDeviceId");
+    const wanted = loadSavedMachines(settings).map((entry) => entry.id)
+        .filter((id) => id !== inUse && !sharedMachine(id).isConnected());
+    if (wanted.length === 0 || !idle() || !sharedMachine().isConnected()) return;
+    try {
+        const found = await exclusiveScan(sharedMachine(), (heard) =>
+            wanted.every((id) => heard.some((entry) => entry.id === id)) ? "stop" : "continue", SURVEY_SECONDS);
+        for (const id of wanted.filter((entry) => found.some((heard) => heard.id === entry))) {
+            const machine = sharedMachine(id);
+            if (!idle()) return;
+            if (machine.isConnected() || machine.controlBlocker !== null) continue;
+            const linking = openLink(machine, ownStore(settings, id), undefined, {target: id, delays: [0]});
+            background.set(machine, linking);
+            await linking.catch(() => {}).finally(() => background.delete(machine));
+            // Left meanwhile: the app does not keep a link it is not using.
+            if (AppState.currentState === "background" && !holdsBrew(machine)) await machine.disconnect();
+        }
+    } catch (error) {
+        sharedMachine().note(`could not look for the other machines — ${(error as Error).message}`);
+    }
+}
+
+/** Let go of every machine that is neither in use nor busy. */
+export async function releaseOtherMachines(): Promise<void> {
+    const inUse = sharedMachine();
+    await Promise.all(sessions.all
+        .filter(({machine}) => machine !== inUse && machine.isConnected()
+            && machineChangeBlocker(machine, machineIdOf(machine)) === null)
+        .map(({machine}) => machine.disconnect()));
 }
 
 /** Tests only. */
@@ -466,16 +618,8 @@ export function __resetSharedMachine(): void {
     chosenThisSession = "";
     lastSurvey = null;
     scanQueue = Promise.resolve();
-    stopSharedLifecycle?.();
-    stopSharedLifecycle = undefined;
-    sharedControls?.dispose();
-    sharedControls = undefined;
-    stopSharedControl?.();
-    stopSharedControl = undefined;
-    stopSharedReadings?.();
-    stopSharedReadings = undefined;
-    shared = undefined;
-    sharedPort = unavailableSlotPort;
+    regaining = null;
+    sessions.clear();
 }
 
 /**
@@ -491,6 +635,11 @@ export async function openLink(
     options: LinkOptions = {}
 ): Promise<void> {
     options.check?.();
+    const already = background.get(machine);
+    if (already !== undefined) {
+        await already.catch(() => {});
+        options.check?.();
+    }
     const recoveryTarget = machine.controlRecoveryTarget;
     // Capture the explicit retained-owner scope before awaiting permission.
     // Its check pins the lease/identity across every await; ordinary connects
@@ -537,7 +686,15 @@ export async function openLink(
         } else if (chosen !== "" && saved.some((entry) => entry.id === chosen)) {
             target = chosen;
         } else {
-            target = await findSavedMachine(machine, saved, active);
+            // A machine that has its link does not advertise, so a scan
+            // cannot find it and must not be asked to.
+            const free = store.linkFor === undefined ? saved
+                : saved.filter((entry) => entry.id === active || !store.linkFor!(entry.id).isConnected());
+            target = await findSavedMachine(machine, free, active);
+        }
+        const link = store.linkFor?.(target) ?? machine;
+        if (link !== machine) {
+            return openLink(link, store, ensurePermission, {...options, target});
         }
     }
 
@@ -656,6 +813,17 @@ export async function exclusiveScan(
 export function surveyMachines(machine: Machine): Promise<FoundMachine[]> {
     machine.note("looking for saved machines nearby");
     return exclusiveScan(machine, () => "continue", SURVEY_SECONDS, true);
+}
+
+/** Saved machines that have their link, which no scan can hear. */
+export function connectedMachineIds(): string[] {
+    return sessions.all.flatMap(({machine}) => machine.isConnected() && machine.linkedDeviceId !== null
+        ? [machine.linkedDeviceId] : []);
+}
+
+/** Whether any machine is brewing, the ones not in use included. */
+export function anyMachineBrewing(): boolean {
+    return sessions.all.some(({machine}) => holdsBrew(machine));
 }
 
 /**
@@ -801,11 +969,23 @@ export function machineChangeBlocker(machine: Machine, activeId: string): string
 }
 
 /**
+ * Why another machine cannot be picked right now, or null if one can.
+ *
+ * A brew is no reason: it stays on its own machine's link. A tool or a slot
+ * write is one, because its screen follows the machine in use.
+ */
+export function machineSwitchBlocker(machine: Machine, activeId: string): string | null {
+    return sessions.of(machine) !== undefined && machine.controlBlocker === null && holdsBrew(machine)
+        ? null : machineChangeBlocker(machine, activeId);
+}
+
+/**
  * Switch to a saved machine, by hand.
  *
  * Makes it the active machine first, so its model takes over at once (the
  * importers follow the machine the user is standing at, whether or not it
- * answers), then gives up the current link and connects to this one alone.
+ * answers), then connects to this one alone. The link of the machine switched
+ * away from is kept, unless the user turned that off and it is not brewing.
  * Sends nothing but the connect and the handshake every connect sends: no
  * recipe and no brew.
  *
@@ -820,18 +1000,39 @@ export async function chooseMachine(
     ensurePermission: () => Promise<BluetoothPermissionResult> = ensureBluetoothPermission,
     options: RetryOptions = {}
 ): Promise<void> {
-    const blocker = machineChangeBlocker(machine, settings.get("machineDeviceId"));
+    const blocker = machineSwitchBlocker(machine, settings.get("machineDeviceId"));
     if (blocker !== null) throw new Error(blocker);
     if (!loadSavedMachines(settings).some((entry) => entry.id === id)) {
         throw new Error("That machine is not saved any more.");
     }
     chosenThisSession = id;
+    if (sessions.of(machine) !== undefined) {
+        const next = sharedMachine(id);
+        activateSavedMachine(settings, id);
+        next.note(`switching to the saved machine ${id}`);
+        if (!settings.get("keepMachinesConnected")) await releaseOtherMachines();
+        await openLink(next, linkStoreFor(settings, id), ensurePermission, options);
+        return;
+    }
     if (settings.get("machineDeviceId") === id && machine.isConnected()
         && machine.linkedDeviceId === id) return;
     activateSavedMachine(settings, id);
     machine.note(`switching to the saved machine ${id}`);
     if (machine.isConnected()) await machine.disconnect();
     await openLink(machine, settingsStore(settings), ensurePermission, {...options, target: id});
+}
+
+/**
+ * Make a saved machine the one in use, and nothing else.
+ *
+ * For a machine with a column of its own, when that column is touched. Its link
+ * is already its own business, so nothing is connected or let go, and no other
+ * machine's tool or brew is a reason to refuse.
+ */
+export function putMachineInUse(id: string): void {
+    const settings = sharedSettings();
+    if (settings.get("machineDeviceId") !== id && !activateSavedMachine(settings, id)) return;
+    chosenThisSession = id;
 }
 
 /**
@@ -869,7 +1070,7 @@ export async function addMachine(
     ensurePermission: () => Promise<BluetoothPermissionResult> = ensureBluetoothPermission,
     options: RetryOptions = {}
 ): Promise<void> {
-    const blocker = machineChangeBlocker(machine, settings.get("machineDeviceId"));
+    const blocker = machineSwitchBlocker(machine, settings.get("machineDeviceId"));
     if (blocker !== null) throw new Error(blocker);
     if (loadSavedMachines(settings).some((entry) => entry.id === id)) {
         throw new Error("That machine is already saved.");
@@ -891,10 +1092,57 @@ export async function addMachine(
         recordMachine: (reading) => applyMachineReading(settings, reading),
         recordSerial: (machineId, serial) => recordSerial(settings, machineId, serial)
     };
-    if (machine.isConnected()) await machine.disconnect();
-    machine.note(`adding the machine ${id}`);
-    await openLink(machine, store, ensurePermission, {...options, target: id});
+    const managed = sessions.of(machine) !== undefined;
+    const link = managed ? sharedMachine(id) : machine;
+    if (!managed && machine.isConnected()) await machine.disconnect();
+    link.note(`adding the machine ${id}`);
+    try {
+        await openLink(link, store, ensurePermission, {...options, target: id});
+    } catch (error) {
+        // Not saved, so nothing would ever ask for its link again.
+        if (managed) sessions.release(id, loadSavedMachines(settings).length === 0);
+        throw error;
+    }
     chosenThisSession = id;
+    if (managed && !settings.get("keepMachinesConnected")) await releaseOtherMachines();
+}
+
+/**
+ * Connect to one saved machine for a brew, if it is here.
+ *
+ * Listened for first, because a connect to a machine that is off or away takes
+ * the better part of a minute to fail. Skipped for a machine picked by hand:
+ * the user has said it is here.
+ */
+async function connectNearby(
+    machine: Machine, settings: Settings, id: string, options: RetryOptions
+): Promise<void> {
+    await background.get(machine)?.catch(() => {});
+    if (machine.isConnected()) return;
+    if (machine.lostBrewDeviceId === null && machine.phase.name !== "lostContact"
+        && machine.controlRecoveryTarget === null) {
+        await requirePermission(ensureBluetoothPermission);
+        const heard = await exclusiveScan(machine, (found) =>
+            found.some((entry) => entry.id === id) ? "stop" : "continue");
+        if (!heard.some((entry) => entry.id === id)) {
+            const saved = loadSavedMachines(settings);
+            const index = saved.findIndex((entry) => entry.id === id);
+            const name = index < 0 ? "the machine" : machineLabel(saved[index], index);
+            throw new NoSavedMachineError(
+                `Could not find ${name}. Check it is switched on and nearby, then try again.`);
+        }
+    }
+    await openLink(machine, ownStore(settings, id), ensureBluetoothPermission, options);
+}
+
+type LinkState = {of: Machine; status: LinkStatus; error: string | null; canOpenSettings: boolean};
+
+/**
+ * What is known of a link nobody has asked about yet. "Idle" rather than
+ * "disconnected": no attempt has been made in this app session.
+ */
+function linkStateOf(machine: Machine): LinkState {
+    return {of: machine, status: machine.isConnected() ? "connected" : "idle", error: null, canOpenSettings: false};
 }
 
 export type MachineLink = {
@@ -940,9 +1188,11 @@ export type MachineLink = {
      * Whether the machine can be changed now, and if not, why.
      *
      * Read at render, so a picker can say so before anybody taps, rather than
-     * after. See `machineChangeBlocker`.
+     * after. See `machineSwitchBlocker`.
      */
     changeBlocker: string | null;
+    /** Why this machine cannot be forgotten or set up right now: a brew too. */
+    busy: string | null;
     /**
      * Whether the failure in `error` is one only the system settings can undo.
      *
@@ -971,28 +1221,32 @@ export type MachineLink = {
  * @param options Tests pass a `wait` that does not, so the retrying is instant.
  */
 export function useMachine(injected?: Machine, options: MachineOptions = {}): MachineLink {
-    const machine = injected ?? sharedMachine();
     // A function, not a value: reaching for the shared store at render would
     // open it in every screen test that draws a machine without connecting.
     const store = () => options.settings ?? sharedSettings();
-    const {machines, activeId: remembered} = useSavedMachines(options.settings);
+    const {machines, activeId} = useSavedMachines(options.settings);
+    const machine = injected ?? sharedMachine(activeId);
+    // The link of one saved machine, whichever is in use. A brew has to go on
+    // meaning the machine it was started on, and a column the machine it is for.
+    const pane = usePane();
+    const own = machines.length < 2 ? ""
+        : injected === undefined ? pane?.machineId ?? "" : machineIdOf(injected);
+    const remembered = own === "" ? activeId : own;
     const [machineModelSetting] = useSetting("machineModel", options.settings);
-    const [status, setStatus] = useState<LinkStatus>(
-        // If already connected (e.g. the hook remounts with a live machine),
-        // reflect that. Otherwise we genuinely do not know yet: no attempt has
-        // been made in this app session.
-        machine.isConnected() ? "connected" : "idle"
-    );
-    const [error, setError] = useState<string | null>(null);
     /**
-     * Whether the failure on screen is one the user can only undo in Settings.
+     * How the link stands, and whose link that is said of.
      *
-     * Carried beside `error` rather than read out of its text, because the
-     * message is copy and copy gets rewritten. It is the error's own flag that
-     * decides, and only Android ever sets it: iOS has no permanently-denied
-     * state to escape from.
+     * Another machine can be picked under a mounted screen, and a failure to
+     * reach one says nothing about the next, so what is held for a different
+     * machine is dropped at render.
      */
-    const [canOpenSettings, setCanOpenSettings] = useState(false);
+    const [held, setHeld] = useState<LinkState>(() => linkStateOf(machine));
+    const {status, error, canOpenSettings} = held.of === machine ? held : linkStateOf(machine);
+    const update = (of: Machine, change: (now: LinkState) => Partial<LinkState>) =>
+        setHeld((was) => {
+            const now = was.of === of ? was : linkStateOf(of);
+            return {...now, ...change(now)};
+        });
 
     // Bumped whenever the machine says something about itself, so a view
     // holding `machine.info` repaints. The info blob is mutated in place on the
@@ -1004,16 +1258,17 @@ export function useMachine(injected?: Machine, options: MachineOptions = {}): Ma
         // dropping — produces no frame at all, so a frame subscription leaves
         // the view saying "Connected" about a machine that has gone away.
         const offLink = machine.onLink(() => {
-            setStatus(prev =>
+            setHeld((was) => {
+                const now = was.of === machine ? was : linkStateOf(machine);
                 // A link event saying "connected" is always correct — take it.
                 // A link event saying "not connected" means the state changed:
                 // if we were connected, the link dropped → disconnected.
                 // Any other previous state (idle, connecting, failed) should
                 // not be overwritten here; connect()'s own path owns those.
-                machine.isConnected() ? "connected"
-                    : prev === "connected" ? "disconnected"
-                        : prev
-            );
+                const next = machine.isConnected() ? "connected"
+                    : now.status === "connected" ? "disconnected" : now.status;
+                return now === was && next === now.status ? was : {...now, status: next};
+            });
             setLinkVersion((n) => n + 1);
         });
         const offPhase = machine.onPhase(() => setLinkVersion((n) => n + 1));
@@ -1021,36 +1276,41 @@ export function useMachine(injected?: Machine, options: MachineOptions = {}): Ma
     }, [machine]);
 
     /** Run one link operation with the status and error bookkeeping around it. */
-    async function linking<T>(operation: () => Promise<T>): Promise<T> {
-        setStatus("connecting");
-        setError(null);
-        setCanOpenSettings(false);
+    async function linking<T>(operation: () => Promise<T>, of: Machine = machine): Promise<T> {
+        update(of, () => ({status: "connecting", error: null, canOpenSettings: false}));
         try {
             const result = await operation();
-            setStatus("connected");
+            // A connect that looked around may have found another machine.
+            update(of, () => ({status: of.isConnected() ? "connected" : "idle"}));
             return result;
         } catch (e) {
-            // Never undefined: a failure without a reason still has to read as one.
-            setError(e instanceof Error ? e.message : String(e));
-            setCanOpenSettings(
-                e instanceof BluetoothPermissionError && e.canOpenSettings
-            );
-            setStatus(machine.isConnected() ? "connected" : "failed");
+            update(of, () => ({
+                // Never undefined: a failure without a reason still has to read as one.
+                error: e instanceof Error ? e.message : String(e),
+                canOpenSettings: e instanceof BluetoothPermissionError && e.canOpenSettings,
+                status: of.isConnected() ? "connected" : "failed"
+            }));
             throw e;
         }
     }
 
     async function connect(): Promise<void> {
         if (machine.isConnected()) {
-            setStatus("connected");
+            update(machine, () => ({status: "connected"}));
             return;
         }
-        await linking(() =>
-            openLink(machine, settingsStore(store()), ensureBluetoothPermission, options));
+        await linking(() => {
+            const settings = store();
+            if (own !== "" && chosenThisSession !== own) return connectNearby(machine, settings, own, options);
+            return openLink(machine, own !== "" ? ownStore(settings, own)
+                : injected === undefined ? roamingStore(settings) : settingsStore(settings),
+            ensureBluetoothPermission, options);
+        });
     }
 
     async function choose(id: string): Promise<void> {
-        await linking(() => chooseMachine(machine, store(), id, ensureBluetoothPermission, options));
+        await linking(() => chooseMachine(machine, store(), id, ensureBluetoothPermission, options),
+            sessions.of(machine) !== undefined ? sharedMachine(id) : machine);
     }
 
     async function add(id: string): Promise<void> {
@@ -1060,42 +1320,42 @@ export function useMachine(injected?: Machine, options: MachineOptions = {}): Ma
     async function forgetMachine(id: string): Promise<boolean> {
         const settings = store();
         const active = settings.get("machineDeviceId");
-        // Forgetting is a change of machine too: forgetting the machine in use
-        // makes the next one active, and the next BREW would go there while
-        // the first may still be pouring.
-        const blocker = machineChangeBlocker(machine, active);
+        const managed = sessions.of(machine) !== undefined;
+        // Its own link, when it has one. Another machine's brew does not hold it.
+        const target = managed ? sessions.find(id)?.machine ?? machine : machine;
+        // Forgetting drops the link, and with it the only STOP button for a
+        // machine that may still be pouring.
+        const blocker = machineChangeBlocker(target, managed ? id : active);
+        const refuse = (message: string) => update(machine, () => ({error: message}));
         if (blocker !== null) {
-            setError(blocker);
+            refuse(blocker);
             notify({tone: "error", message: blocker});
             return false;
         }
         try {
             if (id === active) {
-                const actual = machine.slotIdentity;
-                if (actual !== null) machine.assertCanForgetDevice(actual.deviceId);
+                const actual = target.slotIdentity;
+                if (actual !== null) target.assertCanForgetDevice(actual.deviceId);
             }
-            machine.assertCanForgetDevice(id);
+            target.assertCanForgetDevice(id);
         } catch (failure) {
             if (!(failure instanceof SlotOperationError) && !(failure instanceof ControlOperationError)) throw failure;
-            setError(failure.message);
+            refuse(failure.message);
             notify({tone: "error", message: failure.message});
             return false;
         }
-        if (id === active) await machine.disconnect();
+        if (id === active || (managed && target !== machine)) await target.disconnect();
         if (chosenThisSession === id) chosenThisSession = "";
         forgetSavedMachine(settings, id);
-        if (id === active) {
-            setError(null);
-            setCanOpenSettings(false);
-            setStatus("idle");
-        }
+        if (id === active) update(target, () => ({error: null, canOpenSettings: false, status: "idle"}));
+        if (managed) sessions.release(id, loadSavedMachines(settings).length === 0);
         return true;
     }
 
     async function keepMachineInUse(shown: string, linked: string): Promise<void> {
         await machine.disconnect();
         restoreMachineInUse(store(), shown, linked);
-        setStatus("idle");
+        update(machine, () => ({status: "idle"}));
     }
 
     async function forget(): Promise<void> {
@@ -1109,17 +1369,16 @@ export function useMachine(injected?: Machine, options: MachineOptions = {}): Ma
         // any stray reading rather than leaving them to describe nothing.
         await machine.disconnect();
         forgetMachineReadings(settings);
-        setError(null);
-        setCanOpenSettings(false);
-        setStatus("idle");
+        update(machine, () => ({error: null, canOpenSettings: false, status: "idle"}));
     }
 
     return {
-        machine, slotPort: injected === undefined ? sharedPort : unavailableSlotPort,
+        machine, slotPort: sessions.of(machine)?.slotPort ?? unavailableSlotPort,
         status, error: machine.controlBlocker?.message ?? error,
         remembered, connect, forget, forgetMachine, choose, add, machines,
         keepMachineInUse,
-        changeBlocker: machineChangeBlocker(machine, remembered),
+        changeBlocker: machineSwitchBlocker(machine, remembered),
+        busy: machineChangeBlocker(machine, remembered),
         canOpenSettings,
         /** Send the user to the app's own page in the system settings. */
         openSettings: () => { void Linking.openSettings(); },

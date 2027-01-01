@@ -27,6 +27,8 @@ export const MODEL_NAMES: Record<MachineModel, string> = {
 export type MachineSurveyState = {
     /** Ids heard by the latest scan, or null if nobody has looked yet. */
     heard: string[] | null;
+    /** Ids with a link already. Those cannot be heard: a linked machine stops advertising. */
+    linked?: string[];
     looking: boolean;
     /** Why the last look failed, such as Bluetooth being off, or null. */
     error: string | null;
@@ -145,7 +147,8 @@ export default function MachinePickerSheet({
 }: Props) {
     const {palette} = useAppearance();
     const connectedId = connected ? activeId : null;
-    const {inRange, away} = splitByRange(machines, survey.heard, connectedId);
+    const {inRange, away} = splitByRange(
+        machines, [...(survey.heard ?? []), ...(survey.linked ?? [])], connectedId);
     const current = inRange.filter(({machine}) => machine.id === connectedId);
     const nearby = inRange.filter(({machine}) => machine.id !== connectedId);
     const locked = blocker !== null;

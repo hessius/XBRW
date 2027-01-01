@@ -165,6 +165,8 @@ export const STILL_BREWING_COPY =
 /** Said at launch about a brew the app was closed on. */
 export const RECOVERED_RUN_COPY =
     "The app closed during your last brew. Open it in your history to say if it finished.";
+export const RECOVERED_RUNS_COPY =
+    "The app closed during your last brews. Open them in your history to say if they finished.";
 
 /** Says which figures on the record nobody measured. */
 export function finishedUnseenNote(cup: number | undefined): string {

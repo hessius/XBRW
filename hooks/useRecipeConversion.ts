@@ -4,8 +4,9 @@ import * as ImagePicker from "expo-image-picker";
 import {useRef, useState} from "react";
 import {Platform} from "react-native";
 
-import {sharedSettings} from "@/hooks/useSetting";
+import {useSettingsStore} from "@/hooks/useSettingsStore";
 import {asMachineModel} from "@/library/machine/machineModel";
+import type {Settings} from "@/library/Settings";
 import {linesFromText} from "@/library/recipeConversion/plainText";
 import {
     recipeFromText, type Beverage, type ConversionSource, type RecipeReading
@@ -55,8 +56,7 @@ export function canReadPictures(): boolean {
     return RecipeText !== null;
 }
 
-function interpret(extract: Extract, beverage?: Beverage): RecipeReading | null {
-    const settings = sharedSettings();
+function interpret(settings: Settings, extract: Extract, beverage?: Beverage): RecipeReading | null {
     const reading = recipeFromText(extract.lines, {
         machineModel:    asMachineModel(settings.get("machineModel")),
         temperatureUnit: asTemperatureUnit(settings.get("temperatureUnit")),
@@ -71,8 +71,8 @@ function interpret(extract: Extract, beverage?: Beverage): RecipeReading | null 
     return reading;
 }
 
-function settled(extract: Extract): ConversionState {
-    const reading = interpret(extract);
+function settled(settings: Settings, extract: Extract): ConversionState {
+    const reading = interpret(settings, extract);
     return reading === null ? {status: "nothing", extract} : {status: "read", reading, extract};
 }
 
@@ -139,6 +139,7 @@ function onlyLinkIn(text: string): string | undefined {
  * makes a request, and it goes to the page and nowhere else.
  */
 export function useRecipeConversion(): RecipeConversion {
+    const settingsStore = useSettingsStore();
     const [state, setState] = useState<ConversionState>({status: "idle"});
     // A reading that finishes after the sheet was closed or restarted is dropped.
     const attempt = useRef(0);
@@ -167,7 +168,7 @@ export function useRecipeConversion(): RecipeConversion {
             source = picked.source;
             settle({status: "reading", source});
             try {
-                settle(settled(await extractFrom(picked, RecipeText)));
+                settle(settled(settingsStore(), await extractFrom(picked, RecipeText)));
             } finally {
                 discardCopy(picked.uri);
             }
@@ -181,7 +182,7 @@ export function useRecipeConversion(): RecipeConversion {
         const settle = start();
         let link = linkIn(text);
         if (link === undefined) {
-            const next = settled({source: "text", lines: linesFromText(text)});
+            const next = settled(settingsStore(), {source: "text", lines: linesFromText(text)});
             link = next.status === "nothing" ? onlyLinkIn(text) : undefined;
             if (link === undefined) {
                 settle(next);
@@ -191,7 +192,7 @@ export function useRecipeConversion(): RecipeConversion {
         settle({status: "reading", source: "website"});
         try {
             const page = await fetchPage(link);
-            settle(settled({source: "website", lines: linesFromText(page.text), name: page.title}));
+            settle(settled(settingsStore(), {source: "website", lines: linesFromText(page.text), name: page.title}));
         } catch (cause) {
             settle({status: "failed", reason: cause instanceof PageError ? cause.reason : "unreachable"});
         }
@@ -199,7 +200,7 @@ export function useRecipeConversion(): RecipeConversion {
 
     function setBeverage(beverage: Beverage): void {
         if (state.status !== "read" || state.reading.beverage === beverage) return;
-        const reading = interpret(state.extract, beverage);
+        const reading = interpret(settingsStore(), state.extract, beverage);
         if (reading !== null) setState({...state, reading});
     }
 

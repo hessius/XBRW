@@ -1,10 +1,10 @@
 import {useAppearance} from "@/hooks/useAppearance";
 import React, {useEffect, useRef, useState} from "react";
 import {AccessibilityInfo, findNodeHandle, ScrollView} from "react-native";
-import {useLocalSearchParams, useNavigation} from "expo-router";
+import {useNavigation} from "expo-router";
 import {useIsFocused, usePreventRemove} from "expo-router/react-navigation";
 import {Button, Text, YStack} from "tamagui";
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import {useMachine} from "@/hooks/useMachine";
 import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {useLiveBrewBarGuard} from "@/hooks/useLiveBrewBarGuard";
@@ -24,6 +24,7 @@ import {SLOT_NAMES, unwrittenSlotCount} from "@/library/slots/slotModel";
 import {notify} from "@/components/XbrwToast";
 import {STABLE_HOST} from "@/constants/views";
 import {sharedSettings, useSetting} from "@/hooks/useSetting";
+import {useRouteParams} from "@/hooks/useRouteParams";
 import {realLibraryDeps} from "@/library/roasterSync";
 import {
     saveRoasterChoice, SlotRecipeError, subscribedCatalogues, type RoasterRecipeChoice
@@ -32,10 +33,11 @@ import type {SlotIndex} from "@/library/slots/slotModel";
 import {asMachineModel} from "@/library/machine/machineModel";
 
 export default function EasyModeScreen() {
+    const router = useScreenRouter();
     const appearance = useAppearance();
     const {palette} = appearance;
     const {primary} = appearance;
-    const {recipeJSON, place, placeDeviceId} = useLocalSearchParams<{
+    const {recipeJSON, place, placeDeviceId} = useRouteParams<{
         recipeJSON?: string | string[]; place?: string; placeDeviceId?: string
     }>();
     const navigation = useNavigation();

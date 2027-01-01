@@ -4,6 +4,7 @@ import {
     addAndActivateMachine,
     forgetSavedMachine,
     loadSavedMachines,
+    recordReading,
     recordSerial,
     rememberMachine,
     saveSavedMachines
@@ -275,4 +276,21 @@ describe("machine colours in the store", () => {
         expect(loadSavedMachines(settings).map((machine) => [machine.id, machine.colour]))
             .toEqual([["WORK", 1], ["CAFE", 0]]);
     });
+});
+
+it("files a reading under the machine that said it, not the one in use, and never erases with a blank", () => {
+    const {storage, writes} = fakeStorage();
+    const settings = new Settings(storage);
+    saveSavedMachines(settings, [entry("HOME"), entry("WORK")]);
+    activateSavedMachine(settings, "HOME");
+    recordReading(settings, "WORK", {model: "J15", name: "XBLOOM WORK"});
+    writes.length = 0;
+    expect(recordReading(settings, "WORK", {model: "", name: ""})).toBe(false);
+    expect(recordReading(settings, "GONE", {model: "J15", name: "X"})).toBe(false);
+    expect(writes).toEqual([]);
+    expect(loadSavedMachines(settings)).toMatchObject([
+        {id: "HOME", modelString: "", advertisedName: ""},
+        {id: "WORK", modelString: "J15", advertisedName: "XBLOOM WORK"}
+    ]);
+    expect(settings.get("machineModelString")).toBe("");
 });

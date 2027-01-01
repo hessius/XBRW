@@ -1,5 +1,5 @@
 import React from "react";
-import {Pressable, View, useWindowDimensions, type LayoutChangeEvent} from "react-native";
+import {Pressable, View, type LayoutChangeEvent} from "react-native";
 import {XStack, YStack, Text} from "tamagui";
 
 import DigitRoll from "@/components/DigitRoll";
@@ -18,6 +18,7 @@ import type {SlotMarkerValue} from "@/library/slots/slotModel";
 import {accentGroupFor, resolveAccent} from "@/library/accent";
 import {canWriteToCard} from "@/library/cardLimits";
 import {useAppearance} from "@/hooks/useAppearance";
+import {useScreenSize} from "@/hooks/useScreenSize";
 import {varietyProcessLine} from "@/library/coffeeDetails";
 import type {DotIconName} from "@/constants/dotIcons";
 
@@ -246,7 +247,7 @@ export default function RecipeCard({
     const hasSecondary = secondary !== undefined;
 
     const shownEvidence = [evidenceLine(evidence), bagBadge?.label].filter(Boolean).join(" · ") || null;
-    const {width, fontScale} = useWindowDimensions();
+    const {width, fontScale} = useScreenSize();
     const signature = JSON.stringify([
         recipe.uuid, recipe.displayName(), secondary, recipe.favourite, recipe.dosage,
         recipe.ratio, recipe.grindSize, recipe.grinder, recipe.pours.map(pour => pour.volume),

@@ -1,7 +1,11 @@
 import {useEffect, useRef} from "react";
 import * as Linking from "expo-linking";
 
+import type {Pane} from "@/hooks/usePane";
 import {isImportPageLink, parseBrewMindLink, type BrewMindLink} from "@/library/brewmindLink";
+
+/** Whether some Home has had the link the app was launched with. */
+let launchTaken = false;
 
 /**
  * Deliver every import link the system hands the app (issue #159).
@@ -26,7 +30,8 @@ import {isImportPageLink, parseBrewMindLink, type BrewMindLink} from "@/library/
  */
 export function useImportLink(
     onLink: (link: BrewMindLink, url: string) => void,
-    onUnreadable?: () => void
+    onUnreadable?: () => void,
+    pane: Pane | null = null
 ) {
     // The subscription is made once, so it must not close over a stale
     // callback. Updated in an effect rather than during render, because
@@ -40,15 +45,23 @@ export function useImportLink(
         let listening = true;
 
         function deliver(url: string | null) {
-            if (!listening || !url) return;
+            if (!listening || !url || !mine()) return;
             const link = parseBrewMindLink(url);
             if (link !== null) handler.current.onLink(link, url);
             else if (isImportPageLink(url)) handler.current.onUnreadable?.();
         }
 
+        // One link, one import: with a column each, the machine in use takes it.
+        const mine = () => pane === null || pane.isInUse();
+
         // The cold-start case: the app was not running when the link was
         // opened, so there is no event to hear, only the URL it launched with.
-        void Linking.getInitialURL().then(deliver).catch(() => {
+        void Linking.getInitialURL().then((url) => {
+            // A column opened later is not the launch, and has been told already.
+            if (pane !== null && launchTaken) return;
+            if (mine()) launchTaken = true;
+            deliver(url);
+        }).catch(() => {
             // A launch URL that cannot be read is not something to report:
             // there is no link, so there is nothing the user asked for.
         });
@@ -58,5 +71,5 @@ export function useImportLink(
             listening = false;
             subscription.remove();
         };
-    }, []);
+    }, [pane]);
 }

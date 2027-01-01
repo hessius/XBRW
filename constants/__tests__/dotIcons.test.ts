@@ -5,7 +5,7 @@ const names = Object.keys(DOT_ICONS) as DotIconName[];
 describe("DOT_ICONS", () => {
     it("has every icon the app needs", () => {
         expect(names.sort()).toEqual(
-            ["back", "brew", "chevron-down", "chevron-right", "chevron-up", "close", "delete",
+            ["back", "brew", "chevron-down", "chevron-right", "chevron-up", "close", "columns", "delete",
              "duplicate", "edit", "error", "favourite", "filter", "help", "history",
              "import", "info",
              // `link-gone` replaced `link-off`, a four-dot speck that read as

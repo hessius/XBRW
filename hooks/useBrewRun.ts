@@ -1,15 +1,14 @@
 import {useEffect, useRef, useState} from "react";
 
-import {OVER, RECOVERED_RUN_COPY} from "@/constants/brewCopy";
-import {BREW_OVERRUN_MS} from "@/constants/machine";
+import {OVER} from "@/constants/brewCopy";
 import {notify} from "@/components/XbrwToast";
 import {useBrew} from "@/hooks/useBrew";
+import {machineIdOf} from "@/hooks/useMachine";
 import {sharedSettings} from "@/hooks/useSetting";
 import {useOverflowProtection} from "@/hooks/useOverflowProtection";
 import {bypassRungState, type BypassView} from "@/library/brew/bypassState";
-import BrewDatabase from "@/library/BrewDatabase";
+import BrewDatabase, {type RecoveredRun} from "@/library/BrewDatabase";
 import type {BrewRecord, BrewSample, TeaCycleObservation} from "@/library/brew/BrewRecord";
-import {poursFromPlan} from "@/library/brew/BrewRecord";
 import type {ContactGap} from "@/library/brew/contactGaps";
 import BrewRecorder from "@/library/brew/BrewRecorder";
 import {BagRunTracker} from "@/library/brew/BagRunTracker";
@@ -20,9 +19,10 @@ import {
 import type {PauseInterval} from "@/library/brew/pauseIntervals";
 import {overflowFor} from "@/library/brew/overflowConfig";
 import {readDialAfterBrew} from "@/library/brew/dialAfterBrew";
-import {pauseSeconds, plannedSeconds, pourSeconds} from "@/library/brew/brewShape";
+import {pauseSeconds, pourSeconds} from "@/library/brew/brewShape";
 import {stageOriginMl, stageWaterFrom, stalledNow, stallsInStage, type Stall}
     from "@/library/brew/stalls";
+import type Machine from "@/library/machine/Machine";
 import type {BrewPhase} from "@/library/machine/Machine";
 import type {BrewRefusal} from "@/library/machine/errors";
 import type {QuickEditRecordAdjustments} from "@/library/quickEdit";
@@ -39,9 +39,9 @@ export type BrewStore = {
      */
     recordDialAfter?: (id: string, dial: number) => void;
     /** The running brew, kept in case the app is closed during it. */
-    keepRun?: (record: BrewRecord, samples: BrewSample[]) => void;
-    clearRun?: () => void;
-    recoverRun?: () => BrewRecord | null;
+    keepRun?: (record: BrewRecord, samples: BrewSample[], machineId?: string) => void;
+    clearRun?: (id: string) => void;
+    recoverRuns?: () => RecoveredRun[];
 };
 
 export type BagRunStore = Pick<BagAccountingStore, "beginRun" | "updateRun"> & {
@@ -85,6 +85,8 @@ function reachedAt(samples: BrewSample[], stage: number, targetMl: number): numb
  * provider that swapped its own children in and out would remount the whole
  * navigator every time a brew began.
  *
+ * `on` is the machine it is made on, and the machine in use when left out.
+ *
  * `runId` identifies the run. Bumping it recreates the recorder and drops the
  * last run's published state, which is what a `key` used to do. Every piece of
  * published state carries the id it was produced under and is discarded at
@@ -97,9 +99,10 @@ export function useBrewRun(
     runId: number = 0,
     quickEdit?: QuickEditRecordAdjustments,
     bag?: BagRunSnapshot,
-    bagStore?: BagRunStore
+    bagStore?: BagRunStore,
+    on?: Machine
 ) {
-    const brewer = useBrew();
+    const brewer = useBrew(on);
     const {machine} = brewer;
     const [refusal, setRefusal] = useState<{
         from: typeof machine; runId: number; phase: Extract<BrewPhase, {name: "failed"}>;
@@ -211,12 +214,12 @@ export function useBrewRun(
             recipe: started,
             quickEdit: edits,
             onKeep: (record, taken) => database.current?.keepRun?.(
-                attribution === undefined ? record : {...record, bag: attribution}, taken),
+                attribution === undefined ? record : {...record, bag: attribution}, taken, machineIdOf(from)),
             onRecord: (record, taken, frames) => {
                 const attributed = attribution === undefined ? record : {...record, bag: attribution};
                 setRecorded({runId: id, record: attributed});
                 database.current?.insert(attributed, taken, frames);
-                database.current?.clearRun?.();
+                database.current?.clearRun?.(record.id);
                 try {
                     void database.current?.sweepWhenReady(sharedSettings().get("brewTraceBudgetMB"))
                         .catch((error) => {
@@ -267,21 +270,6 @@ export function useBrewRun(
 
     // A brew the app was closed on goes into the history at launch, where the
     // user can say how it ended. Before the first run, so it is never this one.
-    useEffect(() => {
-        let found: BrewRecord | null = null;
-        try {
-            found = database.current?.recoverRun?.() ?? null;
-        } catch (error) {
-            console.warn("Could not look for an unfinished brew", error);
-        }
-        if (found === null) return;
-        machine.noteUnfinishedBrew(found.startedAt + BREW_OVERRUN_MS
-            + 1000 * plannedSeconds(poursFromPlan(found.plan)));
-        notify({tone: "info", message: RECOVERED_RUN_COPY});
-        // Once, at launch.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
     useEffect(() => {
         const started = recipeRef.current;
         if (started === null) return;

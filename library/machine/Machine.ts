@@ -1636,7 +1636,7 @@ export default class Machine {
             && !(this.state !== null && STARTABLE.has(this.state));
     }
 
-    /** A brew the app was closed on, found at launch. See `BrewDatabase.recoverRun`. */
+    /** A brew the app was closed on, found at launch. See `BrewDatabase.recoverRuns`. */
     noteUnfinishedBrew(until: number): void {
         if (!this.brewing) this.brewUntil = Math.max(this.brewUntil, until);
     }

@@ -127,7 +127,7 @@ type Props = {
 export default function MachineDetailSheet({machineId, onClose, onForget, settings}: Props) {
     const {palette} = useAppearance();
     const {machines, rename, setModel, setColour, setTheme, makeDefault, move} = useSavedMachines(settings);
-    const {remembered, status, changeBlocker, choose, machine}
+    const {remembered, status, changeBlocker, busy, choose, machine}
         = useMachine(undefined, {settings});
     const index = machines.findIndex((entry) => entry.id === machineId);
     const machineEntry = index < 0 ? null : machines[index];
@@ -147,6 +147,7 @@ export default function MachineDetailSheet({machineId, onClose, onForget, settin
     }
 
     const active = machineEntry !== null && machineEntry.id === remembered;
+    const forgetBlocker = changeBlocker ?? (active ? busy : null);
     const linked = machineEntry !== null && machineEntry.id === machine.linkedDeviceId;
     const title = machineEntry === null ? "Machine" : machineLabel(machineEntry, index);
 
@@ -291,11 +292,10 @@ export default function MachineDetailSheet({machineId, onClose, onForget, settin
                         {machineEntry && (
                             <SettingsActionRow
                                 label="Forget this machine" tone="danger"
-                                disabled={changeBlocker !== null}
-                                // Locked like "Use this machine now": forgetting
-                                // the machine in use mid-brew would hand the next
-                                // BREW to another machine while this one pours.
-                                detail={changeBlocker ?? (machines.length > 1
+                                disabled={forgetBlocker !== null}
+                                // Forgetting the machine in use mid-brew would
+                                // drop its STOP button while it pours.
+                                detail={forgetBlocker ?? (machines.length > 1
                                     ? "Takes it off the list. Add it again to get it back."
                                     : "XBRW++ will scan again next time.")}
                                 // Asks first: it used to forget on the tap, and a
@@ -303,7 +303,7 @@ export default function MachineDetailSheet({machineId, onClose, onForget, settin
                                 // by a scan again. This sheet closes so the
                                 // question is the only sheet up.
                                 onPress={() => {
-                                    if (changeBlocker !== null) return;
+                                    if (forgetBlocker !== null) return;
                                     commitName();
                                     onClose();
                                     onForget?.(machineEntry.id);

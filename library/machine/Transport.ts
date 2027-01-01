@@ -202,6 +202,8 @@ function propertyNames(properties: unknown): string[] {
     return [];
 }
 
+let starting: Promise<void> | null = null;
+
 /**
  * The real radio.
  *
@@ -228,7 +230,6 @@ export class BleTransport implements MachineTransport {
         return this.deviceId === null ? "" : this.advertisedNames.get(this.deviceId) ?? "";
     }
     public lastScanHeard: number | undefined = undefined;
-    private started = false;
     private frameListeners = new Set<(frame: Uint8Array, source?: string, scope?: ConnectionScope) => void>();
     private disconnectListeners = new Set<(scope?: ConnectionScope, reason?: string) => void>();
     private subscriptions: EventSubscription[] = [];
@@ -254,9 +255,15 @@ export class BleTransport implements MachineTransport {
     public frameBudget: number | undefined = undefined;
 
     private async start(): Promise<void> {
-        if (this.started) return;
-        await BleManager.start({showAlert: false});
-        this.started = true;
+        // Once for the app, not once per machine: on iOS another start replaces
+        // the central manager, and with it every link the other machines have.
+        starting ??= BleManager.start({showAlert: false}).then(() => {});
+        try {
+            await starting;
+        } catch (error) {
+            starting = null;
+            throw error;
+        }
     }
 
     private observeConnection(attempt: ConnectionAttempt): () => void {

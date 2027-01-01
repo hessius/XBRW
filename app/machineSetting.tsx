@@ -1,5 +1,4 @@
 import React from "react";
-import {useLocalSearchParams} from "expo-router";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {Button, Text, YStack} from "tamagui";
 import MachineSettingEditor from "@/components/MachineSettingEditor";
@@ -11,7 +10,8 @@ import {useMachineControls} from "@/hooks/useMachineControls";
 import {useMachineSetting} from "@/hooks/useMachineSetting";
 import {useMachineToolNavigation} from "@/hooks/useMachineToolNavigation";
 import {useSavedMachines} from "@/hooks/useSavedMachines";
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
+import {useRouteParams} from "@/hooks/useRouteParams";
 import type MachineControls from "@/library/machine/MachineControls";
 import type {ControlIdentity, SettingId} from "@/library/machine/controlModel";
 import {isSettingId, MACHINE_SETTING_TITLES} from "@/library/machine/settingEditor";
@@ -19,6 +19,7 @@ import {isSettingId, MACHINE_SETTING_TITLES} from "@/library/machine/settingEdit
 function SettingScreen({identity, setting, name, injected}: {
     identity: ControlIdentity; setting: SettingId; name: string; injected?: MachineControls;
 }) {
+    const router = useScreenRouter();
     const {palette, primary} = useAppearance();
     const insets = useSafeAreaInsets();
     const {controls, snapshot} = useMachineControls(injected);
@@ -64,7 +65,8 @@ function SettingScreen({identity, setting, name, injected}: {
 }
 
 export default function MachineSettingScreen({controls}: {controls?: MachineControls}) {
-    const {machineId, setting} = useLocalSearchParams<{machineId?: string | string[]; setting?: string | string[]}>();
+    const router = useScreenRouter();
+    const {machineId, setting} = useRouteParams<{machineId?: string | string[]; setting?: string | string[]}>();
     const {machines} = useSavedMachines();
     const {palette} = useAppearance();
     const {ratingNoteOpen} = useLiveBrew();

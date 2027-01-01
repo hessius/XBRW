@@ -4,7 +4,7 @@ import {XStack} from "tamagui";
 import DotMatrixText from "@/components/DotMatrixText";
 import {mix} from "@/constants/colors";
 import {useAppearance} from "@/hooks/useAppearance";
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import type {ToolId} from "@/library/machine/controlModel";
 
 export function machineToolRoute(machineId: string, tool: ToolId) {
@@ -27,6 +27,7 @@ export default function MachineTools({
     activeTool?: ToolId | null;
     onSelectTool?: (tool: ToolId) => void;
 }) {
+    const router = useScreenRouter();
     const {palette} = useAppearance();
     const defaultColour = disabled ? palette.dim : (accent ?? palette.text);
     const selectedFill = mix(palette.raised, palette.success, 0.14);

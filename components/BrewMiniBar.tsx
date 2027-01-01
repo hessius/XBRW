@@ -39,6 +39,8 @@ type Props = {
     heldSeconds: number;
     onOpen: () => void;
     onDismiss: () => void;
+    /** Another bar is under this one, and clears the bottom of the display for both. */
+    stacked?: boolean;
 };
 
 const TRACE_WIDTH = 86;
@@ -169,7 +171,8 @@ function say(props: Props, palette: Palette): {title: string; detail: string; li
  * record and the bar is the way into it.
  */
 export default function BrewMiniBar(props: Props) {
-    const {pours, samples, beverageKind, pauseIntervals, bypass, phase, holding, machine, onOpen, onDismiss} = props;
+    const {pours, samples, beverageKind, pauseIntervals, bypass, phase, holding, machine, onOpen, onDismiss,
+           stacked = false} = props;
     const {palette} = useAppearance();
     const {title, detail, line} = say(props, palette);
     const over = OVER.has(phase.name);
@@ -193,7 +196,7 @@ export default function BrewMiniBar(props: Props) {
                 // corner radius clips it: the close control came out half
                 // visible and the trace was cut. Only the bottom needs it --
                 // the sides and top are nowhere near a corner.
-                paddingBottom={insets.bottom + BAR_PADDING}
+                paddingBottom={stacked ? BAR_PADDING : insets.bottom + BAR_PADDING}
                 backgroundColor={palette.surface}
                 borderTopWidth={1}
                 borderTopColor={palette.line}

@@ -1,6 +1,6 @@
-import React, {useState} from "react";
+import React, {useState, useSyncExternalStore} from "react";
 import {Pressable} from "react-native";
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import {Text, XStack, YStack} from "tamagui";
 
 import {copyConnectionReport} from "@/components/copyConnectionReport";
@@ -9,11 +9,13 @@ import {MODEL_NAMES} from "@/components/MachinePickerSheet";
 import SettingsActionRow from "@/components/SettingsActionRow";
 import SettingsChoiceRow from "@/components/SettingsChoiceRow";
 import SettingsSection, {SettingsSectionTitle} from "@/components/SettingsSection";
+import SettingsToggleRow from "@/components/SettingsToggleRow";
 import {notify} from "@/components/XbrwToast";
 import {useAppearance} from "@/hooks/useAppearance";
-import {useMachine} from "@/hooks/useMachine";
+import {connectOtherMachines, releaseOtherMachines, useMachine} from "@/hooks/useMachine";
 import {useSetting} from "@/hooks/useSetting";
 import type {Settings} from "@/library/Settings";
+import {columnsHaveRoom, subscribeToColumns} from "@/library/panes/columnsState";
 import {MACHINE_MODELS, asMachineModel, isMachineModel, type MachineModel} from "@/library/machine/machineModel";
 import {
     machineColourOf,
@@ -131,6 +133,7 @@ export default function MachineSection({settings, onOpenMachine, onAddMachine}: 
     /** Open the add-a-machine sheet, which the screen owns for the same reason. */
     onAddMachine?: () => void;
 }) {
+    const router = useScreenRouter();
     const appearance = useAppearance();
     const {palette} = appearance;
     // The injected store matters: the link writes `machineModel` through it
@@ -142,6 +145,9 @@ export default function MachineSection({settings, onOpenMachine, onAddMachine}: 
         = useMachine(undefined, {settings});
     const several = machines.length >= 2;
     const [machineModel, setMachineModel] = useSetting("machineModel", settings);
+    const [keepConnected, setKeepConnected] = useSetting("keepMachinesConnected", settings);
+    const [sideBySide, setSideBySide] = useSetting("machinesSideBySide", settings);
+    const columnsFit = useSyncExternalStore(subscribeToColumns, columnsHaveRoom, columnsHaveRoom);
     const [taps, setTaps] = useState(0);
     const info = machine.info;
     const actionBlocker = changeBlocker
@@ -352,6 +358,29 @@ export default function MachineSection({settings, onOpenMachine, onAddMachine}: 
                     detail={actionBlocker ?? "Switch the new one on and keep it nearby. Machines already saved are skipped."}
                     onPress={() => onAddMachine?.()}/>
             </Card>
+
+            {several && columnsFit && (
+                <Card>
+                    <SettingsToggleRow
+                        label="Show machines side by side"
+                        description="Each machine gets the whole app in a column of its own, as many as the window has room for."
+                        value={sideBySide}
+                        onChange={setSideBySide}/>
+                </Card>
+            )}
+
+            {several && (
+                <Card>
+                    <SettingsToggleRow
+                        label="Stay connected to every machine"
+                        description="On, every saved machine nearby is connected, so switching is quick and several can brew at once. Off, only the machine you are using is connected, and the others are free for another phone."
+                        value={keepConnected}
+                        onChange={(on) => {
+                            setKeepConnected(on);
+                            void (on ? connectOtherMachines() : releaseOtherMachines());
+                        }}/>
+                </Card>
+            )}
         </YStack>
     );
 }

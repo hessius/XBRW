@@ -1,5 +1,6 @@
-import {useSyncExternalStore} from "react";
+import {useContext, useSyncExternalStore} from "react";
 
+import {PaneContext} from "@/hooks/usePane";
 import {Settings, type SettingKey, type SettingValue} from "@/library/Settings";
 
 /**
@@ -31,19 +32,22 @@ export function sharedSettings(): Settings {
  */
 export function useSetting<K extends SettingKey>(
     key: K,
-    settings: Settings = sharedSettings()
+    settings?: Settings
 ): [SettingValue<K>, (value: SettingValue<K>) => void] {
+    // A machine's column answers for its own machine. See `PaneSettings`.
+    const pane = useContext(PaneContext);
+    const store = settings ?? pane?.settings ?? sharedSettings();
     const value = useSyncExternalStore(
-        settings.subscribe,
+        store.subscribe,
         // Returns a primitive, so it is a new call but never a new identity,
         // and React's snapshot comparison stays stable.
-        () => settings.get(key)
+        () => store.get(key)
     );
 
     function update(next: SettingValue<K>) {
         // No local state to set: the store notifies, this hook re-reads, and
         // every other reader of the key does the same.
-        settings.set(key, next);
+        store.set(key, next);
     }
 
     return [value, update];

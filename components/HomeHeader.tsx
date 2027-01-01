@@ -92,15 +92,23 @@ type KeysProps = {
      */
     onBrewHistory?: () => void;
     onSettings: () => void;
+    /** Puts the machines side by side, or gives this one the window. Absent without the room. */
+    columns?: {open: boolean; toggle: () => void};
 };
 
 /** The buttons that leave the library, or ask about the machine. */
 export function HomeKeys({
     collapsed, machineStatus, machineAlarm = false, onMachinePress = () => undefined,
-    machine, onMachineLongPress, onBrewHistory, onSettings
+    machine, onMachineLongPress, onBrewHistory, onSettings, columns
 }: KeysProps) {
     return (
         <>
+            {/* Not while the header is short: the machine's name needs the width. */}
+            {columns !== undefined && !collapsed && (
+                <Action icon="columns" active={columns.open}
+                        label={columns.open ? "Show one machine" : "Show machines side by side"}
+                        onPress={columns.toggle}/>
+            )}
             {machineStatus !== undefined && (
                 <MachineDot
                     status={machineStatus}
@@ -188,7 +196,8 @@ export default function HomeHeader({
     onScan,
     onImport,
     onNew,
-    onSettings
+    onSettings,
+    columns
 }: Props) {
     const insets = useSafeAreaInsets();
     const corner = useCameraCorner();
@@ -280,7 +289,7 @@ export default function HomeHeader({
                               machineAlarm={machineAlarm} machine={machine}
                               onMachinePress={onMachinePress}
                               onMachineLongPress={onMachineLongPress}
-                              onBrewHistory={onBrewHistory} onSettings={onSettings}/>
+                              onBrewHistory={onBrewHistory} onSettings={onSettings} columns={columns}/>
                 </XStack>
             </XStack>
             )}

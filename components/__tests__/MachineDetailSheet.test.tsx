@@ -29,6 +29,7 @@ jest.mock("@/hooks/useMachine", () => ({
         remembered: "HOME",
         status: "connected",
         changeBlocker: mockBlocker,
+        busy: mockBlocker,
         choose: mockChoose,
         forgetMachine: mockForget,
         machine: { linkedDeviceId: "HOME" }

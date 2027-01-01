@@ -28,7 +28,7 @@ jest.mock("@/hooks/useMachine", () => ({
         const {machines, activeId} = mockUseSavedMachines();
         return {
             machine: mockMachine, machines, remembered: activeId, status: mockStatus,
-            changeBlocker: mockBlocker, choose: mockChoose, forgetMachine: mockForget
+            changeBlocker: mockBlocker, busy: mockBlocker, choose: mockChoose, forgetMachine: mockForget
         };
     }
 }));

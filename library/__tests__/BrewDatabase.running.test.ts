@@ -30,23 +30,47 @@ describe("a brew the app was closed on", () => {
         expect(database.all()).toHaveLength(0);
 
         const next = new BrewDatabase();
-        expect(next.recoverRun()).toMatchObject({id: "running", waterTotal: 2});
+        expect(next.recoverRuns()).toMatchObject([{record: {id: "running", waterTotal: 2}, machineId: ""}]);
         expect(next.get("running")).toMatchObject({outcome: "lostContact", hasStream: true});
         expect(next.samples("running")).toEqual(samples);
-        expect(next.recoverRun()).toBeNull();
+        expect(next.recoverRuns()).toEqual([]);
     });
 
     it("is not put back once its ending was written", () => {
         const database = new BrewDatabase();
         database.keepRun(record(), samples);
         database.insert(record({outcome: "done"}), samples);
-        expect(database.recoverRun()).toBeNull();
+        expect(database.recoverRuns()).toEqual([]);
         expect(database.all()).toHaveLength(1);
         expect(database.get("running")?.outcome).toBe("done");
 
         database.keepRun(record({id: "other"}), []);
-        database.clearRun();
-        expect(database.recoverRun()).toBeNull();
+        database.clearRun("other");
+        expect(database.recoverRuns()).toEqual([]);
+    });
+
+    it("keeps one row per brew, so two machines never overwrite each other", () => {
+        const database = new BrewDatabase();
+        database.keepRun(record({id: "a"}), [], "home");
+        database.keepRun(record({id: "b"}), [], "work");
+        database.keepRun(record({id: "a"}), samples, "home");
+        database.keepRun(record({id: "c"}), [], "cafe");
+        database.clearRun("b");
+        expect(database.recoverRuns().map(({record: {id}, machineId}) => [id, machineId]).sort())
+            .toEqual([["a", "home"], ["c", "cafe"]]);
+        expect(database.samples("a")).toEqual(samples);
+    });
+
+    it("recovers the row of a version that kept a single brew", () => {
+        mockBacking.execSync("CREATE TABLE brew_running (id INTEGER PRIMARY KEY NOT NULL, "
+            + "record TEXT NOT NULL, stream TEXT NOT NULL);");
+        mockBacking.runSync("INSERT INTO brew_running (id, record, stream) VALUES (1, ?, '');",
+            [JSON.stringify(record({id: "older"}))]);
+        const database = new BrewDatabase();
+        database.keepRun(record({id: "newer"}), [], "home");
+        expect(database.recoverRuns()).toMatchObject([
+            {record: {id: "older"}, machineId: ""}, {record: {id: "newer"}, machineId: "home"}
+        ]);
     });
 
     it("gives up on a row it cannot read", () => {
@@ -54,8 +78,8 @@ describe("a brew the app was closed on", () => {
         const database = new BrewDatabase();
         mockBacking.runSync(
             "INSERT INTO brew_running (id, record, stream) VALUES (1, '{', '');", []);
-        expect(database.recoverRun()).toBeNull();
-        expect(database.recoverRun()).toBeNull();
+        expect(database.recoverRuns()).toEqual([]);
+        expect(database.recoverRuns()).toEqual([]);
         expect(warn).toHaveBeenCalledTimes(1);
         warn.mockRestore();
     });

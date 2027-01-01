@@ -1,6 +1,6 @@
 import {useAppearance} from "@/hooks/useAppearance";
 import React, {useEffect, useMemo, useRef, useState} from "react";
-import {Pressable, useWindowDimensions} from "react-native";
+import {Pressable} from "react-native";
 import {useSafeAreaFrame, useSafeAreaInsets} from "react-native-safe-area-context";
 import {Text, XStack, YStack} from "tamagui";
 
@@ -19,11 +19,12 @@ import ScaleTool from "@/components/ScaleTool";
 import ToolHeadShakeView from "@/components/ToolHeadShakeView";
 import {notify} from "@/components/XbrwToast";
 
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import {useMachineControls} from "@/hooks/useMachineControls";
 import {useMachineTool} from "@/hooks/useMachineTool";
 import {useRefreshRequest} from "@/hooks/useRefreshRequest";
 import type {LinkStatus} from "@/hooks/useMachine";
+import {useScreenSize} from "@/hooks/useScreenSize";
 import type MachineControls from "@/library/machine/MachineControls";
 import type {ControlIdentity, ControlPhase, ToolId} from "@/library/machine/controlModel";
 
@@ -282,7 +283,7 @@ function InlineToolWorkbench({
 }) {
     const {palette} = useAppearance();
     const frame = useSafeAreaFrame();
-    const window = useWindowDimensions();
+    const window = useScreenSize();
     const insets = useSafeAreaInsets();
     const [headerChromeHeight, setHeaderChromeHeight] = useState<number | null>(null);
     const {controls, snapshot} = useMachineControls(injectedControls);
@@ -587,6 +588,7 @@ export default function MachinePanel({
     controls, animationEnabled = true, externalShakeKey = 0, inlineTool: inlineToolProp,
     onInlineToolChange, onExpandTool
 }: Props) {
+    const router = useScreenRouter();
     const appearance = useAppearance();
     const {palette} = appearance;
     const [localInlineTool, setLocalInlineTool] = useState<ToolId | null>(null);

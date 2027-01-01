@@ -1,13 +1,13 @@
-import {useLocalSearchParams} from "expo-router";
 import React from "react";
 import {YStack} from "tamagui";
 
 import HubRecipeDetail from "@/components/HubRecipeDetail";
 import ScreenHeader from "@/components/ScreenHeader";
 import {useAppearance} from "@/hooks/useAppearance";
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import {useBottomInset} from "@/hooks/useBottomInset";
 import {rowFromDetail, useHubDetail} from "@/hooks/useHubDetail";
+import {useRouteParams} from "@/hooks/useRouteParams";
 
 /**
  * The catalogue id a link carries, or NaN if it does not carry one.
@@ -24,8 +24,9 @@ function hubIdIn(id: string | undefined): number {
 
 /** One catalogue recipe on its own screen, on a phone or from a link. */
 export default function HubRecipeScreen() {
+    const router = useScreenRouter();
     const {palette} = useAppearance();
-    const {id} = useLocalSearchParams<{id: string}>();
+    const {id} = useRouteParams<{id: string}>();
     const bottomInset = useBottomInset();
     const hub = useHubDetail(hubIdIn(id));
     const title = hub.detail === null ? "Recipe" : rowFromDetail(hub.detail).name;

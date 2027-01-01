@@ -57,7 +57,12 @@ jest.mock("@/components/XbrwToast", () => ({notify: jest.fn()}));
 jest.mock("@/components/LiveBrewBar", () => () => null);
 jest.mock("@/components/RouteWatcher", () => () => null);
 jest.mock("@/components/SplashOverlay", () => () => null);
-jest.mock("@/hooks/useMachine", () => ({startMachineLink: jest.fn()}));
+jest.mock("@/hooks/useMachine", () => ({
+    startMachineLink: jest.fn(), useMachineLinks: () => [mockMachine], sharedMachine: () => mockMachine,
+    machineIdOf: () => ""
+}));
+const mockMachine = {};
+jest.mock("@/library/BrewDatabase", () => ({__esModule: true, default: jest.fn(() => ({}))}));
 jest.mock("@/hooks/useRoasterForegroundSync", () => ({useRoasterForegroundSync: jest.fn()}));
 jest.mock("@/hooks/useBrewHistory", () => ({sharedBrewDatabase: jest.fn(), sweepOnLaunch: jest.fn()}));
 jest.mock("@/hooks/useSetting", () => ({

@@ -1,5 +1,4 @@
 import React from "react";
-import {useWindowDimensions} from "react-native";
 import {XStack, YStack} from "tamagui";
 
 import DotMatrixText, {drawnFontSize} from "@/components/DotMatrixText";
@@ -8,6 +7,7 @@ import FlowSparkline, {
     FLOW_SPARKLINE_MIN_POINTS
 } from "@/components/FlowSparkline";
 import {useAppearance} from "@/hooks/useAppearance";
+import {useScreenSize} from "@/hooks/useScreenSize";
 import {formatBrewClock} from "@/library/brew/brewFormat";
 import {grindRecipeBadges, type GrindFigure} from "@/library/brew/dialAfterBrew";
 import {brewFigureDetails, type BrewFigureAdjustments} from "@/library/brew/brewFigures";
@@ -317,7 +317,7 @@ export default function BrewFigures(
         beverageKind, {drawdown: rawDrawdown, drawdownRate: rawDrawdownRate,
             delay: rawDelay, grind: rawGrind, inlineDrawdown: rawInlineDrawdown}
     );
-    const {fontScale = 1} = useWindowDimensions();
+    const {fontScale = 1} = useScreenSize();
     const figureText = brewFigureTextGeometry(textScale);
     const badgeGeometry = brewFigureBadgeGeometry(textScale);
     const badge = bypass === undefined || bypass <= 0 ? undefined : (

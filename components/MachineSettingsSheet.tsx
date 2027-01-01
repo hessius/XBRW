@@ -52,7 +52,7 @@ const WATER_SOURCE_OPTIONS = [
 
 export default function MachineSettingsSheet({machineId, onClose, settings}: Props) {
     const {palette} = useAppearance();
-    const {machine, status, remembered, changeBlocker} = useMachine(undefined, {settings});
+    const {machine, status, remembered, busy} = useMachine(undefined, {settings});
     const info = machine.info;
     const active = machineId === remembered;
     const linked = machineId === machine.linkedDeviceId;
@@ -68,8 +68,8 @@ export default function MachineSettingsSheet({machineId, onClose, settings}: Pro
             notify({tone: "error", message: "Machine must be connected to change settings."});
             return;
         }
-        if (changeBlocker !== null) {
-            notify({tone: "error", message: changeBlocker});
+        if (busy !== null) {
+            notify({tone: "error", message: busy});
             return;
         }
         setSending(label);

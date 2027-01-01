@@ -41,7 +41,11 @@ export function settingsMock() {
     // screens use to hand a test its own store. A mock that ignored it would
     // quietly answer from this module's store instead, and the test would be
     // asserting against settings it never wrote.
-    const useSetting = (key: string, injected = settings) => {
+    // Inside a machine's column the column's own store answers, as it does there.
+    const {PaneContext} = require("@/hooks/usePane");
+    const useSetting = (key: string, given?: typeof settings) => {
+        const pane = React.useContext(PaneContext);
+        const injected = given ?? pane?.settings ?? settings;
         const value = React.useSyncExternalStore(
             injected.subscribe, () => injected.get(key)
         );

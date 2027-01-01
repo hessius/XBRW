@@ -2,6 +2,7 @@ import React from "react";
 import {act, cleanup, render, renderHook} from "@testing-library/react-native";
 import {AppState} from "react-native";
 
+import {BREW_OVERRUN_MS} from "@/constants/machine";
 import {LiveBrewProvider, STOPPED_BAR_MS, useLiveBrew} from "@/hooks/useLiveBrew";
 import type {BrewRecord, BrewSample} from "@/library/brew/BrewRecord";
 import type {BrewPhase} from "@/library/machine/Machine";
@@ -34,6 +35,20 @@ jest.mock("@/hooks/useSetting", () => ({
 }));
 
 const appStateDescriptor = Object.getOwnPropertyDescriptor(AppState, "currentState")!;
+
+// One machine, unless a test saves more. The brewer below is what drives it.
+const mockLink = {} as import("@/library/machine/Machine").default;
+let mockLinks = [mockLink];
+let mockNamed: Record<string, typeof mockLink> = {};
+jest.mock("@/library/machine/savedMachineSettings", () => ({
+    ...jest.requireActual("@/library/machine/savedMachineSettings"),
+    loadSavedMachines: () => Object.keys(mockNamed).map((id) => ({id}))
+}));
+jest.mock("@/hooks/useMachine", () => ({
+    useMachineLinks: () => mockLinks,
+    sharedMachine: (id = "") => mockNamed[id] ?? mockLinks[0],
+    machineIdOf: () => ""
+}));
 
 jest.mock("@/hooks/useBrew", () => ({
     useBrew: () => global.__brewer
@@ -960,4 +975,25 @@ describe("LiveBrewProvider", () => {
         await act(async () => { jest.advanceTimersByTime(STOPPED_BAR_MS * 3); });
         expect(result.current.run).not.toBeNull();
     });
+});
+
+it("puts brews the app was closed on down to their own machines, once", async () => {
+    const h = harness();
+    const noted: [string, number][] = [];
+    const link = (name: string) => ({
+        noteUnfinishedBrew: (until: number) => { noted.push([name, until]); }
+    }) as unknown as typeof mockLink;
+    mockLinks = [link("in use")];
+    mockNamed = {BAR: link("BAR")};
+    const found = (startedAt: number) => ({startedAt, plan: []}) as unknown as BrewRecord;
+    const recoverRuns = jest.fn(() => [
+        {record: found(1000), machineId: "BAR"}, {record: found(2000), machineId: ""}
+    ]);
+    const tree = () => <LiveBrewProvider store={{...h.store, recoverRuns}}>{null}</LiveBrewProvider>;
+    const view = await render(tree());
+    await view.rerender(tree());
+    expect(recoverRuns).toHaveBeenCalledTimes(1);
+    expect(noted).toEqual([["BAR", 1000 + BREW_OVERRUN_MS], ["in use", 2000 + BREW_OVERRUN_MS]]);
+    mockLinks = [mockLink];
+    mockNamed = {};
 });

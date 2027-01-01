@@ -1,4 +1,5 @@
-import {fireEvent, screen, waitFor} from "@testing-library/react-native";
+import {act, fireEvent, screen, waitFor} from "@testing-library/react-native";
+import {Dimensions} from "react-native";
 import React from "react";
 
 import LiveBrewBar from "@/components/LiveBrewBar";
@@ -16,6 +17,9 @@ import {renderWithProviders, SHEET_PRESS_TIMEOUT} from "@/test-utils/render";
 let mockPathname = "/";
 const mockPush = jest.fn();
 let mockRun: object | null = null;
+/** Runs on other machines, below the one in use. */
+let mockOthers: object[] = [];
+const mockDismiss = jest.fn();
 const mockPrompt = {
     brew: null as unknown,
     rate: jest.fn(),
@@ -58,7 +62,9 @@ jest.mock("@/hooks/useSetting", () =>
     jest.requireActual("@/test-utils/settingsMock").settingsMock());
 
 jest.mock("@/hooks/useLiveBrew", () => ({
-    useLiveBrew: () => ({run: mockRun, dismiss: jest.fn(), setRatingNoteOpen: jest.fn()})
+    useLiveBrew: () => ({setRatingNoteOpen: jest.fn()}),
+    useLiveBrews: () => (mockRun === null ? [] : [mockRun, ...mockOthers])
+        .map((run, index) => ({key: `run-${index}`, run, dismiss: () => mockDismiss(run)}))
 }));
 
 jest.mock("@/hooks/useRatingPrompt", () => ({
@@ -76,6 +82,8 @@ function recipe(): Recipe {
 }
 
 beforeEach(() => {
+    mockOthers = [];
+    mockDismiss.mockClear();
     mockPathname = "/";
     mockPush.mockClear();
     mockPrompt.brew = null;
@@ -152,6 +160,37 @@ describe("LiveBrewBar", () => {
         expect(screen.getByLabelText("Open the brew on Kitchen")).toBeTruthy();
         settings.set("savedMachines", "");
         settings.set("machineDeviceId", "");
+    });
+
+    it("draws a bar per brewing machine, each opening and dismissing its own", async () => {
+        const settings = sharedSettings();
+        settings.set("savedMachines", serialiseSavedMachines(["Kitchen", "Bar"].map((id) => ({
+            id, label: id, model: "studio", modelString: "", advertisedName: "", serial: ""
+        }))));
+        settings.set("machineDeviceId", "Bar");
+        mockRun = {...mockRun, machineId: "Bar"};
+        const before = Dimensions.get("window");
+        const finished = {...mockRun, machineId: "Kitchen", phase: {name: "done"}};
+        mockOthers = [finished];
+        await renderWithProviders(<LiveBrewBar/>);
+
+        expect(screen.getAllByRole("button", {name: /^Open the brew/}).map(
+            (bar) => bar.props.accessibilityLabel
+        )).toEqual(["Open the brew on Bar", "Open the brew on Kitchen"]);
+        const bars = () => screen.getByTestId("live-brew-bars").props.style?.flexDirection;
+        await act(async () => Dimensions.set({window: {width: 393, height: 852, scale: 3, fontScale: 1}}));
+        expect(bars()).toBeUndefined();
+        await act(async () => Dimensions.set({window: {width: 834, height: 1210, scale: 2, fontScale: 1}}));
+        expect(bars()).toBe("row");
+        await fireEvent.press(screen.getByLabelText("Open the brew on Kitchen"));
+        expect(mockPush).toHaveBeenCalledWith("/brew?view=1&machineId=Kitchen");
+        await fireEvent.press(screen.getByLabelText("Dismiss"));
+        expect(mockDismiss).toHaveBeenCalledTimes(1);
+        expect(mockDismiss).toHaveBeenCalledWith(finished);
+
+        settings.set("savedMachines", "");
+        settings.set("machineDeviceId", "");
+        Dimensions.set({window: before});
     });
 
     it("shows the running brew on any other screen", async () => {

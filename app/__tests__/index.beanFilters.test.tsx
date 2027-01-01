@@ -88,6 +88,7 @@ jest.mock("@/hooks/useMachine", () => ({
 }));
 jest.mock("@/hooks/useLiveBrew", () => ({
     __esModule:  true,
+    useLiveBrews: () => [],
     useLiveBrew: () => ({
         run:     null,
         start:   jest.fn(),

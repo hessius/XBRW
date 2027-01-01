@@ -1,5 +1,4 @@
 import {useAppearance} from "@/hooks/useAppearance";
-import {useLocalSearchParams} from "expo-router";
 import React, {useEffect, useRef, useState} from "react";
 import {useCatalogueNow} from "@/hooks/useCatalogueNow";
 import {Pressable} from "react-native";
@@ -17,10 +16,11 @@ import RoasterCoffeeRow from "@/components/RoasterCoffeeRow";
 import ScreenHeader from "@/components/ScreenHeader";
 
 import {UNCLIPPED_LIST} from "@/constants/lists";
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
 import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {useRailSearch, type RailSearch} from "@/hooks/useRailSearch";
 import {sharedSettings, useSetting} from "@/hooks/useSetting";
+import {useRouteParams} from "@/hooks/useRouteParams";
 import {coffeeBadge, readAlerts, recordListViewed} from "@/library/roasterAlerts";
 import {coffeeRef, readCatalogue, scrollEndPadding, updatedAgo} from "@/library/roasterCatalogue";
 import type {FeedCoffee} from "@/library/roasterFeed";
@@ -117,6 +117,7 @@ function CoffeeRail({search, query, offered, openFacet, onFacetOpen, onChange}: 
  * MANAGE FEEDS, because it is not why anyone opened the list.
  */
 function ManageSubscription({feed}: {feed: string}) {
+    const router = useScreenRouter();
     const appearance = useAppearance();
     const {palette} = appearance;
     return (
@@ -151,10 +152,11 @@ export default function RoasterScreen({settings, feedUrl, now}: {
     feedUrl?: string;
     now?: () => number;
 } = {}) {
+    const router = useScreenRouter();
     const appearance = useAppearance();
     const {palette} = appearance;
     const {ratingNoteOpen} = useLiveBrew();
-    const params = useLocalSearchParams<{feed: string}>();
+    const params = useRouteParams<{feed: string}>();
     const feed = feedUrl ?? params.feed ?? "";
     const store = settings ?? sharedSettings();
     // Subscribed so a refresh that lands while this is open redraws it.

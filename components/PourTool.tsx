@@ -1,5 +1,4 @@
 import React from "react";
-import {useWindowDimensions} from "react-native";
 import {useSafeAreaFrame, useSafeAreaInsets} from "react-native-safe-area-context";
 import {Text, XStack, YStack} from "tamagui";
 import DotMatrixText from "@/components/DotMatrixText";
@@ -8,6 +7,7 @@ import {formatScaleGrams} from "@/components/ScaleTool";
 import ToolHeroStage from "@/components/ToolHeroStage";
 import ToolParameterDeck from "@/components/ToolParameterDeck";
 import {useAppearance} from "@/hooks/useAppearance";
+import {useScreenSize} from "@/hooks/useScreenSize";
 import {
     validatePourRequest, type ControlPhase, type Pattern, type PourPolicy, type PourRequest
 } from "@/library/machine/controlModel";
@@ -51,7 +51,7 @@ export default function PourTool({
 }: PourToolProps) {
     const {palette} = useAppearance();
     const frame = useSafeAreaFrame();
-    const window = useWindowDimensions();
+    const window = useScreenSize();
     const insets = useSafeAreaInsets();
     const isFull = variant === "full";
     const resolvedFrameHeight = frame.height > 0 ? frame.height : window.height;

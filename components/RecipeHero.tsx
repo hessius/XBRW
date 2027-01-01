@@ -1,5 +1,5 @@
 import React from "react";
-import {Pressable, View, useWindowDimensions} from "react-native";
+import {Pressable, View} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {Text, XStack, YStack} from "tamagui";
 
@@ -11,6 +11,7 @@ import PourProfile, {
 } from "@/components/PourProfile";
 import {useAppearance} from "@/hooks/useAppearance";
 import {useCameraCorner} from "@/hooks/useCameraCorner";
+import {useScreenSize} from "@/hooks/useScreenSize";
 import type Pour from "@/library/Pour";
 
 /** How far the watermark runs past the slab before it is clipped. */
@@ -407,7 +408,7 @@ export default function RecipeHero({
     // above a coloured card.
     const insets = useSafeAreaInsets();
     const corner = useCameraCorner();
-    const {width, fontScale} = useWindowDimensions();
+    const {width, fontScale} = useScreenSize();
     const nameLayout = heroNameLayout(name, width - corner.width, fontScale, {pours});
 
     // `pours` is the recipe's own array, mutated in place, and the watermark

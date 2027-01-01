@@ -1,6 +1,5 @@
 import React, {useState} from "react";
 import {ScrollView, Text, YStack} from "tamagui";
-import {useLocalSearchParams} from "expo-router";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import MachineDetailSheet from "@/components/MachineDetailSheet";
 import ForgetMachineSheet from "@/components/ForgetMachineSheet";
@@ -15,7 +14,8 @@ import {useAppearance} from "@/hooks/useAppearance";
 import {useLiveBrew} from "@/hooks/useLiveBrew";
 import {useMachine} from "@/hooks/useMachine";
 import {useSavedMachines} from "@/hooks/useSavedMachines";
-import router from "@/hooks/steadyRouter";
+import {useScreenRouter} from "@/hooks/useScreenRouter";
+import {useRouteParams} from "@/hooks/useRouteParams";
 import {MACHINE_SETTING_GROUPS} from "@/library/machine/settingEditor";
 import type MachineControls from "@/library/machine/MachineControls";
 import {resolveControlModel} from "@/library/machine/controlCapabilities";
@@ -24,6 +24,7 @@ import {machineLabel, type SavedMachine} from "@/library/machine/savedMachines";
 function MachinePage({entry, index, controls}: {
     entry: SavedMachine; index: number; controls?: MachineControls;
 }) {
+    const router = useScreenRouter();
     const {palette} = useAppearance();
     const insets = useSafeAreaInsets();
     const {machine, remembered, status, choose, changeBlocker} = useMachine();
@@ -116,7 +117,8 @@ function MachinePage({entry, index, controls}: {
 }
 
 export default function MachineHomeScreen({controls}: {controls?: MachineControls}) {
-    const {machineId} = useLocalSearchParams<{machineId?: string | string[]}>();
+    const router = useScreenRouter();
+    const {machineId} = useRouteParams<{machineId?: string | string[]}>();
     const {machines} = useSavedMachines();
     const {palette} = useAppearance();
     const {ratingNoteOpen} = useLiveBrew();

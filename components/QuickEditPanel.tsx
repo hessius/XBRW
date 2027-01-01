@@ -1,11 +1,11 @@
 import React from "react";
-import {useWindowDimensions} from "react-native";
 import {Button, Text, XStack, YStack} from "tamagui";
 
 import DotMatrixText from "@/components/DotMatrixText";
 import RailChip from "@/components/RailChip";
 import Stepper from "@/components/Stepper";
 import {useAppearance} from "@/hooks/useAppearance";
+import {useScreenSize} from "@/hooks/useScreenSize";
 import {
     describeAdjustment,
     describeGrind,
@@ -135,7 +135,7 @@ export default function QuickEditPanel({
     "use no memo";
     const appearance = useAppearance();
     const {palette} = appearance;
-    const {fontScale} = useWindowDimensions();
+    const {fontScale} = useScreenSize();
     const bounds = quickEditBounds(recipe);
     const savedDose = recipe.dosage;
     const savedRatio = recipe.ratio;

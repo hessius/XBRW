@@ -1,5 +1,7 @@
 import {router, useRouter} from "expo-router";
 
+import {usePane, type Pane} from "@/hooks/usePane";
+
 /**
  * How long one move stays spoken for, in milliseconds.
  *
@@ -18,6 +20,24 @@ export const SETTLE_MS = 600;
 type Move = {move: string; at: number};
 
 /**
+ * What the guard knows about one stack: the last move in it, and where it is.
+ *
+ * `here` is kept rather than read at the moment of a move because there is no
+ * way to ask expo-router imperatively; only a hook can answer, and the singleton
+ * router has no component to hang one on. `RouteWatcher` in the root layout says
+ * it instead, on every change of route. Empty until something says otherwise,
+ * which is the honest answer before the navigator has mounted.
+ */
+export type MoveGuard = {last: Move | null; here: string};
+
+export function newMoveGuard(): MoveGuard {
+    return {last: null, here: ""};
+}
+
+/** The part of the router a screen uses, which every stack can offer. */
+export type ScreenRouter = Pick<typeof router, "push" | "back" | "replace" | "dismissTo" | "setParams">;
+
+/**
  * Whether this move is the tail of one already under way.
  *
  * Keyed by the move itself rather than by "any navigation in flight", because
@@ -33,32 +53,19 @@ export function isRepeat(move: string, at: number, last: Move | null): boolean {
 }
 
 /**
- * The last move, shared by every screen.
+ * The app's own stack, shared by every screen in it.
  *
- * Module scope on purpose. There is one navigation stack, so there is one
- * answer to "what did we just do"; per-screen state would let the screen being
- * left and the screen arriving each believe they were first.
+ * Module scope on purpose. One stack has one answer to "what did we just do";
+ * per-screen state would let the screen being left and the screen arriving each
+ * believe they were first. A machine's column has its own stack and its own guard.
  */
-let last: Move | null = null;
+const app = newMoveGuard();
 
-/** Forget the last move. For tests, which must not inherit each other's. */
-export function forgetLastMove(): void {
-    last = null;
-    here = "";
+/** Forget the last move. For a screen that knows it is over, and for tests. */
+export function forgetLastMove(guard: MoveGuard = app): void {
+    guard.last = null;
+    if (guard === app) guard.here = "";
 }
-
-/**
- * Where the app is now, as the guard understands it.
- *
- * Kept here rather than read at the moment of a move because there is no way
- * to ask expo-router imperatively; only a hook can answer, and the singleton
- * router has no component to hang one on. `RouteWatcher` in the root layout
- * tells this module instead, on every change of route.
- *
- * Empty until something says otherwise, which is the honest answer before the
- * navigator has mounted and is the value tests start from.
- */
-let here = "";
 
 /**
  * Note the route the app is on. Called by `RouteWatcher`, once per change.
@@ -67,27 +74,28 @@ let here = "";
  * because nothing that navigates should be telling the guard where it is.
  */
 export function noteRoute(path: string): void {
-    here = path;
+    app.here = path;
 }
 
 /** Records the move and says whether it should be made at all. */
-function claim(move: string): boolean {
+function claim(guard: MoveGuard, move: string): boolean {
     const at = Date.now();
-    if (isRepeat(move, at, last)) return false;
-    last = {move, at};
+    if (isRepeat(move, at, guard.last)) return false;
+    guard.last = {move, at};
     return true;
 }
 
 /** Claim before preparation that has durable side effects, not after it. */
 export function pushPrepared(
-    key: string, prepare: () => Parameters<typeof router.push>[0]
+    key: string, prepare: () => Parameters<typeof router.push>[0], pane: Pane | null = null
 ): void {
-    const previous = last;
-    if (!claim(`prepared:${key}`)) return;
+    const guard = pane?.guard ?? app;
+    const previous = guard.last;
+    if (!claim(guard, `prepared:${key}`)) return;
     try {
-        router.push(prepare());
+        (pane?.router ?? router).push(prepare());
     } catch (error) {
-        last = previous;
+        guard.last = previous;
         throw error;
     }
 }
@@ -104,14 +112,14 @@ export function pushPrepared(
  * the same screen twice ends where replacing it once does, so there is nothing
  * to protect against and a guard would only be a place for a bug to live.
  */
-function steady<R extends typeof router>(inner: R): R {
+export function steady<R extends Pick<ScreenRouter, "push" | "back">>(inner: R, guard: MoveGuard = app): R {
     return {
         ...inner,
         push: (...args: Parameters<R["push"]>) => {
             // The target is part of the key so that two different rows tapped
             // in quick succession both arrive; only the same row twice is a
             // fumble.
-            if (claim(`push:${JSON.stringify(args[0])}`)) {
+            if (claim(guard, `push:${JSON.stringify(args[0])}`)) {
                 (inner.push as (...a: unknown[]) => void)(...args);
             }
         },
@@ -123,7 +131,7 @@ function steady<R extends typeof router>(inner: R): R {
             // screen -- swallowing it would strand somebody one screen deeper
             // than they asked to be. Two presses on the same screen's Back
             // button are still the fumble this guards.
-            if (claim(`back:${here}`)) inner.back();
+            if (claim(guard, `back:${guard.here}`)) inner.back();
         }
     };
 }
@@ -140,6 +148,7 @@ const steadyRouter = steady(router);
 export default steadyRouter;
 
 /** The same guard, for screens that take the router from the hook. */
-export function useSteadyRouter() {
-    return steady(useRouter());
+export function useSteadyRouter(): ScreenRouter {
+    const routed = steady(useRouter());
+    return usePane()?.router ?? routed;
 }

@@ -190,6 +190,7 @@ jest.mock("@/hooks/useLiveBrew", () => {
 
 jest.mock("@/hooks/useMachine", () => ({
     __esModule: true,
+    savedMachineLink: () => undefined,
     useMachine: () => ({
         machine: {
             isConnected:    () => true,
