@@ -35,7 +35,7 @@ import {notify} from "@/components/XbrwToast";
 import {parseBagRunRequest} from "@/library/bagRun";
 import {BLOCKED_HEADLINE, FINISHED_UNSEEN_ACTION, BLOCKED_WATER_HEADLINE, blockedWaterCopy,
         ENDED_ON_MACHINE_NOTE, FAILURE_COPY,
-        FIRST_BREW_REMINDER, NO_RETRY, PAUSABLE,
+        FIRST_BREW_REMINDER, HANDOFF_BREW_NOT_SAVED, NO_RETRY, PAUSABLE,
         OVERFLOW_PAUSED_HEADLINE, PHASE_COPY,
         PRO_MODE_PROMPT, RATING_CAN_WAIT, REJOINED_HEADLINE, STILL_BREWING_COPY,
         STILL_BREWING_HEADLINE} from "@/constants/brewCopy";
@@ -98,16 +98,23 @@ const FLOW_TAIL_SECONDS = 30;
 const FLOW_TAIL_BUCKETS = 24;
 const QUICK_EDIT_KEYS = ["dose", "ratio", "grind", "tempOffset"] as const;
 
-/** Where an export sources its record: the freshest brew in the store. */
+/** Where an export sources its record: this run's own row in the store. */
 type ExportStore = Pick<HistoryStore, "all" | "samples">
     & Partial<JudgementStore>
     & Partial<HandoffStore>;
 
-/** The just-finished brew, read from the store on press (not on render). */
-function latestExport(store: ExportStore): BrewExportSource | null {
-    const latest = store.all()[0];
-    if (latest === undefined) return null;
-    return {record: latest, samples: store.samples(latest.id)};
+/**
+ * The brew this screen watched, read from the store on press (not on render).
+ *
+ * By id, never "the newest row". When this run's row is missing, because the
+ * write failed or the brew was deleted since, the newest row is an older brew,
+ * and sending that puts a duplicate with an old date in Beanconqueror (#325).
+ */
+function storedBrew(store: ExportStore, id: string | undefined): BrewExportSource | null {
+    if (id === undefined) return null;
+    const found = store.all().find((brew) => brew.id === id);
+    if (found === undefined) return null;
+    return {record: found, samples: store.samples(found.id)};
 }
 
 function parseQuickEditParam(value: string | undefined): QuickEditAdjustments | undefined {
@@ -564,7 +571,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
         });
     }
     const {shotRef, shareImage, shareData, busy, captureChoice} = useBrewExport(
-        () => latestExport(historyStore ?? sharedBrewDatabase())
+        () => storedBrew(historyStore ?? sharedBrewDatabase(), run?.record?.id)
     );
     // Beanconqueror reads the same just-written row the exports do. It is
     // offered here as well as on the record screen because this is the screen
@@ -578,7 +585,8 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
         : {markSent: historyStore.markSent};
     const [namingSource, setNamingSource] = useState<BrewExportSource | null>(null);
     const {send: sendHandoff, busy: handoffBusy} = useBrewHandoff(
-        () => namingSource ?? (canHandOffCurrentBrew() ? latestExport(historyStore ?? sharedBrewDatabase()) : null),
+        () => namingSource ?? (canHandOffCurrentBrew()
+            ? storedBrew(historyStore ?? sharedBrewDatabase(), run?.record?.id) : null),
         handoffStore
     );
     // A pod identifies coffee, not which physical bag Beanconqueror holds.
@@ -586,13 +594,12 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
     const [handoffTarget] = HANDOFF_TARGETS;
     // The verdict goes on the row the run has just written, which is why the id
     // is resolved on press rather than on render: at the moment this screen
-    // draws the row may not exist yet, and the finished brew is always the
-    // freshest one in the store -- the same rule, and the same reason, as the
-    // export above.
+    // draws the row may not exist yet. It is this run's own row, never the newest
+    // one -- the same rule, and the same reason, as the export above.
     //
     // The store is reached for inside these calls, never in render: opening
     // SQLite while drawing would open it in every test that renders this
-    // screen, which is the rule `latestExport` above already follows.
+    // screen, which is the rule `storedBrew` above already follows.
     //
     // The write is optional on an injected store so a test that only
     // cares about the trace does not have to grow a judgement fake. The real
@@ -602,7 +609,7 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
             (historyStore ?? sharedBrewDatabase()).judge?.(id, verdict)
     };
     const judgement = useBrewJudgement(
-        () => (historyStore ?? sharedBrewDatabase()).all()[0]?.id ?? null,
+        () => storedBrew(historyStore ?? sharedBrewDatabase(), run?.record?.id)?.record.id ?? null,
         {rating: 0, note: ""},
         judgementStore
     );
@@ -1128,12 +1135,15 @@ export default function Brew({historyStore}: {historyStore?: ExportStore} = {}) 
                                           busy={handoffBusy}
                                           onPress={() => {
                                               if (!canHandOffCurrentBrew()) return;
-                                              const source = latestExport(
-                                                  historyStore ?? sharedBrewDatabase()
+                                              const source = storedBrew(
+                                                  historyStore ?? sharedBrewDatabase(), run?.record?.id
                                               );
-                                              if (source !== null && !canHandOff(source.record)) return;
-                                              if (source == null
-                                                  || handoffNeedsName(source.record, recipe)) {
+                                              if (source === null) {
+                                                  notify({tone: "error", message: HANDOFF_BREW_NOT_SAVED});
+                                                  return;
+                                              }
+                                              if (!canHandOff(source.record)) return;
+                                              if (handoffNeedsName(source.record, recipe)) {
                                                   setNamingSource(source);
                                                   setNamingBean(true);
                                                   return;

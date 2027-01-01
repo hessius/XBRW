@@ -8,7 +8,7 @@ import {SafeAreaProvider} from "react-native-safe-area-context";
 
 import Brew from "@/app/brew";
 import {SCREEN_PADDING} from "@/constants/layout";
-import {
+import {HANDOFF_BREW_NOT_SAVED, 
     FIRST_BREW_REMINDER, OVERFLOW_FOREGROUND_CAUTION, OVERFLOW_MANUAL_OVERRIDE,
     PAUSED_NOTE, RATING_CAN_WAIT
 } from "@/constants/brewCopy";
@@ -338,6 +338,7 @@ describe("brew route", () => {
         }));
         mockPhase = {name: "done"};
         mockActiveIndex = 1;
+        mockRecord = record;
         mockSamples = [{at: 0, water: 0, cup: 0, pour: 1}, {at: 10_000, water: 40, cup: 30, pour: 1}];
         const historyStore = {all: () => [record], samples: () => mockSamples};
         const draw = (choice: typeof light | typeof blue) => (
@@ -1298,6 +1299,7 @@ describe("brew route", () => {
     it("captures and shares the brew in place, without pushing /brewRecord", async () => {
         mockPhase = {name: "done"} as BrewPhase;
         mockActiveIndex = 1;
+        mockRecord = record;
         (Sharing.shareAsync as jest.Mock).mockClear();
         // The record the provider has just written; export sources it lazily.
         const historyStore = {
@@ -1320,6 +1322,7 @@ describe("brew route", () => {
     it("rates the brew the run has just written", async () => {
         mockPhase = {name: "done"} as BrewPhase;
         mockActiveIndex = 1;
+        mockRecord = record;
         const judge = jest.fn();
         const historyStore = {
             all: () => [record],
@@ -1351,6 +1354,7 @@ describe("brew route", () => {
     it("writes a note once it is finished with, and not before", async () => {
         mockPhase = {name: "done"} as BrewPhase;
         mockActiveIndex = 1;
+        mockRecord = record;
         const judge = jest.fn();
         const historyStore = {all: () => [record], samples: () => [], judge};
         const {getByTestId} = await renderWithProviders(
@@ -1913,6 +1917,38 @@ describe("Beanconqueror handoff on the finished brew", () => {
         all: () => [brew], samples: () => [], markSent: jest.fn()
     });
 
+    const pod = (id: string, startedAt: number): StoredBrew => ({
+        ...record, id, startedAt, endedAt: startedAt + 228_000, coffee: {name: "Kenya Sakami"}
+    });
+
+    it("sends this run's brew when a newer one is in the history (#325)", async () => {
+        mockRecord = pod("this-run", 1_000);
+        const history = {
+            all: () => [pod("other-machine", 90_000), pod("this-run", 1_000)],
+            samples: () => [], markSent: jest.fn()
+        };
+        await renderWithProviders(<Brew historyStore={history} />);
+
+        await fireEvent.press(screen.getByLabelText(handoffTarget.buttonLabel));
+
+        await waitFor(() => expect(history.markSent)
+            .toHaveBeenCalledWith("this-run", expect.any(Number)));
+        expect(openURL).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends nothing when this run's brew was not saved, rather than the last one (#325)", async () => {
+        mockRecord = pod("this-run", 90_000);
+        const history = store(pod("yesterday", 1_000));
+        await renderWithProviders(<Brew historyStore={history} />);
+
+        await fireEvent.press(screen.getByLabelText(handoffTarget.buttonLabel));
+
+        expect(mockNotify).toHaveBeenCalledWith({tone: "error", message: HANDOFF_BREW_NOT_SAVED});
+        expect(screen.queryByTestId("bean-name-field")).toBeNull();
+        expect(openURL).not.toHaveBeenCalled();
+        expect(history.markSent).not.toHaveBeenCalled();
+    });
+
     it("never offers tea handoff or bean naming when the live run finishes", async () => {
         mockRecipe.cupType = CUP_TYPE.TEA;
         mockPhase = {name: "pouring"} as BrewPhase;
@@ -1973,6 +2009,7 @@ describe("Beanconqueror handoff on the finished brew", () => {
     });
 
     it("asks what the coffee was before handing over a brew from beans", async () => {
+        mockRecord = record;
         const {getByLabelText} = await renderWithProviders(
             <Brew historyStore={store()} />
         );
@@ -1984,6 +2021,7 @@ describe("Beanconqueror handoff on the finished brew", () => {
     });
 
     it("opens Beanconqueror once the coffee question is answered", async () => {
+        mockRecord = record;
         const {getByLabelText, getByTestId} = await renderWithProviders(
             <Brew historyStore={store()} />
         );
@@ -1999,6 +2037,7 @@ describe("Beanconqueror handoff on the finished brew", () => {
     });
 
     it("opens Beanconqueror straight away for a pod brew, which knows its coffee", async () => {
+        mockRecord = {...record, coffee: {name: "Kenya Sakami"}};
         const {getByLabelText} = await renderWithProviders(
             <Brew historyStore={store({...record, coffee: {name: "Kenya Sakami"}})} />
         );

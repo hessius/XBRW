@@ -1090,6 +1090,7 @@ is outside the screen-covered accessibility subtree.
 | `brewRecord.handoff.bean.send.named.a11y` | `components/BeanNameSheet.tsx` (a11y) | (a11y) The button, once a name is typed. | `Send with this coffee name` |
 | `brewRecord.handoff.openFailed` | `hooks/useBrewHandoff.ts:9` | Error toast when the Beanconqueror deep link cannot be opened, usually because Beanconqueror is not installed. | `Could not open Beanconqueror. Make sure it is installed and try again.` |
 | `brewRecord.handoff.tooLarge` | `hooks/useBrewHandoff.ts:10` | Error toast when the handoff payload still cannot fit in a URL after dropping every lossy fallback. | `This brew is too large to hand over to Beanconqueror.` |
+| `brew.handoff.notSaved` | `constants/brewCopy.ts` (`HANDOFF_BREW_NOT_SAVED`) | Error toast on the finished brew screen when that brew has no row in the history. Nothing is sent, and no other brew is sent in its place. | `This brew is not in your history, so it cannot be sent.` |
 | `brewRecord.handoff.teaUnsupported` | `constants/brewCopy.ts` (`HANDOFF_TEA_UNSUPPORTED`) | Standard error toast for an unexpected direct single-brew handoff of known tea, before recipe lookup or busy state. The defensive envelope boundary throws the same message; normal UI never offers this send. | `Tea brews cannot be sent to Beanconqueror.` |
 
 ---
