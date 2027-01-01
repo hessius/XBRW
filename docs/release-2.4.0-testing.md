@@ -28,6 +28,9 @@ Turn on Labs first: Settings > About XBRW++, tap the version seven times.
 - [ ] Website, copied text, photo and PDF. Save, Brew and Write stay off until the
   recipe is marked as checked, on a phone and on an iPad.
 - [ ] The camera inside the BrewMind builder still works.
+- [ ] On Android, BrewMind's Scan the bag opens the camera from Take photo, and
+      the gallery from Choose from library, also after backing out of the
+      camera (#327, silent in 2.3.0).
 
 ## iPad and folding phones (#260)
 

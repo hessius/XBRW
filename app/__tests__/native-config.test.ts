@@ -1,5 +1,7 @@
 import appConfig from "@/app.json";
 import easConfig from "@/eas.json";
+import fs from "node:fs";
+import path from "node:path";
 
 type PluginEntry = string | [string, Record<string, unknown>];
 
@@ -105,6 +107,21 @@ describe("native release configuration", () => {
         const plugins = appConfig.expo.plugins as PluginEntry[];
         const entry = plugins.find((plugin) => plugin[0] === "expo-image-picker");
         expect(entry?.[1]).toEqual({microphonePermission: false});
+    });
+
+    /**
+     * Android 11 and up hide other apps unless the manifest says which ones we
+     * look for. The WebView asks whether a camera app exists before it opens
+     * one, and when the answer is no it does nothing at all, without an error.
+     * Declared in our own module so it stays if the picture picker is removed.
+     */
+    it("lets the Android WebView see the camera app", () => {
+        const manifest = fs.readFileSync(
+            path.join(__dirname, "../../modules/recipe-text/android/src/main/AndroidManifest.xml"),
+            "utf8"
+        );
+        const queries = /<queries>([\s\S]*?)<\/queries>/.exec(manifest)?.[1];
+        expect(queries).toContain("android.media.action.IMAGE_CAPTURE");
     });
 
     it("does not advertise an unused BLE plugin modes option", () => {
