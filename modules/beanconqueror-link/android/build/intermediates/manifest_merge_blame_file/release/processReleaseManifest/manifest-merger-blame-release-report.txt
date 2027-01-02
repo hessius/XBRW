@@ -1,0 +1,14 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="com.hessius.beanconquerorlink" >
+4
+5    <uses-sdk android:minSdkVersion="24" />
+6    <!-- Android 11 and up hide other apps unless they are named here. -->
+7    <queries>
+7-->/home/user/XBRW/modules/beanconqueror-link/android/src/main/AndroidManifest.xml:3:3-5:13
+8        <package android:name="com.beanconqueror.app" />
+8-->/home/user/XBRW/modules/beanconqueror-link/android/src/main/AndroidManifest.xml:4:5-53
+8-->/home/user/XBRW/modules/beanconqueror-link/android/src/main/AndroidManifest.xml:4:14-50
+9    </queries>
+10
+11</manifest>

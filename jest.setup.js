@@ -216,9 +216,10 @@ jest.mock("expo-hinge", () => {
     };
 });
 
-// Both are native. A null reader is what a build without the module gives, so
+// All native. A null reader is what a build without the module gives, so
 // the photo door stays shut unless a suite says otherwise.
 jest.mock("@/modules/recipe-text", () => ({RecipeText: null}));
+jest.mock("@/modules/beanconqueror-link", () => ({BeanconquerorLink: null}));
 jest.mock("expo-image-picker", () => ({
     requestCameraPermissionsAsync: jest.fn(async () => ({granted: true})),
     launchCameraAsync:             jest.fn(async () => ({canceled: true, assets: null})),

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.hessius.beanconquerorlink" >
+
+    <uses-sdk android:minSdkVersion="24" />
+    <!-- Android 11 and up hide other apps unless they are named here. -->
+    <queries>
+        <package android:name="com.beanconqueror.app" />
+    </queries>
+
+</manifest>

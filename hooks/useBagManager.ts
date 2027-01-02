@@ -8,6 +8,7 @@ import {bagEligible, bagRunParam} from "@/library/bagRun";
 import {BAG_BEAN_NAME_MAX, balanceLine, dayOf, newBag, reviveBag, type BagTracker, type CoffeeBag} from "@/library/coffeeBag";
 import {bagShareBean} from "@/library/brew/handoff/bagBean";
 import {beanLink} from "@/library/brew/handoff/beanLink";
+import {openBeanconqueror} from "@/library/brew/handoff/openBeanconqueror";
 import type {BagSheetResult} from "@/components/BagSheet";
 import {notify} from "@/components/XbrwToast";
 import type Recipe from "@/library/Recipe";
@@ -103,7 +104,7 @@ export function useBagManager(
             if (!name || name.length > BAG_BEAN_NAME_MAX) throw new Error("Confirm the external bean name.");
             const bag = reviveBag({...saved, ...detailsFor(result, saved), beanName: name});
             if (bag === null) throw new Error("The bag details are invalid.");
-            await Linking.openURL(beanLink(bagShareBean(recipe, bag, name)));
+            await openBeanconqueror(beanLink(bagShareBean(recipe, bag, name)));
             opened = true;
             reading.store.editAndCorrect(bag, result.gramsLeft);
             notify({tone: "info", message: "Opened Beanconqueror's add-bean screen. Confirm the bag there."});

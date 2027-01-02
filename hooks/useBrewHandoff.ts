@@ -1,10 +1,10 @@
 import {useRef, useState} from "react";
-import {Linking} from "react-native";
 
 import {notify} from "@/components/XbrwToast";
 import {HANDOFF_TEA_UNSUPPORTED} from "@/constants/brewCopy";
 import {buildEnvelope} from "@/library/brew/handoff/envelope";
 import {encodeHandoff} from "@/library/brew/handoff/encode";
+import {openBeanconqueror} from "@/library/brew/handoff/openBeanconqueror";
 import {backfillFromRecipe} from "@/library/brew/handoff/backfill";
 import RecipeDatabase from "@/library/RecipeDatabase";
 import type {BrewExportSource} from "@/hooks/useBrewExport";
@@ -72,7 +72,7 @@ export function useBrewHandoff(
             // Do not preflight with canOpenURL: on iOS it returns false without
             // LSApplicationQueriesSchemes, even when Beanconqueror is installed.
             try {
-                await Linking.openURL(url);
+                await openBeanconqueror(url);
             } catch {
                 // A share sheet can be cancelled; a deep link has no cancel
                 // outcome, so a rejection here is a real failure to surface.

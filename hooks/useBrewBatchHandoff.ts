@@ -1,11 +1,11 @@
 import {useRef, useState} from "react";
-import {Linking} from "react-native";
 
 import {notify} from "@/components/XbrwToast";
 import {backfillFromRecipe} from "@/library/brew/handoff/backfill";
 import {buildEnvelope, type HandoffEnvelope} from "@/library/brew/handoff/envelope";
 import {batchFits, encodeHandoffBatch} from "@/library/brew/handoff/encode";
 import {canHandOff} from "@/library/brew/handoff/targets";
+import {openBeanconqueror} from "@/library/brew/handoff/openBeanconqueror";
 import type {BrewSample} from "@/library/brew/BrewRecord";
 import type {StoredBrew} from "@/library/BrewDatabase";
 import RecipeDatabase from "@/library/RecipeDatabase";
@@ -125,7 +125,7 @@ export function useBrewBatchHandoff(
             // iOS it answers false without LSApplicationQueriesSchemes even
             // when Beanconqueror is installed.
             try {
-                await Linking.openURL(url);
+                await openBeanconqueror(url);
             } catch {
                 notify({tone: "error", message: BATCH_HANDOFF_OPEN_FAILED});
                 return null;

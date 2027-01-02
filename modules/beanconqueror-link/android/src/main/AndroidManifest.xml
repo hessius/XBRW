@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Android 11 and up hide other apps unless they are named here. -->
+  <queries>
+    <package android:name="com.beanconqueror.app" />
+  </queries>
+</manifest>

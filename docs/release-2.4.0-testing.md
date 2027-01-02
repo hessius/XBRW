@@ -41,3 +41,11 @@ Turn on Labs first: Settings > About XBRW++, tap the version seven times.
 - [ ] With two machines saved, switch from Home. The theme and name follow.
 - [ ] In an iPad window the machine tabs still show beside the window's buttons.
 - [ ] Switching during a brew, or while reconnecting to one, is refused.
+
+## Sending a brew to Beanconqueror on Android (#325)
+
+- [ ] Close Beanconqueror, send a brew, go to the home screen and open
+  Beanconqueror again with Developer options > Don't keep activities on. The
+  brew is there once. Repeat with Beanconqueror already open.
+- [ ] Send several brews from the history, and add a bag's bean.
+- [ ] Without Beanconqueror installed, sending says it could not be opened.

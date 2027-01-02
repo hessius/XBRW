@@ -38,3 +38,11 @@ have its own theme, and BREW, the live brew and the bottom bar name the machine.
 With one machine nothing changes. Brewing on several at once is not included.
 
 Design: [parallel machines](superpowers/specs/2026-12-24-parallel-machines-design.md).
+
+## Sending a brew to Beanconqueror (#325)
+
+The finished brew screen now sends its own brew, never the newest one in the
+history. On Android, Beanconqueror imported a brew again whenever the system
+restarted it, because the link that started it was handed over again. XBRW++ now
+starts Beanconqueror first and sends the link second. This is a way around it,
+not proven on a phone yet, and a start by any other app's link is not covered.

@@ -1,0 +1,22 @@
+-- Merging decision tree log ---
+manifest
+ADDED from /home/user/XBRW/modules/beanconqueror-link/android/src/main/AndroidManifest.xml:1:1-6:12
+INJECTED from /home/user/XBRW/modules/beanconqueror-link/android/src/main/AndroidManifest.xml:1:1-6:12
+	package
+		INJECTED from /home/user/XBRW/modules/beanconqueror-link/android/src/main/AndroidManifest.xml
+	xmlns:android
+		ADDED from /home/user/XBRW/modules/beanconqueror-link/android/src/main/AndroidManifest.xml:1:11-69
+queries
+ADDED from /home/user/XBRW/modules/beanconqueror-link/android/src/main/AndroidManifest.xml:3:3-5:13
+package#com.beanconqueror.app
+ADDED from /home/user/XBRW/modules/beanconqueror-link/android/src/main/AndroidManifest.xml:4:5-53
+	android:name
+		ADDED from /home/user/XBRW/modules/beanconqueror-link/android/src/main/AndroidManifest.xml:4:14-50
+uses-sdk
+INJECTED from /home/user/XBRW/modules/beanconqueror-link/android/src/main/AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from /home/user/XBRW/modules/beanconqueror-link/android/src/main/AndroidManifest.xml
+INJECTED from /home/user/XBRW/modules/beanconqueror-link/android/src/main/AndroidManifest.xml
+	android:targetSdkVersion
+		INJECTED from /home/user/XBRW/modules/beanconqueror-link/android/src/main/AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from /home/user/XBRW/modules/beanconqueror-link/android/src/main/AndroidManifest.xml
